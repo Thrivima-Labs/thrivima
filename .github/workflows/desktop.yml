@@ -49,7 +49,7 @@ jobs:
               desktop/dist/*.AppImage
               desktop/dist/*.deb
           - label: macos-arm64
-            os: macos-14
+            os: macos-15
             artifacts: |
               desktop/dist/*.dmg
               desktop/dist/*.zip
