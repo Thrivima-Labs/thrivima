@@ -1,0 +1,28 @@
+/** Lesson text added after the main translation passes. */
+const part: Record<string, string> = {
+  "There is one fill: patch the other open end too.": "एक फ़िल है: दूसरे खुले सिरे को भी पैच करें.",
+  "There are no fills yet: patch both open ends.": "अभी कोई फ़िल नहीं है: दोनों खुले सिरों को पैच करें.",
+  "Turn a wheel": "एक व्हील घुमाएँ",
+  "Model a base": "एक बेस मॉडल करें",
+  "Model the bracket": "ब्रैकेट मॉडल करें",
+  "Keep a version": "एक वर्ज़न रखें",
+  "A view, not a change": "एक व्यू, बदलाव नहीं",
+  "Why A, then B, then C": "पहले A, फिर B, फिर C क्यों",
+  "Thickness 12 \u00b10.1, nominal stated": "मोटाई 12 ±0.1, नॉमिनल बताया गया",
+  "Form and orientation": "फ़ॉर्म और ओरिएंटेशन",
+  "Union, subtract, intersect": "यूनियन, सबट्रैक्ट, इंटरसेक्ट",
+  "Raise a crown": "एक क्राउन उठाएँ",
+  "Move u 1, v 2 up 6 mm, u 1, v 1 and u 1, v 3 up 4 mm, and u 2, v 2 up 3 mm.": "u 1, v 2 को 6 mm ऊपर, u 1, v 1 और u 1, v 3 को 4 mm ऊपर, और u 2, v 2 को 3 mm ऊपर ले जाएँ.",
+  "A slab": "एक स्लैब",
+  "Set K to 0.33": "K को 0.33 पर सेट करें",
+  "16 gauge 5052 aluminium": "16 गेज 5052 एल्युमिनियम",
+  "Draw a line": "एक लाइन बनाएँ",
+  "Draw a rectangle": "एक रेक्टैंगल बनाएँ",
+  "Controlling a loft": "लॉफ़्ट को नियंत्रित करना",
+  "Make a 5 mm L-bracket": "5 mm का L-ब्रैकेट बनाएँ",
+  "Dome a face": "किसी फ़ेस को डोम करें",
+  "Make a block": "एक ब्लॉक बनाएँ",
+  "Request a review": "रिव्यू का अनुरोध करें",
+  "Open V1 read-only": "V1 को केवल पढ़ने के लिए खोलें",
+};
+export default part;

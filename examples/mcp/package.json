@@ -1,0 +1,18 @@
+{
+  "name": "@graphicad/examples-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Examples for GraphiCAD's MCP server: CAD as code over stdio, and Claude through the hosted endpoint (docs/mcp.md).",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=20.10" },
+  "scripts": {
+    "local": "node local-build.mjs",
+    "remote": "node remote-agent.mjs",
+    "test": "node --test test/examples.test.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  }
+}

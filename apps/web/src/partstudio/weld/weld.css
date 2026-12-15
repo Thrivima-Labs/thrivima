@@ -1,0 +1,66 @@
+/* R7-C weldments and design tables: the Profiles panel and the design table grid. Tokens only. */
+
+.ps-weld-section { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ps-weld-section + .ps-weld-section { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--border-subtle); }
+.ps-weld-h { margin: 0; display: flex; align-items: center; gap: var(--sp-1_5); font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: 600; color: var(--text); }
+.ps-weld-row { display: flex; gap: var(--sp-2); align-items: flex-end; }
+.ps-weld-grow { flex: 1 1 auto; min-width: 0; }
+.ps-weld-size { flex: 0 0 9.5rem; }
+.ps-weld-section > .ui-btn { align-self: flex-start; }
+.ps-weld-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-weld-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-0_5); }
+.ps-weld-item { display: flex; align-items: center; gap: var(--sp-1); min-height: 36px; padding: var(--sp-0_5) var(--sp-1) var(--sp-0_5) var(--sp-2); border-radius: var(--r-md); }
+.ps-weld-item:hover { background: var(--bg-hover); }
+.ps-weld-item-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.ps-weld-item-name { font-size: var(--text-md); line-height: var(--text-md-lh); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-weld-item-sub { font-size: var(--text-sm); line-height: var(--text-sm-lh); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-weld-add { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-md); background: var(--bg-app); }
+.ps-weld-add > .ui-btn { align-self: flex-start; }
+
+/* ------------------------------------------------------------ design table (DesignTablePanel.tsx) */
+.ps-dt { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3) var(--sp-3); min-height: 0; }
+.ps-dt-bar { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.ps-dt-bar > .ps-dt-spacer { flex: 1 1 auto; }
+.ps-dt-grid { border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.ps-dt-grid th, .ps-dt-grid td { padding: 0; border-bottom: 1px solid var(--border-subtle); border-right: 1px solid var(--border-subtle); height: 30px; }
+.ps-dt-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--bg-panel); text-align: left; font-weight: var(--weight-medium); color: var(--text-secondary); font-size: var(--text-xs); }
+.ps-dt-colhead { display: flex; align-items: center; gap: var(--sp-0_5); padding: 0 var(--sp-0_5) 0 var(--sp-1_5); min-width: 76px; max-width: 144px; height: 30px; }
+.ps-dt-colhead > .ps-dt-colname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-dt-colhead > svg { flex: none; color: var(--text-tertiary); }
+/* The configuration names stay in view while the columns scroll (a spreadsheet's frozen column). */
+.ps-dt-grid .ps-config-var,
+.ps-dt-grid thead th:first-child {
+  position: sticky; left: 0; z-index: 1; background: var(--bg-panel); box-shadow: inset -1px 0 0 var(--border);
+}
+.ps-dt-grid thead th:first-child { z-index: 3; }
+.ps-dt-rowhead { display: flex; align-items: center; gap: var(--sp-0_5); padding: 0 var(--sp-0_5) 0 var(--sp-1_5); width: 112px; box-sizing: border-box; height: 30px; }
+.ps-dt-rowhead > .ps-dt-rowname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--text); text-align: left; }
+.ps-dt-row.is-shown .ps-dt-rowname { color: var(--accent-text); }
+.ps-dt-cell { position: relative; min-width: 76px; max-width: 144px; }
+.ps-dt-cell > .ps-dt-val {
+  display: flex; align-items: center; width: 100%; height: 30px; padding: 0 var(--sp-1_5); border: 0; background: none; color: var(--text); font: inherit;
+  font-family: var(--font-mono); font-size: var(--text-sm); text-align: left; cursor: cell; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ps-dt-cell > .ps-dt-val.is-inherited { color: var(--text-tertiary); }
+.ps-dt-cell > .ps-dt-val:focus-visible { outline: 2px solid var(--focus-ring, var(--accent-solid)); outline-offset: -2px; }
+.ps-dt-cell.is-active > .ps-dt-val { box-shadow: inset 0 0 0 2px var(--accent-solid); }
+.ps-dt-cell > input {
+  width: 100%; height: 30px; padding: 0 var(--sp-1_5); border: 0; margin: 0; background: var(--bg-input); color: var(--text);
+  font-family: var(--font-mono); font-size: var(--text-sm); box-shadow: inset 0 0 0 2px var(--accent-solid); outline: none;
+}
+.ps-dt-cell.is-invalid > .ps-dt-val, .ps-dt-cell.is-invalid > input { box-shadow: inset 0 0 0 2px var(--danger); background: var(--danger-soft); }
+/* Scrolling a cell into view keeps it clear of the sticky configuration column and header row. */
+.ps-dt-wrap { scroll-padding-left: 112px; scroll-padding-top: 32px; }
+.ps-dt-celerrs { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ps-dt-err { color: var(--danger); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-dt-err > b { font-weight: 600; }
+.ps-dt-errors { margin: 0; padding: var(--sp-1_5) var(--sp-2); border-radius: var(--r-md); background: var(--danger-soft); color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-dt-errors > b { color: var(--danger); }
+.ps-dt-add { display: flex; align-items: center; gap: var(--sp-1); }
+.ps-dt-add > .ui-input { flex: 1 1 0; min-width: 0; }
+.ps-dt-pick { display: flex; flex-direction: column; gap: var(--sp-2); width: 280px; }
+.ps-dt-hint { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+@media (forced-colors: active) {
+  .ps-dt-grid .ps-config-var, .ps-dt-grid thead th { background: Canvas; }
+  .ps-dt-cell.is-invalid > .ps-dt-val, .ps-dt-cell.is-invalid > input { outline: 2px solid Mark; }
+}

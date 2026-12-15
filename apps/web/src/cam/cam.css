@@ -1,0 +1,392 @@
+/* Manufacture tab (CAM). Tokens only; class prefix cam-. */
+
+.cam-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.cam-canvas-hint {
+  position: absolute;
+  left: 50%;
+  top: var(--sp-6);
+  transform: translateX(-50%);
+  max-width: calc(100% - 2 * var(--sp-4));
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-align: center;
+  z-index: var(--z-island);
+  pointer-events: none;
+}
+.studio-view:has(> .ui-studio-pull) .cam-canvas-hint {
+  top: calc(var(--sp-2) * 2 + 44px);
+}
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  .cam-canvas-hint {
+    top: calc(var(--sp-2) * 2 + 44px);
+  }
+}
+
+/* ---------------------------------------------------------------- browser */
+
+.cam-tree {
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-1) 0;
+}
+
+.cam-tree-group + .cam-tree-group {
+  margin-top: var(--sp-2);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--sp-2);
+}
+
+.cam-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--row-h);
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  border-left: 2px solid transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  cursor: default;
+  user-select: none;
+}
+
+.cam-row svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.cam-row-op {
+  padding-left: var(--sp-6);
+}
+
+.cam-row-setup .cam-row-name {
+  font-weight: 600;
+}
+
+.cam-row:hover {
+  background: var(--bg-hover);
+}
+
+.cam-row.is-selected {
+  background: var(--bg-selected);
+  border-left-color: var(--accent-solid);
+}
+
+.cam-row.is-selected svg {
+  color: var(--accent-text);
+}
+
+.cam-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.cam-row.is-suppressed .cam-row-name {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+
+.cam-row.is-dragging {
+  opacity: 0.5;
+}
+
+.cam-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cam-row-meta {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cam-row-btn {
+  flex: none;
+}
+
+.cam-tree-note {
+  margin: var(--sp-1) var(--sp-3) var(--sp-2) var(--sp-6);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* ---------------------------------------------------------------- dialogs */
+
+.cam-op-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.cam-op-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.cam-op-section + .cam-op-section {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--sp-3);
+}
+
+.cam-op-h {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cam-op-hrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cam-op-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.cam-op-row .cam-field {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.cam-op-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cam-field {
+  min-width: 0;
+}
+
+.cam-op-status {
+  min-height: calc(var(--text-sm-lh) + var(--sp-1));
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cam-op-status.is-error {
+  color: var(--danger);
+}
+
+.cam-op-warnings {
+  margin: var(--sp-1) 0 0;
+  padding-left: var(--sp-4);
+  color: var(--warning);
+}
+
+.cam-tools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 320px;
+}
+
+.cam-tools-table td {
+  vertical-align: middle;
+}
+
+.cam-tools-t {
+  width: 88px;
+}
+
+.cam-post {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.cam-post-row {
+  display: flex;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+}
+
+.cam-post-text {
+  margin: 0;
+  max-height: 46vh;
+  overflow: auto;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-input);
+  color: var(--text);
+  font: var(--text-xs) / var(--text-xs-lh) var(--font-mono);
+  white-space: pre;
+}
+
+.cam-post-text:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.cam-post-error {
+  margin: 0;
+  color: var(--danger);
+}
+
+.cam-post-check {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.cam-post-check strong {
+  color: var(--text);
+}
+
+.cam-sheet {
+  width: 100%;
+  height: 60vh;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+}
+
+/* ---------------------------------------------------------------- simulation island */
+
+.cam-sim {
+  position: absolute;
+  /* Centre on wide canvases; clamp right of the 72 px bottom-left corner triad on narrower canvases. */
+  left: max(84px, calc(50% - 360px));
+  bottom: var(--sp-4);
+  width: min(720px, calc(100% - 84px - var(--sp-4)));
+  max-height: 45%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  z-index: var(--z-island);
+}
+
+.cam-sim-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1_5) var(--sp-2);
+}
+
+.cam-sim-slider {
+  flex: 1 1 120px;
+  min-width: 72px;
+}
+
+.cam-sim-speed {
+  flex: none;
+  width: 84px;
+}
+
+.cam-sim-time {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  white-space: nowrap;
+  text-align: right;
+}
+
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  .cam-sim {
+    left: 84px;
+    bottom: var(--sp-2);
+    width: calc(100% - 84px - var(--sp-2));
+    padding: var(--sp-1_5) var(--sp-2);
+  }
+  .cam-sim-slider {
+    flex: 1 1 88px;
+    min-width: 64px;
+  }
+  .cam-sim-speed {
+    width: 76px;
+  }
+}
+
+.cam-sim-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.cam-sim-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.cam-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-control);
+}
+
+.cam-op-1 { background: var(--cam-op-1); }
+.cam-op-2 { background: var(--cam-op-2); }
+.cam-op-3 { background: var(--cam-op-3); }
+.cam-op-4 { background: var(--cam-op-4); }
+.cam-op-5 { background: var(--cam-op-5); }
+.cam-op-6 { background: var(--cam-op-6); }
+.cam-op-7 { background: var(--cam-op-7); }
+.cam-op-8 { background: var(--cam-op-8); }
+
+.cam-sim-report {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.cam-sim-alert {
+  color: var(--danger);
+}
+
+.cam-link {
+  border: 0;
+  background: none;
+  padding: 0 var(--sp-1);
+  color: var(--accent-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  min-height: 24px;
+}
+
+.cam-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+@media (forced-colors: active) {
+  .cam-row.is-selected {
+    border-left-color: Highlight;
+  }
+  .cam-swatch {
+    forced-color-adjust: none;
+  }
+}
+
+.cam-tools-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }

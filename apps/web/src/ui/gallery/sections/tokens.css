@@ -1,0 +1,90 @@
+/* Tokens gallery section. Each sample receives its token through --tok (and --tok-fg for contrast samples). */
+.ui-tokens { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 1180px; }
+.ui-tokens-probe { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ui-tokens-h { margin: var(--sp-6) 0 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); }
+.ui-tokens-h:first-of-type { margin-top: 0; }
+.ui-tokens-note { margin: 0; color: var(--text-secondary); max-width: 80ch; }
+.ui-tokens-group h4 { margin: var(--sp-2) 0 var(--sp-1_5); }
+.ui-tokens-name { color: var(--text); font-size: var(--text-sm); }
+.ui-tokens-value { color: var(--text-secondary); font-size: var(--text-sm); }
+
+/* ---------- swatches ---------- */
+.ui-tokens-swatches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-1) var(--sp-4); }
+.ui-tokens-swatch { display: grid; grid-template-columns: 32px 1fr; grid-template-rows: auto auto; column-gap: var(--sp-2); align-items: center; min-width: 0; }
+.ui-tokens-chip {
+  grid-row: 1 / 3; width: 32px; height: 32px; border-radius: var(--r-md);
+  /* A checkerboard under translucent tokens shows their alpha; the 1 px ring keeps pale chips visible. */
+  background: linear-gradient(var(--tok), var(--tok)), repeating-conic-gradient(var(--bg-hover) 0% 25%, var(--bg-panel) 0% 50%) 0 0 / 8px 8px;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.ui-tokens-swatch .ui-tokens-name, .ui-tokens-swatch .ui-tokens-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- contrast table ---------- */
+.ui-tokens-tablewrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); }
+.ui-tokens-table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ui-tokens-table th { text-align: left; font-weight: var(--weight-semibold); color: var(--text-secondary); background: var(--bg-raised); position: sticky; top: 0; }
+.ui-tokens-table th, .ui-tokens-table td { padding: var(--sp-1_5) var(--sp-3); border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+.ui-tokens-table .num { text-align: right; }
+.ui-tokens-use { color: var(--text-secondary); white-space: normal; min-width: 220px; }
+.ui-tokens-on { color: var(--text-tertiary); }
+.ui-tokens-sample {
+  display: inline-grid; place-items: center; width: 44px; height: 24px; border-radius: var(--r-sm);
+  background: var(--tok); color: var(--tok-fg); font-weight: var(--weight-semibold);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+.ui-tokens-sample.is-line > span { width: 28px; height: 12px; border: 2px solid var(--tok-fg); border-radius: var(--r-xs); }
+.ui-tokens-result { display: inline-block; padding: 0 var(--sp-1_5); border-radius: var(--r-full); font-weight: var(--weight-semibold); border: 1px solid currentColor; }
+.ui-tokens-result.is-pass { color: var(--success); background: var(--success-soft); }
+.ui-tokens-result.is-advisory { color: var(--warning); background: var(--warning-soft); }
+.ui-tokens-result.is-fail { color: var(--danger); background: var(--danger-soft); }
+
+/* ---------- type ---------- */
+.ui-tokens-type { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ui-tokens-typerow { display: grid; grid-template-columns: 110px 90px 1fr; gap: var(--sp-3); align-items: baseline; }
+.ui-tokens-typesample { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-tokens-specimens p { margin: var(--sp-1) 0; }
+.ui-tokens-numbers { display: flex; flex-direction: column; gap: var(--sp-0_5); font-size: var(--text-lg); }
+.ui-tokens-numbers span span { display: inline-block; min-width: 110px; text-align: right; }
+
+/* ---------- spacing and sizes ---------- */
+.ui-tokens-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ui-tokens-bars li { display: grid; grid-template-columns: 110px 50px 1fr; gap: var(--sp-3); align-items: center; }
+.ui-tokens-bar { display: block; width: var(--tok); height: 12px; background: var(--accent-solid); border-radius: var(--r-xs); }
+.ui-tokens-controls { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-end; }
+.ui-tokens-control {
+  height: var(--tok); display: inline-flex; align-items: center; gap: var(--sp-1_5); padding: 0 var(--sp-3);
+  border: 1px solid var(--border-control); border-radius: var(--r-md); background: var(--bg-input); font-size: var(--text-sm);
+}
+.ui-tokens-defs { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-1) var(--sp-4); }
+.ui-tokens-defs > div { display: flex; justify-content: space-between; gap: var(--sp-2); border-bottom: 1px solid var(--border-subtle); padding: var(--sp-0_5) 0; }
+.ui-tokens-defs dt { font-size: var(--text-sm); white-space: nowrap; }
+.ui-tokens-defs dd { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); text-align: right; }
+.ui-tokens-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-4); }
+
+/* ---------- radii and elevation ---------- */
+.ui-tokens-radii, .ui-tokens-elevation { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
+.ui-tokens-radius { margin: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--text-sm); color: var(--text-secondary); }
+.ui-tokens-radius > span { width: 64px; height: 64px; border-radius: var(--tok); background: var(--bg-raised); border: 2px solid var(--border-control); }
+.ui-tokens-elevation { padding: var(--sp-6); background: var(--bg-app); border: 1px solid var(--border); border-radius: var(--r-lg); }
+.ui-tokens-card {
+  margin: 0; width: 180px; height: 96px; padding: var(--sp-3); border-radius: var(--r-lg);
+  /* Raised surfaces draw their own edge; the shadows add depth only. */
+  border: 1px solid var(--border);
+  background: var(--bg-raised); box-shadow: var(--tok); font-size: var(--text-sm); color: var(--text-secondary);
+}
+
+/* ---------- focus ---------- */
+/* Static copies of the :focus-visible rule in base.css, so screenshots show the ring without a keyboard. */
+.ui-tokens-ringdemo {
+  display: inline-flex; align-items: center; height: var(--control-md); padding: 0 var(--sp-3);
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-raised);
+  outline: 2px solid var(--focus-ring); outline-offset: 2px;
+}
+.ui-tokens-ringdemo.is-inset { outline-offset: -2px; }
+.ui-tokens-ringdemo.is-field { background: var(--bg-input); border-color: var(--border-control); border-radius: var(--r-sm); color: var(--text-tertiary); min-width: 140px; }
+.ui-tokens-tabstop { padding: var(--sp-1) var(--sp-2); border: 1px dashed var(--border-control); border-radius: var(--r-md); }
+.ui-tokens-insetlist { display: flex; flex-direction: column; width: 160px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--bg-panel); }
+.ui-tokens-insetlist > [role="option"] { padding: var(--sp-1) var(--sp-2); }
+.ui-tokens-insetlist > [role="option"]:hover { background: var(--bg-hover); }
+.ui-tokens textarea { resize: none; height: var(--control-md); }
+.ui-tokens input, .ui-tokens textarea { background: var(--bg-input); border: 1px solid var(--border-control); border-radius: var(--r-sm); padding: var(--sp-1) var(--sp-2); }

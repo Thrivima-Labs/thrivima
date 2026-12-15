@@ -1,0 +1,41 @@
+/*
+ * Feature-class colour (featureClass.ts, docs/design/feature-icon-language.md).
+ * A container with `.fc.fc-<class>` gets --fc; glyphs and type labels inside
+ * it opt in with .fc-glyph and .fc-label. The glyph turns wholly into the
+ * class colour (neutral strokes included) so a 16 px icon reads by hue at a
+ * glance; the 20 % fill and the dashes of removed material still separate
+ * the parts of the drawing.
+ */
+.fc-sketch { --fc: var(--fc-sketch); }
+.fc-add { --fc: var(--fc-add); }
+.fc-cut { --fc: var(--fc-cut); }
+.fc-pattern { --fc: var(--fc-pattern); }
+.fc-modify { --fc: var(--fc-modify); }
+.fc-assembly { --fc: var(--fc-assembly); }
+.fc-reference { --fc: var(--fc-reference); }
+
+.fc .fc-glyph,
+.fc.fc-glyph {
+  color: var(--fc);
+  --icon-accent: var(--fc);
+}
+
+.fc .fc-label {
+  color: var(--fc);
+}
+
+/* Disabled controls keep their single disabled colour: a hue would read as available. */
+:disabled .fc-glyph,
+[aria-disabled="true"] .fc-glyph,
+.fc[aria-disabled="true"] .fc-glyph {
+  color: inherit;
+  --icon-accent: currentColor;
+}
+
+@media (forced-colors: active) {
+  .fc .fc-glyph,
+  .fc .fc-label {
+    color: CanvasText;
+    --icon-accent: CanvasText;
+  }
+}

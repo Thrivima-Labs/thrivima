@@ -1,0 +1,18 @@
+{
+  "id": "sls",
+  "version": 1,
+  "label": "3D print (SLS)",
+  "default_material": "any",
+  "material_aliases": {},
+  "materials": { "any": {} },
+  "rules": {
+    "wall_min": { "value": 0.7, "unit": "mm", "severity": "error", "label": "Minimum wall", "source": "hubs_3dp_limits", "guideline": "Walls at least 0.7 mm" },
+    "min_hole": { "value": 1.0, "unit": "mm", "severity": "warning", "label": "Minimum hole Ø", "source": "hubs_sls", "guideline": "Holes at least Ø1.0 mm" },
+    "min_feature": { "value": 0.8, "unit": "mm", "severity": "warning", "label": "Minimum feature", "source": "hubs_sls", "guideline": "Details at least 0.8 mm" },
+    "build_x": { "value": 165.0, "unit": "mm", "severity": "error", "label": "Build volume X", "source": "formlabs_fuse1", "guideline": "Fits a 165 × 165 × 300 mm build volume (Formlabs Fuse 1); set your printer's" },
+    "build_y": { "value": 165.0, "unit": "mm", "severity": "error", "label": "Build volume Y", "source": "formlabs_fuse1", "guideline": "" },
+    "build_z": { "value": 300.0, "unit": "mm", "severity": "error", "label": "Build volume Z", "source": "formlabs_fuse1", "guideline": "" },
+    "tap_wall_ratio": {"value": 1.0, "unit": "ratio", "severity": "warning", "label": "Wall around a tapped hole / thread Ø", "source": "typical", "guideline": "Printed parts take about 1× d of wall around a tapped hole or insert (R8, typical)"},
+    "thread_engagement_ratio": {"value": 2.0, "unit": "ratio", "severity": "warning", "label": "Thread engagement / thread Ø", "source": "typical", "guideline": "Screws into printed plastic engage about 2× d (or use heat-set inserts)"}
+  }
+}

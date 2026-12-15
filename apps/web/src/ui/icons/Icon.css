@@ -1,0 +1,5 @@
+/* Icons keep their size in tight flex rows, and sit on the text's centre line when inline. */
+.ui-icon {
+  flex: none;
+  vertical-align: middle;
+}

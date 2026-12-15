@@ -1,0 +1,16 @@
+/* R7-I: the Manufacturability badges (Component chunk; the panel's styles load with it). */
+/* Badges: an icon and a count over the toolbar button's corner, and in a Parts list row. */
+.ps-dfm-split { position: relative; display: inline-flex; }
+.ps-dfm-badge { display: inline-flex; align-items: center; gap: 2px; padding: 0 var(--sp-1) 0 3px; height: 16px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-raised); color: var(--text); font-size: var(--text-xs); line-height: 14px; font-weight: var(--weight-medium); white-space: nowrap; }
+.ps-dfm-badge.is-error svg { color: var(--danger); }
+.ps-dfm-badge.is-warning svg { color: var(--warning); }
+.ps-dfm-badge.is-pass { padding-right: 3px; }
+.ps-dfm-badge.is-pass svg { color: var(--success); }
+.ps-dfm-badge.is-stale { opacity: 0.75; }
+.ps-dfm-badge--tool { position: absolute; top: -2px; left: 18px; pointer-events: none; box-shadow: var(--shadow-sm); }
+.ps-dfm-badge--tool.is-running { padding: 0 3px; }
+.ps-part .ps-dfm-badge { flex: none; margin-left: var(--sp-1); }
+
+@media (forced-colors: active) {
+  .ps-dfm-badge { border-color: CanvasText; }
+}

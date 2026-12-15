@@ -1,0 +1,49 @@
+/*
+ * CAD glyph tones (plan section 2.4, the two-tone rule; owner S0).
+ * Neutral parts use the icon colour (currentColor: --text-secondary idle,
+ * --text on hover, --accent-text when active, all set by the container).
+ * What a tool creates or removes uses --icon-accent, --accent-text unless an
+ * ancestor overrides it. The fill is a 20 % tint of the same colour.
+ */
+.ui-cad .ui-cad-accent,
+.ui-cad .ui-cad-added,
+.ui-cad .ui-cad-removed {
+  stroke: var(--icon-accent, var(--accent-text));
+}
+
+.ui-cad .ui-cad-added,
+.ui-cad .ui-cad-tint {
+  fill: var(--icon-accent, var(--accent-text));
+  fill-opacity: 0.2;
+}
+
+/*
+ * One colour where a second hue would mislead or add noise: lists that opt in
+ * with .ui-icon-mono, disabled controls (the accent would read as enabled) and
+ * forced colours. Fills and dashes still tell created from removed material.
+ */
+.ui-icon-mono,
+:disabled .ui-cad,
+[aria-disabled="true"] .ui-cad,
+[data-disabled] .ui-cad,
+.ui-cad[aria-disabled="true"] {
+  --icon-accent: currentColor;
+}
+
+/*
+ * Quiet chrome (plan sections 2.1 and 2.4): a toolbar button or a tree row at
+ * rest draws its glyph in one colour, so the accent keeps meaning "active".
+ * The second tone comes in on hover, press or open (toolbar) and on selection
+ * (rows). Menus, the feature catalogue and empty states keep both tones.
+ * Fills and dashes still tell created from removed material.
+ */
+.ui-tb-btn:not(:hover, [aria-pressed="true"], [aria-expanded="true"]) .ui-cad,
+.ui-row:not([aria-selected="true"], .is-selected) .ui-cad {
+  --icon-accent: currentColor;
+}
+
+@media (forced-colors: active) {
+  .ui-cad {
+    --icon-accent: currentColor;
+  }
+}

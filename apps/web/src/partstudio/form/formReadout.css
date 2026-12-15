@@ -1,0 +1,10 @@
+/* R7-E: Spring and Coil readouts in the feature dialog. Tokens only. */
+.ps-form-readout { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
+.ps-form-readout-title { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-medium); text-transform: none; }
+.ps-form-readout dl { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1) var(--sp-2); margin: 0; }
+.ps-form-readout dl > div { display: flex; flex-direction: column; gap: var(--sp-0_5); min-width: 0; padding: var(--sp-1_5) var(--sp-2); border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: var(--bg-panel); }
+.ps-form-readout dl > div.is-warning { border-color: var(--warning); background: var(--warning-soft); }
+.ps-form-readout dt { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.ps-form-readout dd { margin: 0; color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium); }
+.ps-form-readout .is-warning dd { color: var(--text); }
+.ps-form-readout-note { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }

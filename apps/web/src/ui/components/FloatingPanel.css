@@ -1,0 +1,126 @@
+/*
+ * FloatingPanel (plan section 2.5, D-9): a 320 px raised card in the canvas's
+ * top-left. Absolutely positioned, so it never changes its container's size;
+ * its body scrolls once the card would come within 12 px of the bottom.
+ */
+.ui-floating {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-floating-dialog);
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  /* Count badges on icon buttons inside cut their ring out of this surface. */
+  --ui-badge-ring: var(--bg-raised);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  animation: ui-floating-in var(--dur-3) var(--ease-out);
+}
+/*
+ * The card holds focus only when it has no field to give it to. Its ring is
+ * then a 2 px focus-colour rule under the header rather than an outline round
+ * the whole dialog.
+ */
+.ui-floating:focus-visible { outline: none; }
+.ui-floating:focus-visible > .ui-floating-head { box-shadow: inset 0 -2px 0 var(--focus-ring); }
+@keyframes ui-floating-in {
+  from { opacity: 0; translate: 0 calc(-1 * var(--motion-shift)); }
+}
+
+.ui-floating-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  min-height: 44px;
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.ui-floating.is-dragging .ui-floating-head { cursor: grabbing; }
+.ui-floating-icon { flex: none; color: var(--accent-text); }
+.ui-floating-titles {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ui-floating-titles > .ui-floating-title,
+.ui-floating-titles > .ui-floating-name {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: var(--text-lg);
+  line-height: var(--text-lg-lh);
+  font-weight: var(--weight-semibold);
+}
+/* The name reads as the title until hovered or focused, then shows it is a field. */
+.ui-floating-titles > .ui-floating-name {
+  flex: 0 1 auto;
+  max-width: 100%;
+  /* Hugs the name where supported; the size attribute is the fallback. */
+  field-sizing: content;
+  min-width: 4ch;
+  height: var(--control-md);
+  margin-left: calc(-1 * var(--sp-1_5));
+  padding: 0 var(--sp-1_5);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  cursor: text;
+  user-select: text;
+}
+.ui-floating-titles > .ui-floating-name:hover { border-color: var(--border); }
+.ui-floating-titles > .ui-floating-name:focus { border-color: var(--border-control); background: var(--bg-input); }
+.ui-floating-type {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  white-space: nowrap;
+}
+.ui-floating-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-0_5);
+  flex: none;
+  cursor: default;
+}
+/* Cancel stands apart from Done, so a click meant for one never lands on the other. */
+.ui-floating-actions > .ui-floating-cancel { margin-left: var(--sp-2); }
+
+.ui-floating-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--sp-3);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ui-floating-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  padding: var(--sp-2) var(--sp-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+@media (forced-colors: active) {
+  .ui-floating { border-color: CanvasText; }
+}

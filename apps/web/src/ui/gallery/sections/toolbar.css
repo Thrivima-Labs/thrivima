@@ -1,0 +1,22 @@
+/* Toolbar gallery section (dev only). A frame is the 40 px studio toolbar row at a given width. */
+.ui-lgx-tbframe {
+  display: flex;
+  align-items: center;
+  box-sizing: content-box;
+  height: var(--toolbar-h);
+  padding: 0 var(--sp-2);
+  overflow: hidden;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.ui-lgx-tbframe.is-resizable {
+  resize: horizontal;
+  box-sizing: border-box;
+  height: calc(var(--toolbar-h) + 2px);
+  width: 100%;
+  min-width: 160px;
+  max-width: 100%;
+}
+.ui-input.ui-lgx-find { width: 168px; margin-left: var(--sp-2); padding-right: var(--sp-1_5); }
+.ui-lgx-states { max-width: 900px; }

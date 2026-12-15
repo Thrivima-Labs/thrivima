@@ -1,0 +1,14 @@
+/* R8-A: the Hole wizard's callout preview. It keeps three lines of room so the dialog does not jump as the callout changes. */
+.hole-preview { border-bottom: 1px solid var(--border-subtle); padding-bottom: var(--sp-2); }
+.hole-preview-title { margin: 0 0 var(--sp-1); color: var(--text-secondary); }
+.hole-preview-body { min-height: calc(4 * var(--text-sm-lh)); display: flex; flex-direction: column; gap: var(--sp-1); }
+.hole-callout { margin: 0; padding: var(--sp-1_5) var(--sp-2); list-style: none; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--r-sm); font-size: var(--text-sm); line-height: var(--text-sm-lh); color: var(--text); }
+.hole-callout > li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hole-preview-line { display: flex; align-items: flex-start; gap: var(--sp-1_5); margin: 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.hole-preview-line > svg { flex: none; margin-top: 2px; }
+.hole-preview-line.is-quiet { color: var(--text-secondary); }
+.hole-preview-line.is-warning { color: var(--warning); }
+.hole-preview-line.is-error { color: var(--danger); }
+.hole-sym { display: inline-flex; vertical-align: -0.15em; margin: 0 0.05em; }
+.hole-sym > svg { width: 0.9em; height: 1em; fill: none; stroke: currentColor; stroke-width: 0.09; stroke-linecap: round; stroke-linejoin: round; }
+.hole-sym > svg .is-fill { fill: currentColor; stroke: none; }

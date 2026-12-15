@@ -1,0 +1,659 @@
+/*
+ * Thrivima UI tokens (docs/design/DESIGN-SYSTEM.md; the redesign plan's
+ * section 2.3 names). Bench (dark, default) is declared on :root and Sheet
+ * (light) on :root[data-theme="light"]. 3D, selection and sketch colours live
+ * in viewport-tokens.css.
+ *
+ * Three rules hold the palette together:
+ *  - surfaces are warm neutral and nearly one tone; structure is a hairline
+ *    (--border), not a second grey;
+ *  - volt (--accent-*) marks the one thing that will respond: the primary
+ *    action, a link, the focus ring. It is never a state and never decoration.
+ *    A state that is "on" (a ticked box, an open rail panel) is drawn in ink
+ *    (--on-solid);
+ *  - green, amber and red appear only where a verdict is stated.
+ *
+ * Contrast pairs are checked by `node tools/check-contrast.mjs` against
+ * apps/web/src/ui/tokens/contrast-pairs.json; change a colour only together
+ * with that check. Raw hex values belong in token files only.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---------- colour: surfaces ---------- */
+  --bg-app: #0f100e;
+  --bg-panel: #141512;
+  --bg-raised: #1c1e1a;
+  --bg-input: #0a0b09;
+  --bg-hover: #23251f;
+  --bg-active: #2c2f28;
+  --bg-selected: #2b2d27;
+  --scrim: rgba(0, 0, 0, 0.55);
+  /* Hover on a raised surface (menu and listbox rows): --bg-hover is too close to --bg-raised to read as a change. */
+  --bg-raised-hover: #2c2f28;
+
+  /* ---------- colour: lines ---------- */
+  /* Hairlines. --border is the structure line between regions (1.9:1 on the bench: seen, not shouted); --border-subtle rules inside a panel. */
+  --border-subtle: #262823;
+  --border: #383b33;
+  /* 3:1 or more on every surface a field sits on, raised and hover included (WCAG 1.4.11). */
+  --border-control: #7d8075;
+  --focus-ring: #cdf03a;
+
+  /* ---------- colour: text ---------- */
+  --text: #edece6;
+  --text-secondary: #b4b3a9;
+  /* 4.5:1 on --bg-active too, so a hint on a pressed row still reads. */
+  --text-tertiary: #9b9a90;
+  --text-disabled: #63645c;
+
+  /* ---------- colour: accent ---------- */
+  --accent-solid: #cdf03a;
+  --accent-solid-hover: #dbf96a;
+  --accent-text: #cdf03a;
+  --accent-soft: rgba(205, 240, 58, 0.14);
+
+  /* Ink on a volt fill, and the line round it: the fill's own colour here; Sheet draws an ink box, since a highlighter mark has no edge on paper. */
+  --accent-ink: #14170a;
+  --accent-border: #cdf03a;
+  /* The bar on a selected row: the selection amber of the 3D view, at 3:1 or more on --bg-selected. */
+  --select-mark: #ff9f1a;
+  /* A state that is on (a ticked box, a switch, a slider's range): ink, never volt. */
+  --on-solid: #edece6;
+  --on-solid-hover: #ffffff;
+  --on-ink: #0f100e;
+
+  /* ---------- colour: feature classes ----------
+   * One hue per kind of feature, on tree rows, toolbar glyphs, the @ list and
+   * their labels (docs/design/feature-icon-language.md). Each is 4.5:1 or more
+   * on every surface a row sits on, hover and selected included, in every
+   * theme, so the label can wear the colour too; checked by
+   * tools/check-feature-palette.mjs, which also simulates colour blindness.
+   * Reference and imported geometry stays neutral: six hues at most. */
+  --fc-sketch: #33b5cc;
+  --fc-add: #6f9dff;
+  --fc-cut: #ff9157;
+  --fc-pattern: #cdb0ff;
+  --fc-modify: #f2d36b;
+  --fc-assembly: #f27bb9;
+  --fc-reference: var(--text-secondary);
+
+  /* ---------- colour: data visualisation (admin console charts) ----------
+   * Validated with the data-viz palette checks against --bg-panel: the
+   * diverging set (ordered answers such as switching intent, strongest yes
+   * to strongest no) clears adjacent CVD and normal-vision separation; its
+   * red arm holds the reference red's hue at the blue steps' lightness.
+   * Labels inside a fill wear the paired -ink token (chosen by APCA). */
+  --viz-series: #3987e5;
+  --viz-track: #184f95;
+  --viz-div-1: #6da7ec;
+  --viz-div-2: #256abf;
+  --viz-div-3: #383835;
+  --viz-div-4: #b53a3e;
+  --viz-div-5: #f77675;
+  --viz-div-1-ink: #0b0b0b;
+  --viz-div-2-ink: #ffffff;
+  --viz-div-3-ink: #ffffff;
+  --viz-div-4-ink: #ffffff;
+  --viz-div-5-ink: #0b0b0b;
+  --viz-series-ink: #ffffff;
+
+  /* ---------- colour: status ---------- */
+  --success: #3ecf8e;
+  --warning: #f0b429;
+  --danger: #ff7b72;
+  --danger-solid: #d32f2f;
+  /* Hover on a danger fill darkens, so white text keeps its contrast (6.6:1). */
+  --danger-solid-hover: #b71c1c;
+  --merged: #b392f0;
+  --success-soft: rgba(62, 207, 142, 0.14);
+  --warning-soft: rgba(240, 180, 41, 0.14);
+  --danger-soft: rgba(255, 123, 114, 0.14);
+  /*
+   * Fills for solid badges, all under white --text-on-solid: the text tones
+   * above are too light to carry white in Graphite. Paper aliases them.
+   */
+  --neutral-solid: #5f6058;
+  --success-solid: #1a7f4b;
+  --warning-solid: #9a6700;
+  --merged-solid: #7c4dda;
+
+  /*
+   * ---------- colour: presence ----------
+   * Collaborator identity (avatars, cursors, follow rings). Hues keep clear of
+   * the accent and focus blue and of --danger, so a person never reads as an
+   * error or as focus. Initials are --text on a 26 % tint (Avatar.css).
+   */
+  --presence-1: #f39349;
+  --presence-2: #e9c535;
+  --presence-3: #98c936;
+  --presence-4: #62c25b;
+  --presence-5: #2dbea1;
+  --presence-6: #34b0d5;
+  --presence-7: #df86df;
+  --presence-8: #ec83b4;
+
+  /* ---------- colour: code editor ---------- */
+  /*
+   * The printed sheet (Drawing) stays white in both themes, so what is drawn
+   * on it uses these, never the theme's selection or accent (S5). Paper does
+   * not override them.
+   */
+  --paper: #ffffff;
+  --on-paper-select: #e07800;
+  --on-paper-select-fill: rgba(224, 120, 0, 0.1);
+  --on-paper-guide: #2563eb;
+
+  --syn-keyword: #c792ea;
+  /* 4.5:1 on --bg-hover, the active line (#8a94a6 was 4.40:1). */
+  --syn-comment: #8c96a8;
+  --syn-string: #a5d6a7;
+  --syn-number: #f6b36b;
+  --syn-module: #79b8ff;
+  --syn-function: #7fdbca;
+  --syn-special: #ff9cac;
+  --syn-operator: #9aa5b5;
+
+  /* ---------- elevation: docked regions get a hairline and no shadow; what floats gets a hairline and a soft shadow ---------- */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(237, 236, 230, 0.05);
+  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.5);
+  --shadow-xl: 0 24px 56px rgba(0, 0, 0, 0.6);
+
+  /* ---------- typography ---------- */
+  /* Words are set in the sans; every number that carries a unit is set in the mono, tabular, with a slashed zero. */
+  --font-ui: "InterVariable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* Sizes and their line heights are separate tokens so `font-size: var(--text-sm)` stays valid. */
+  --text-xs: 11px;
+  --text-xs-lh: 16px;
+  --text-sm: 12px;
+  --text-sm-lh: 16px;
+  --text-md: 13px;
+  --text-md-lh: 20px;
+  --text-lg: 14px;
+  --text-lg-lh: 20px;
+  --text-xl: 16px;
+  --text-xl-lh: 24px;
+  --text-2xl: 20px;
+  --text-2xl-lh: 24px;
+  --text-3xl: 24px;
+  --text-3xl-lh: 32px;
+  /* The fonts ship one variable face each; these are the only weights the UI uses. */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  /* Numbers: ui/format.ts writes them (3 significant figures, no trailing zeros, a thin space before the unit). */
+  --num-features: "tnum" 1, "zero" 1;
+
+  /* ---------- spacing: an 8 px grid for every box; the 2, 4 and 6 px half steps only inside a control ---------- */
+  --sp-0_5: 2px;
+  --sp-1: 4px;
+  --sp-1_5: 6px;
+  --sp-2: 8px;
+  --sp-2_5: 10px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+
+  /* ---------- sizes ---------- */
+  /* Control heights: Button and Input sizes sm, md, lg, xl. */
+  --control-sm: 24px; /* dense */
+  --control-md: 28px; /* default */
+  --control-lg: 32px; /* toolbar */
+  --control-xl: 36px; /* primary call to action on the dashboard and auth pages */
+  --row-h: 28px; /* tree and menu rows */
+  /* The disclosure chevron's column: leaf rows keep it empty so their icons line up with group rows'. */
+  --tree-gutter: 16px;
+  --row-h-table: 32px;
+  --hit-min: 24px; /* smallest hit target (WCAG 2.5.8) */
+  --icon-sm: 16px; /* trees, menus, panels, chips */
+  --icon-md: 20px; /* toolbars */
+  --icon-lg: 24px; /* empty states */
+  /* Layout regions (section 2.2). */
+  --header-h: 48px;
+  --toolbar-h: 40px;
+  --statusbar-h: 24px;
+  --element-tabs-h: 32px;
+  --rail-w: 40px;
+  --dock-left-w: 264px;
+  --dock-left-min: 200px;
+  --dock-left-max: 480px;
+  --dock-right-w: 320px;
+  --dock-right-min: 280px;
+  --dock-right-max: 560px;
+
+  /*
+   * ---------- density ----------
+   * Comfortable is the default. Compact (Preferences, Layout) is for a laptop or
+   * a long feature list: every bar and row gives back 4 to 8 px. Both keep the
+   * 24 px minimum target.
+   */
+
+  /* ---------- radii: an edge break, as on a machined part (0.2 to 0.5 mm), never a shape of its own ---------- */
+  --r-xs: 2px; /* kbd, small chips */
+  --r-sm: 2px; /* inputs */
+  --r-md: 3px; /* buttons, rows, menu items */
+  --r-lg: 4px; /* menus, popovers, cards, floating dialog */
+  --r-xl: 6px; /* modals, palette */
+  --r-full: 999px; /* pills, avatars */
+
+  /* ---------- z-index ---------- */
+  --z-canvas-overlay: 10; /* sketch annotations, pins */
+  --z-island: 20;
+  --z-floating-dialog: 25;
+  --z-dock-overlay: 30;
+  --z-popover: 40; /* menus, select, popover */
+  --z-toast: 50;
+  --z-modal: 60;
+  --z-tooltip: 70;
+
+  /* ---------- motion: short and linear; nothing overshoots, and every state is reachable with no animation at all ---------- */
+  --dur-1: 80ms; /* reduced-motion fades */
+  --dur-2: 100ms; /* hover and press, exits */
+  --dur-3: 120ms; /* menus, popovers and tooltips entering */
+  --dur-4: 160ms; /* dock open and collapse */
+  --dur-camera: 320ms;
+  --ease-out: linear;
+  --ease-in-out: linear;
+  /* Entering overlays move by this much and scale from this; both go neutral under reduced motion. */
+  --motion-shift: 2px;
+  --motion-scale: 1;
+
+  /* ---------- additions beyond section 2.3 ---------- */
+  /* White text on --accent-solid, --danger-solid and the *-solid badge fills; check-contrast keeps every pair at 4.5:1. */
+  --text-on-solid: #ffffff;
+  /* Badge tone "merged", built like the other soft tints. */
+  --merged-soft: rgba(179, 146, 240, 0.14);
+  /* The Thrivima mark (ui/Logo.tsx): an isometric block T, the same in every theme. */
+  --brand-top-a: #1f6fe6;
+  --brand-top-b: #13dcf5;
+  --brand-left-a: #081d5e;
+  --brand-left-b: #0b2f88;
+  --brand-right-a: #1252cf;
+  --brand-right-b: #1f78f0;
+  /* The theme picker's swatches (Preferences): each theme's app background and accent, the same in every theme. */
+  --swatch-dark-bg: #0f100e;
+  --swatch-dark-accent: #cdf03a;
+  --swatch-light-bg: #f4f3ec;
+  --swatch-light-accent: #415900;
+  --swatch-google-bg: #f8fafd;
+  --swatch-google-accent: #1a73e8;
+  --swatch-pink-bg: #f9eef3;
+  --swatch-pink-accent: #be185d;
+  --swatch-blue-bg: #ecf3fc;
+  --swatch-blue-accent: #1d5bd8;
+  --swatch-yellow-bg: #faf5e1;
+  --swatch-yellow-accent: #8a5a00;
+  --swatch-purple-bg: #f3effb;
+  --swatch-purple-accent: #6d28d9;
+  --swatch-orange-bg: #fcf1e8;
+  --swatch-orange-accent: #c2410c;
+  /* The sign-in showcase (shell/server/auth.css): a night stage with blue and cyan light, the same in every theme. */
+  --auth-stage: #03060c;
+  --auth-stage-line: #1a2840;
+  --auth-cyan: #13dcf5;
+  --auth-bg-raised: #111a2c;
+  --auth-bg-hover: #16223a;
+  --auth-border-control: #2b3c5a;
+  --auth-text: #e6edf7;
+  --auth-text-secondary: #93a3bb;
+  --auth-text-tertiary: #7d8ea8;
+  --auth-accent-solid: #1f6fe6;
+  --auth-accent-solid-hover: #2b7cf3;
+  --auth-accent-text: #74b4ff;
+  --auth-focus-ring: #4fd6ff;
+  --auth-danger: #ff8a80;
+  --auth-text-on-solid: #ffffff;
+  --auth-diff-add: #5fe0a6;
+  --auth-person-a: #b9a0ff;
+  --auth-person-b: #ffc46b;
+  --auth-stage-glow: #0a1426;
+  --auth-anno: #bfe9ff;
+  --auth-anno-quiet: #8fb6d9;
+  --auth-cursor-ink: #0a0f1a;
+  --auth-border-control-hover: #3d5378;
+  --auth-submit-hover-a: #3a88fa;
+  --auth-submit-hover-b: #2675ee;
+  --auth-link-hover: #9cc9ff;
+  --auth-step-dot: #2a3a56;
+  --auth-history: #3e8bff;
+  --auth-history-node: #34496e;
+  --auth-drawing-centre: #2a4468;
+  --auth-drawing-line: #6f8fb8;
+  --auth-drawing-outline: #9cb8dc;
+  --auth-drawing-hatch: #3e6fa8;
+  --auth-drawing-new: #6fb0ff;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-app: #f4f3ec;
+  --bg-panel: #f8f7f2;
+  --bg-raised: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #eae8de;
+  --bg-active: #dedbcd;
+  --bg-selected: #e6e3d3;
+  --scrim: rgba(23, 24, 19, 0.32);
+  --bg-raised-hover: #eeede4;
+
+  --border-subtle: #dfddd1;
+  --border: #b4b2a5;
+  /* Ink lines on paper. --border-control is 3:1 or more on every surface a field sits on, pressed included. */
+  --border-control: #76756a;
+  --focus-ring: #171813;
+
+  --text: #171813;
+  --text-secondary: #4a4b42;
+  /* 4.5:1 on --bg-active too, so a hint on a pressed row still reads. */
+  --text-tertiary: #5d5e54;
+  --text-disabled: #a6a598;
+
+  --accent-solid: #c5ec2b;
+  --accent-solid-hover: #b3dc0e;
+  --accent-text: #415900;
+  --accent-soft: rgba(160, 205, 0, 0.22);
+  /* The highlighter has no edge on paper, so the primary action gets an ink box (3:1 and more). */
+  --accent-ink: #171813;
+  --accent-border: #171813;
+  --select-mark: #b35c00;
+  --on-solid: #171813;
+  --on-solid-hover: #33342c;
+  --on-ink: #ffffff;
+
+  /* Feature classes on Paper and the tinted themes (the yellow theme's selected row is the darkest they sit on). */
+  --fc-sketch: #00687a;
+  --fc-add: #1a52c9;
+  --fc-cut: #a63a06;
+  --fc-pattern: #5b2ca0;
+  --fc-modify: #4a3600;
+  --fc-assembly: #7a1050;
+
+  --viz-series: #2a78d6;
+  --viz-track: #b7d3f6;
+  --viz-div-1: #2a78d6;
+  --viz-div-2: #86b6ef;
+  --viz-div-3: #f0efec;
+  --viz-div-4: #fe8d85;
+  --viz-div-5: #e34948;
+  --viz-div-1-ink: #ffffff;
+  --viz-div-2-ink: #0b0b0b;
+  --viz-div-3-ink: #0b0b0b;
+  --viz-div-4-ink: #0b0b0b;
+  --viz-div-5-ink: #ffffff;
+  --viz-series-ink: #ffffff;
+
+  --success: #106c34;
+  --warning: #94590a;
+  --danger: #c42020;
+  --danger-solid: #c42020;
+  --danger-solid-hover: #a51b1b;
+  --merged: #6d28d9;
+  --success-soft: rgba(16, 108, 52, 0.1);
+  --warning-soft: rgba(148, 89, 10, 0.1);
+  --danger-soft: rgba(196, 32, 32, 0.1);
+  /* Paper's text tones already carry white text. */
+  --neutral-solid: var(--text-secondary);
+  --success-solid: var(--success);
+  --warning-solid: var(--warning);
+  --merged-solid: var(--merged);
+
+  --presence-1: #c0540c;
+  --presence-2: #917503;
+  --presence-3: #5a7f10;
+  --presence-4: #237c1d;
+  --presence-5: #077361;
+  --presence-6: #066a89;
+  --presence-7: #a72bab;
+  --presence-8: #bc246b;
+
+  --syn-keyword: #8b3fd1;
+  /* 4.5:1 on --bg-hover, the active line. */
+  --syn-comment: #595a50;
+  --syn-string: #2e7d32;
+  /* 5.0:1 on white; #c2610c was 4.19:1. */
+  --syn-number: #b45309;
+  --syn-module: #1f5fbf;
+  --syn-function: #0f7c6e;
+  --syn-special: #c2185b;
+  --syn-operator: #556070;
+
+  /* Same geometry as Bench. Raised white surfaces draw their own 1 px --border, so the shadows add no ring. */
+  --shadow-sm: 0 1px 2px rgba(23, 24, 19, 0.08);
+  --shadow-md: 0 4px 12px rgba(23, 24, 19, 0.1);
+  --shadow-lg: 0 12px 28px rgba(23, 24, 19, 0.14);
+  --shadow-xl: 0 24px 56px rgba(23, 24, 19, 0.2);
+
+  --merged-soft: rgba(109, 40, 217, 0.1);
+
+}
+
+
+/*
+ * Tinted light themes (Pink, Blue, Yellow, Purple, Orange): Paper with tinted
+ * surfaces, lines and accent. They set data-theme="light" too, so everything
+ * that knows only dark and light (the 3D view, the code editor, the drawing
+ * sheet) treats them as Paper; the view's scene keeps its calibrated colours.
+ * check-contrast builds each one over Paper and checks every pair.
+ */
+:root[data-theme="light"][data-palette="google"] {
+  --bg-app: #f8fafd;
+  --bg-panel: #ffffff;
+  --bg-raised: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #edf2fa;
+  --bg-active: #dfe8f6;
+  --bg-selected: #d3e3fd;
+  --scrim: rgba(32, 33, 36, 0.36);
+  --bg-raised-hover: #f2f6fc;
+
+  --border-subtle: #e3e8ef;
+  --border: #cbd3de;
+  --border-control: #747775;
+  --focus-ring: #0b57d0;
+
+  --text: #1f1f1f;
+  --text-secondary: #444746;
+  --text-tertiary: #5e6166;
+  --text-disabled: #9aa0a6;
+
+  --accent-solid: #1a73e8;
+  --accent-solid-hover: #1557b0;
+  --accent-text: #0b57d0;
+  --accent-soft: rgba(26, 115, 232, 0.12);
+  --accent-ink: #ffffff;
+  --accent-border: var(--accent-solid);
+  --on-solid: var(--accent-solid);
+  --on-solid-hover: var(--accent-solid-hover);
+
+  --syn-comment: #565c69;
+  --success: #106c34;
+
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+
+  --shadow-sm: 0 1px 2px rgba(60, 64, 67, 0.1), 0 1px 3px 1px rgba(60, 64, 67, 0.06);
+  --shadow-md: 0 2px 6px 2px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.16);
+  --shadow-lg: 0 8px 24px rgba(60, 64, 67, 0.16), 0 2px 6px rgba(60, 64, 67, 0.1);
+  --shadow-xl: 0 16px 40px rgba(60, 64, 67, 0.22), 0 4px 12px rgba(60, 64, 67, 0.12);
+
+  --dur-1: 90ms;
+  --dur-2: 140ms;
+  --dur-3: 180ms;
+  --dur-4: 220ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.2, 0, 0, 1);
+}
+:root[data-theme="light"][data-palette="pink"] {
+  --bg-app: #f9eef3;
+  --bg-panel: #fff7fa;
+  --bg-raised: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #f8e4ec;
+  --bg-active: #f1d5e1;
+  --bg-selected: #f8d9e6;
+  --bg-raised-hover: #fbe8f0;
+  --border-subtle: #f5e1ea;
+  --border: #e8c6d4;
+  --border-control: #957080;
+  --focus-ring: #be185d;
+  --text-tertiary: #5f5459;
+  --accent-solid: #be185d;
+  --accent-solid-hover: #9d174d;
+  --accent-text: #a3154f;
+  --accent-soft: rgba(190, 24, 93, 0.1);
+  --accent-ink: #ffffff;
+  --accent-border: var(--accent-solid);
+  --on-solid: var(--accent-solid);
+  --on-solid-hover: var(--accent-solid-hover);
+  /* The tinted active line and success tint need these a step darker than Paper's for 4.5:1. */
+  --syn-comment: #565c69;
+  --success: #106c34;
+}
+:root[data-theme="light"][data-palette="blue"] {
+  --bg-app: #ecf3fc;
+  --bg-panel: #f6faff;
+  --bg-raised: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #e1ecfa;
+  --bg-active: #d2e2f6;
+  --bg-selected: #d3e4fb;
+  --bg-raised-hover: #e6effb;
+  --border-subtle: #e1ebf7;
+  --border: #c5d6ec;
+  --border-control: #6f8199;
+  --focus-ring: #1d5bd8;
+  --text-tertiary: #535e6e;
+  --accent-solid: #1d5bd8;
+  --accent-solid-hover: #1747b0;
+  --accent-text: #1849b8;
+  --accent-soft: rgba(29, 91, 216, 0.1);
+  --accent-ink: #ffffff;
+  --accent-border: var(--accent-solid);
+  --on-solid: var(--accent-solid);
+  --on-solid-hover: var(--accent-solid-hover);
+  /* The tinted active line and success tint need these a step darker than Paper's for 4.5:1. */
+  --syn-comment: #565c69;
+  --success: #106c34;
+}
+:root[data-theme="light"][data-palette="yellow"] {
+  --bg-app: #faf5e1;
+  --bg-panel: #fffcf0;
+  --bg-raised: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #f5edcc;
+  --bg-active: #ede1b5;
+  --bg-selected: #f6e6a6;
+  --bg-raised-hover: #f8f0d3;
+  --border-subtle: #f2e9c8;
+  --border: #e2d29c;
+  --border-control: #8a7a45;
+  --focus-ring: #8a5a00;
+  --text-tertiary: #5c5543;
+  --accent-solid: #8a5a00;
+  --accent-solid-hover: #6e4800;
+  --accent-text: #7a4f00;
+  --accent-soft: rgba(138, 90, 0, 0.1);
+  --accent-ink: #ffffff;
+  --accent-border: var(--accent-solid);
+  --on-solid: var(--accent-solid);
+  --on-solid-hover: var(--accent-solid-hover);
+  /* The tinted active line and success tint need these a step darker than Paper's for 4.5:1. */
+  --syn-comment: #565c69;
+  --success: #106c34;
+}
+:root[data-theme="light"][data-palette="purple"] {
+  --bg-app: #f3effb;
+  --bg-panel: #faf8ff;
+  --bg-raised: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #ebe4f9;
+  --bg-active: #ded3f4;
+  --bg-selected: #e3d8fa;
+  --bg-raised-hover: #eee8fa;
+  --border-subtle: #e9e2f6;
+  --border: #d4c7ec;
+  --border-control: #7d7196;
+  --focus-ring: #6d28d9;
+  --text-tertiary: #59546a;
+  --accent-solid: #6d28d9;
+  --accent-solid-hover: #5b21b6;
+  --accent-text: #5b21b6;
+  --accent-soft: rgba(109, 40, 217, 0.1);
+  --accent-ink: #ffffff;
+  --accent-border: var(--accent-solid);
+  --on-solid: var(--accent-solid);
+  --on-solid-hover: var(--accent-solid-hover);
+  /* The tinted active line and success tint need these a step darker than Paper's for 4.5:1. */
+  --syn-comment: #565c69;
+  --success: #106c34;
+}
+:root[data-theme="light"][data-palette="orange"] {
+  --bg-app: #fcf1e8;
+  --bg-panel: #fff9f4;
+  --bg-raised: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #fae5d5;
+  --bg-active: #f4d5bf;
+  --bg-selected: #fcdcc6;
+  --bg-raised-hover: #fbebdf;
+  --border-subtle: #f7e4d6;
+  --border: #ecc9b0;
+  --border-control: #937259;
+  --focus-ring: #c2410c;
+  --text-tertiary: #5e554e;
+  --accent-solid: #c2410c;
+  --accent-solid-hover: #9a3412;
+  --accent-text: #a8380a;
+  --accent-soft: rgba(194, 65, 12, 0.1);
+  --accent-ink: #ffffff;
+  --accent-border: var(--accent-solid);
+  --on-solid: var(--accent-solid);
+  --on-solid-hover: var(--accent-solid-hover);
+  /* The tinted active line and success tint need these a step darker than Paper's for 4.5:1. */
+  --syn-comment: #565c69;
+  --success: #106c34;
+}
+
+/*
+ * Compact density: every bar and row gives back 4 to 8 px. The 24 px minimum
+ * target (--hit-min, WCAG 2.5.8) stays.
+ */
+:root[data-density="compact"] {
+  --control-sm: 24px;
+  --control-md: 24px;
+  --control-lg: 28px;
+  --control-xl: 32px;
+  --row-h: 24px;
+  --row-h-table: 28px;
+  --header-h: 40px;
+  --toolbar-h: 32px;
+  --element-tabs-h: 28px;
+  --rail-w: 36px;
+  --dock-left-w: 240px;
+  --dock-right-w: 296px;
+  --text-md: 12px;
+  --text-md-lh: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Fades collapse to --dur-1, the camera cuts, and nothing translates or scales (AX-19). */
+  :root {
+    --dur-2: var(--dur-1);
+    --dur-3: var(--dur-1);
+    --dur-4: var(--dur-1);
+    --dur-camera: 0ms;
+    --motion-shift: 0px;
+    --motion-scale: 1;
+  }
+}

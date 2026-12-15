@@ -1,0 +1,259 @@
+/*
+ * Google / Material 3 workspace skin (`:root[data-palette="google"]`).
+ * Scoped cleanly to this palette so it can be previewed and frozen on review.
+ * Uses semantic tokens from tokens.css only (no raw hex values).
+ */
+
+:root[data-palette="google"] body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ================= Header & Omnibox ================= */
+:root[data-palette="google"] .sh-header {
+  background: var(--bg-panel);
+  border-bottom-color: var(--border-subtle);
+  box-shadow: 0 1px 0 var(--border-subtle);
+}
+
+:root[data-palette="google"] .sh-search {
+  border-radius: var(--r-full);
+  background: var(--bg-app);
+  border-color: var(--border-subtle);
+  transition: background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+:root[data-palette="google"] button.sh-search:hover:not(:disabled) {
+  background: var(--bg-raised);
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+:root[data-palette="google"] .sh-header .ui-iconbtn,
+:root[data-palette="google"] .sh-account {
+  border-radius: var(--r-full);
+}
+
+/* ================= Workspace Chrome & Docks ================= */
+:root[data-palette="google"] .sh-doc,
+:root[data-palette="google"] .ui-studio.studio {
+  background: var(--bg-app);
+}
+
+:root[data-palette="google"] .ui-studio > .studio-toolbar {
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+:root[data-palette="google"] .ui-dock-frame,
+:root[data-palette="google"] .ui-dock-rail,
+:root[data-palette="google"] .ui-dock:not(.is-sheet) > .ui-dock-rail-slot {
+  background: var(--bg-panel);
+  border-color: var(--border-subtle);
+}
+
+:root[data-palette="google"] .ui-dock-rail .ui-iconbtn,
+:root[data-palette="google"] .ui-dock-rail-btn {
+  border-radius: var(--r-md);
+}
+
+:root[data-palette="google"] .ui-dock-rail .ui-dock-rail-btn[aria-expanded="true"],
+:root[data-palette="google"] .ui-dock-rail-btn[aria-pressed="true"],
+:root[data-palette="google"] .ui-dock-rail-btn[aria-selected="true"] {
+  background: var(--bg-selected);
+  color: var(--accent-text);
+}
+
+:root[data-palette="google"] .ui-panel-head {
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+}
+
+/* ================= Toolbars & Sketch Workflow ================= */
+:root[data-palette="google"] .ui-tb-btn {
+  border-radius: var(--r-full);
+  padding: 0 var(--sp-2_5) 0 var(--sp-2);
+  gap: var(--sp-1_5);
+  font-weight: var(--weight-medium);
+}
+:root[data-palette="google"] .ui-tb-btn.is-compact {
+  border-radius: var(--r-full);
+  padding: 0;
+}
+:root[data-palette="google"] .ui-tb-split {
+  border-radius: var(--r-full);
+}
+:root[data-palette="google"] .ui-tb-btn[aria-pressed="true"],
+:root[data-palette="google"] .ui-tb-btn[aria-expanded="true"] {
+  background: var(--bg-selected);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-solid) 24%, transparent);
+}
+:root[data-palette="google"] .ui-tb-btn.is-primary {
+  border-radius: var(--r-full);
+  padding: 0 var(--sp-3);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Grouped pill trays inside the Sketch toolbar for clear visual scannability */
+:root[data-palette="google"] .sketch-toolbar .ui-tb-main {
+  gap: var(--sp-1);
+}
+:root[data-palette="google"] .sketch-toolbar .ui-tb-btn:not(.is-compact):not(.ui-tb-chevron) {
+  padding: 0 var(--sp-1_5);
+  gap: var(--sp-1);
+}
+:root[data-palette="google"] .sketch-toolbar .ui-tb-btn.is-primary {
+  padding: 0 var(--sp-2_5);
+}
+:root[data-palette="google"] .sketch-toolbar .ui-tb-group {
+  background: var(--bg-app);
+  padding: 2px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-subtle);
+  gap: 1px;
+}
+:root[data-palette="google"] .sketch-toolbar .ui-tb-sep {
+  display: none;
+}
+:root[data-palette="google"] .sketch-toolbar.sk-floating {
+  border-radius: var(--r-full);
+  padding: 3px var(--sp-2);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-md);
+  background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+:root[data-palette="google"] .sk-chip {
+  height: 32px;
+  padding: 0 var(--sp-1_5) 0 var(--sp-3);
+  border-radius: var(--r-full);
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-md);
+}
+:root[data-palette="google"] .sk-constraint-bar {
+  padding: 4px;
+  gap: 3px;
+  border-radius: var(--r-full);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-md);
+  background: color-mix(in srgb, var(--bg-panel) 95%, transparent);
+  backdrop-filter: blur(10px);
+}
+:root[data-palette="google"] .sk-island {
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+  border-color: var(--border-subtle);
+}
+:root[data-palette="google"] .sk-dim,
+:root[data-palette="google"] .sk-dim-preview,
+:root[data-palette="google"] .sk-glyph {
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ================= Buttons, Inputs, Pills & Lists ================= */
+:root[data-palette="google"] .ui-btn {
+  border-radius: var(--r-full);
+  transition: background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+:root[data-palette="google"] .ui-btn--primary {
+  box-shadow: var(--shadow-sm);
+}
+:root[data-palette="google"] .ui-btn--primary:hover:not(:disabled):not([aria-disabled="true"]) {
+  box-shadow: var(--shadow-md);
+}
+
+:root[data-palette="google"] .ui-input,
+:root[data-palette="google"] .ui-select:not(.is-invalid),
+:root[data-palette="google"] .ui-textarea {
+  border-radius: var(--r-sm);
+  border-color: var(--border);
+  transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+:root[data-palette="google"] .ui-input:focus,
+:root[data-palette="google"] .ui-input:focus-within,
+:root[data-palette="google"] .ui-select:focus-visible,
+:root[data-palette="google"] .ui-select[aria-expanded="true"] {
+  border-color: var(--accent-solid);
+}
+
+:root[data-palette="google"] .ui-segmented {
+  border-radius: var(--r-full);
+  background: var(--bg-app);
+  padding: 2px;
+  border-color: var(--border-subtle);
+}
+:root[data-palette="google"] .ui-segmented-item {
+  border-radius: var(--r-full);
+}
+
+:root[data-palette="google"] .ui-row {
+  border-radius: var(--r-md);
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+:root[data-palette="google"] .ui-row.is-selected,
+:root[data-palette="google"] .ui-row[aria-selected="true"] {
+  background: var(--bg-selected);
+}
+
+:root[data-palette="google"] .ui-badge {
+  border-radius: var(--r-full);
+  font-weight: var(--weight-medium);
+}
+
+/* ================= Menus, Dialogs, Popovers & Palette ================= */
+:root[data-palette="google"] .ui-menu,
+:root[data-palette="google"] .ui-popover,
+:root[data-palette="google"] .ui-select-content {
+  border-radius: var(--r-lg);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-lg);
+  padding: var(--sp-1_5);
+}
+:root[data-palette="google"] .ui-menu-item {
+  border-radius: var(--r-sm);
+}
+
+:root[data-palette="google"] .ui-dialog,
+:root[data-palette="google"] .sh-palette {
+  border-radius: var(--r-xl);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-xl);
+}
+:root[data-palette="google"] .ui-floating {
+  border-radius: var(--r-lg);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-lg);
+}
+
+/* ================= Cards & Branch / Version Graph Polish ================= */
+:root[data-palette="google"] .co-compare,
+:root[data-palette="google"] .co-card,
+:root[data-palette="google"] .co-tl-card {
+  border-radius: var(--r-lg);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+:root[data-palette="google"] .co-search-bar {
+  background: var(--bg-app);
+  border-radius: var(--r-full);
+}
+:root[data-palette="google"] .co-filter-chip {
+  border-radius: var(--r-full);
+}
+:root[data-palette="google"] .sh-prefs-themes .ui-radio-card {
+  border-radius: var(--r-lg);
+}
+:root[data-palette="google"] .ui-toast {
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+/* Clean, unobtrusive scrollbars */
+:root[data-palette="google"] * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}

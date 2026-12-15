@@ -1,0 +1,19 @@
+{
+  "id": "sla",
+  "version": 1,
+  "label": "3D print (SLA)",
+  "default_material": "any",
+  "material_aliases": {},
+  "materials": { "any": {} },
+  "rules": {
+    "wall_min": { "value": 0.5, "unit": "mm", "severity": "error", "label": "Minimum wall", "source": "hubs_3dp_limits", "guideline": "Walls at least 0.5 mm" },
+    "overhang_max_deg": { "value": 45.0, "unit": "deg", "severity": "warning", "label": "Overhang from vertical", "source": "hubs_3dp_key", "guideline": "Overhangs past about 45° from vertical need support" },
+    "min_hole": { "value": 0.635, "unit": "mm", "severity": "warning", "label": "Minimum hole Ø", "source": "protolabs_sla", "guideline": "Holes at least Ø0.635 mm (normal resolution)" },
+    "min_feature": { "value": 0.1016, "unit": "mm", "severity": "warning", "label": "Minimum feature", "source": "protolabs_sla", "guideline": "Features at least 0.1 mm (normal resolution)" },
+    "build_x": { "value": 200.0, "unit": "mm", "severity": "error", "label": "Build volume X", "source": "formlabs_form4", "guideline": "Fits a 200 × 125 × 210 mm build volume (Formlabs Form 4); set your printer's" },
+    "build_y": { "value": 125.0, "unit": "mm", "severity": "error", "label": "Build volume Y", "source": "formlabs_form4", "guideline": "" },
+    "build_z": { "value": 210.0, "unit": "mm", "severity": "error", "label": "Build volume Z", "source": "formlabs_form4", "guideline": "" },
+    "tap_wall_ratio": {"value": 1.0, "unit": "ratio", "severity": "warning", "label": "Wall around a tapped hole / thread Ø", "source": "typical", "guideline": "Printed parts take about 1× d of wall around a tapped hole or insert (R8, typical)"},
+    "thread_engagement_ratio": {"value": 2.0, "unit": "ratio", "severity": "warning", "label": "Thread engagement / thread Ø", "source": "typical", "guideline": "Screws into printed plastic engage about 2× d (or use heat-set inserts)"}
+  }
+}

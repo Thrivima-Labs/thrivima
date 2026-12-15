@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="Thrivima: parametric CAD with AI">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#03060d"/>
+      <stop offset="0.55" stop-color="#07112a"/>
+      <stop offset="1" stop-color="#0a1f4d"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#13dcf5" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#13dcf5" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#8cb4ff" stroke-opacity="0.07" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="0.35" stop-color="#fff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="1"/>
+    </linearGradient>
+    <mask id="gridMask"><rect width="1280" height="400" fill="url(#fade)"/></mask>
+    <linearGradient id="t" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="144.3" y2="33.3">
+      <stop offset="0" stop-color="#1f6fe6"/><stop offset="1" stop-color="#13dcf5"/>
+    </linearGradient>
+    <linearGradient id="l" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#081d5e"/><stop offset="1" stop-color="#0b2f88"/>
+    </linearGradient>
+    <linearGradient id="r" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#1252cf"/><stop offset="1" stop-color="#1f78f0"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#bfe9ff"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="400" fill="url(#bg)"/>
+  <rect width="1280" height="400" fill="url(#grid)" mask="url(#gridMask)"/>
+
+  <!-- A drafting circle with its dimension line, as on the sign-in page. -->
+  <g fill="none" stroke="#4fd6ff" stroke-opacity="0.22" stroke-width="1.2">
+    <circle cx="1030" cy="200" r="132"/>
+    <circle cx="1030" cy="200" r="86" stroke-dasharray="4 6"/>
+    <path d="M1030 46V354M876 200H1184"/>
+    <path d="M898 372H1162M898 364V380M1162 364V380"/>
+  </g>
+  <text x="1030" y="392" fill="#4fd6ff" fill-opacity="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="13" text-anchor="middle">Ø264</text>
+
+  <circle cx="1030" cy="200" r="190" fill="url(#glow)"/>
+  <!-- The Thrivima mark (LICENSE-BRAND). -->
+  <g transform="translate(965 125) scale(0.72)">
+    <path d="M0 50L0 83.33L57.74 116.67L57.74 183.33L86.6 200L86.6 100Z" fill="url(#l)"/>
+    <path d="M86.6 100L86.6 200L115.47 183.33L115.47 116.67L173.21 83.33L173.21 50Z" fill="url(#r)"/>
+    <path d="M86.6 100L173.21 50L144.34 33.33L70.73 75.83L41.86 59.17L115.47 16.67L86.6 0L0 50Z" fill="url(#t)"/>
+  </g>
+
+  <g font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+    <text x="88" y="150" fill="#4fd6ff" font-size="15" font-weight="600" letter-spacing="3">OPEN-SOURCE PARAMETRIC CAD</text>
+    <text x="84" y="236" fill="url(#word)" font-size="92" font-weight="700" letter-spacing="-3">Thrivima</text>
+    <text x="88" y="286" fill="#c9d6ef" font-size="24" font-weight="400">Design beyond limits, with AI at your side.</text>
+    <text x="88" y="326" fill="#7d8db0" font-size="17">Browser · Desktop · Self-hosted · Apache-2.0</text>
+  </g>
+</svg>

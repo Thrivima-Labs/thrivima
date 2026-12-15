@@ -1,0 +1,393 @@
+/*
+ * Phones and tablets (mobile pass; docs/mobile-audit.md). Desktop windows
+ * never match these queries, so the desktop layout is unchanged.
+ *
+ * Phone:  (max-width: 599px), (pointer: coarse) and (max-height: 499px)
+ *         (ui/lib/media.ts PHONE_QUERY; a phone on its side is the second half).
+ * Tablet: (min-width: 600px) and (max-width: 1023px) and (min-height: 500px).
+ *
+ * Sizes grow through the tokens, so every kit component follows; the rules
+ * below cover what is sized in px. Selectors start with :root where a
+ * component's own sheet, loaded later, would otherwise win the tie.
+ */
+
+/* ---------- every size: the dynamic viewport, and the canvas takes touch gestures ---------- */
+/* 100dvh: the height left by the browser's own bars as they come and go (100vh, then 100%, before it). */
+@supports (height: 100dvh) {
+  html, body, #root { height: 100dvh; }
+}
+/* No double-tap zoom on the app's chrome; pinch zoom stays (WCAG 1.4.4). The canvas takes every gesture itself. */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+.viewport, .viewport canvas, .sk-overlay, .dt-canvas, .sheet-wrap, .ai-mark {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ================= tablets ================= */
+@media (min-width: 600px) and (max-width: 1023px) and (min-height: 500px) and (pointer: coarse) {
+  :root {
+    --hit-min: 44px;
+    --control-sm: 44px;
+    --control-md: 44px;
+    --control-lg: 44px;
+    --row-h: 44px;
+    --row-h-table: 44px;
+    --toolbar-h: 52px;
+    --header-h: 52px;
+    --element-tabs-h: 45px;
+    --rail-w: 52px;
+  }
+}
+@media (min-width: 600px) and (max-width: 1023px) and (min-height: 500px) {
+  /* The right panel narrows so the model keeps most of the width (one overlaid dock at a time, sheets.ts). */
+  :root .ui-dock.is-overlay.is-right .ui-dock-frame { width: clamp(260px, 40vw, var(--ui-dock-w)); }
+  :root .ui-dock.is-overlay.is-left .ui-dock-frame { width: clamp(220px, 36vw, var(--ui-dock-w)); }
+  /* Tablet: give the floating bottom chat pill clear breathing room below StartCard, and offset the 44 px orientation bezel corner buttons so they don't crowd the cube. */
+  :root .ps-start { padding-bottom: 84px; }
+  :root .vp-ob .vp-ob-btn { width: 32px; height: 32px; min-width: 32px; min-height: 32px; }
+  :root .vp-ob .vp-home { top: -6px; left: -6px; }
+  :root .vp-ob .vp-fit { top: -6px; right: -6px; }
+  :root .vp-ob .vp-section { bottom: -6px; left: -6px; }
+  :root .vp-ob .vp-grid { bottom: -6px; right: -6px; }
+}
+
+/* ================= phones and tablets (compact header & More panel) ================= */
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px), (min-width: 600px) and (max-width: 1023px) and (min-height: 500px) {
+  .sh-header.is-compact {
+    gap: var(--sp-1);
+    height: calc(var(--header-h) + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) calc(var(--sp-1_5) + env(safe-area-inset-right, 0px)) 0 calc(var(--sp-1_5) + env(safe-area-inset-left, 0px));
+  }
+  .sh-header.is-compact .sh-header-start { flex: 1 1 auto; min-width: 0; gap: var(--sp-1); overflow: hidden; }
+  .sh-header.is-compact .sh-doc-title { flex: 1 1 auto; min-width: 0; margin-left: 0; font-size: var(--text-md); }
+  .sh-header.is-compact .sh-doc-element {
+    display: grid;
+    grid-template-columns: auto minmax(0, max-content) auto;
+    align-content: center;
+    align-items: center;
+    column-gap: var(--sp-1);
+    flex: 0 1 auto;
+    max-width: 100%;
+    height: 44px;
+    padding: 0 var(--sp-1_5);
+    border-radius: var(--r-md);
+    text-align: left;
+  }
+  .sh-doc-caption { grid-column: 1 / -1; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-regular); text-overflow: ellipsis; white-space: nowrap; }
+  /* Under More: the branch and its menu at full width, with the access badge. */
+  .sh-header-overflow.is-open .sh-branch { max-width: none; }
+  /* The save state is its dot alone; the words are in its tooltip. */
+  .sh-header.is-compact .sh-conn { flex: none; min-width: 0; padding: 0 var(--sp-1); }
+  .sh-header.is-compact .sh-conn .ui-status-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sh-header.is-compact .sh-header-more { flex: none; border-radius: var(--r-full); }
+
+  /* Closed: primary action (Share) shows cleanly; tablets keep its label as a sleek pill, phones show a refined circular icon. */
+  .sh-header-overflow { flex: none; }
+  .sh-header-overflow:not(.is-open) > :not(.ui-btn--primary):not(:has(.ui-btn--primary)):not(.bug-recording) { display: none; }
+  .sh-header.is-compact:not(.is-tablet) .sh-header-overflow:not(.is-open) .ui-btn--primary {
+    width: var(--control-md);
+    min-width: 44px;
+    padding: 0;
+    justify-content: center;
+    border-radius: var(--r-full);
+    border: 1px solid var(--border-control);
+    background: var(--bg-raised);
+    color: var(--text);
+  }
+  .sh-header.is-compact:not(.is-tablet) .sh-header-overflow:not(.is-open) .ui-btn--primary:hover {
+    background: var(--bg-hover);
+    border-color: var(--accent-border);
+  }
+  .sh-header.is-compact:not(.is-tablet) .sh-header-overflow:not(.is-open) .ui-btn--primary .ui-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sh-header.is-tablet .sh-header-overflow:not(.is-open) .ui-btn--primary {
+    border-radius: var(--r-full);
+    padding: 0 var(--sp-3);
+  }
+
+  /* Open: a sleek floating panel under the header, one clean action per row. */
+  .sh-header-overflow.is-open {
+    position: fixed;
+    top: calc(var(--header-h) + env(safe-area-inset-top, 0px) + var(--sp-1_5));
+    right: calc(var(--sp-2) + env(safe-area-inset-right, 0px));
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-0_5);
+    width: min(300px, calc(100vw - 2 * var(--sp-2)));
+    max-height: calc(100dvh - var(--header-h) - var(--sp-8));
+    overflow: auto;
+    padding: var(--sp-2);
+    border: 1px solid var(--border-control);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
+    backdrop-filter: blur(18px);
+    box-shadow: var(--shadow-lg);
+    white-space: normal;
+    --ui-badge-ring: var(--bg-raised);
+  }
+  .sh-header-overflow.is-open .sh-undo-redo { display: flex; gap: var(--sp-0_5); }
+  .sh-header-overflow.is-open .sh-undo-redo > * { flex: 1 1 0; }
+  .sh-header-overflow.is-open .ui-iconbtn,
+  .sh-header-overflow.is-open .ui-btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--sp-2);
+    width: 100%;
+    border-radius: var(--r-md);
+    padding: 0 var(--sp-3);
+  }
+  .sh-header-overflow.is-open .ui-btn--secondary { border-color: var(--border-subtle); background: transparent; }
+  .sh-header-overflow.is-open .ui-btn--secondary:hover { background: var(--bg-hover); }
+  .sh-header-overflow.is-open .ui-btn--primary { border-radius: var(--r-md); }
+  /* Account button in More: clean row with subtle initials badge + Account label (no stretched ring). */
+  .sh-header-overflow.is-open .ui-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--sp-2);
+    width: 100%;
+    height: 44px;
+    padding: 0 var(--sp-3);
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 0 0 var(--r-md) var(--r-md);
+    background: transparent;
+    box-shadow: none;
+    margin-top: var(--sp-1);
+    color: var(--text);
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
+  }
+  .sh-header-overflow.is-open .ui-avatar:hover { background: var(--bg-hover); }
+  .sh-header-overflow.is-open .ui-avatar .ui-sr-only {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    white-space: nowrap;
+    color: var(--text);
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
+  }
+  /* The verdict band: one check per row, its words and numbers in full. */
+  .sh-header-overflow.is-open .sh-verdict { flex: none; flex-direction: column; height: auto; border-radius: var(--r-md); }
+  .sh-header-overflow.is-open .sh-verdict-cell { display: flex; min-height: 44px; padding: var(--sp-1) var(--sp-2); border-left: 0; border-top: 1px solid var(--border-subtle); }
+  .sh-header-overflow.is-open .sh-verdict-cell:first-child { border-top: 0; }
+  .sh-header-overflow.is-open .sh-verdict-text { flex: 1 1 auto; }
+  .sh-header-overflow.is-open .sh-verdict-go { margin-left: auto; }
+  .sh-header-overflow.is-open .ui-iconbtn::after {
+    content: attr(aria-label);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: var(--text-md);
+    line-height: var(--text-md-lh);
+  }
+}
+
+/* ================= phones and touch tablets: controls sized in px get 44 px under the finger ================= */
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px), (min-width: 600px) and (max-width: 1023px) and (pointer: coarse) {
+  /* ---------- touch targets that are sized in px (40 px or more under the finger) ---------- */
+  :root .ui-segmented { height: auto; min-height: calc(var(--control-md) + 2 * var(--sp-0_5)); }
+  :root .ui-segmented-item { min-height: 44px; min-width: 44px; }
+  :root .ui-inline-edit-view { min-height: 44px; }
+  /* The home page's sort and New document wrap under the heading's tools instead of running off the edge. */
+  .sh-home-tools { flex-wrap: wrap; flex: 1 1 100%; min-width: 0; }
+  .sh-home-tools > .sh-home-sort { flex: 1 1 140px; width: auto; }
+  /* Long status text truncates instead of running past the edge. */
+  :root .ui-statusbar-slot { min-width: 0; overflow: hidden; }
+  :root .ui-status-item, :root .ui-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  :root .ui-status-item.is-action, :root .ui-next-step-run, :root .sk-chip-action { min-height: 44px; }
+  /* Constraint glyphs keep their 18 px drawing; their hit pad grows to 44 px. */
+  :root .sk-glyph::after, :root .sk-dim::after { inset: -13px; }
+  :root .ps-tree-split { height: 44px; margin: 0; }
+  :root .ui-slider-thumb { position: relative; }
+  :root .ui-slider-thumb::after { content: ""; position: absolute; inset: -14px; }
+  :root .ui-checkbox, :root .ui-radio { min-height: 44px; }
+  :root .sh-tabnav-row { min-height: 44px; }
+  :root .ui-sheet-handle { height: 44px; }
+  /* The selection filter island: as wide as its 44 px items (a box placed at left: 50% would only get half the canvas). */
+  :root .ps-filter { width: max-content; max-width: calc(100% - 2 * var(--sp-2)); }
+  /* The account avatar: 44 px to hit, its drawing unchanged. */
+  :root button.ui-avatar { min-width: 44px; min-height: 44px; }
+  /*
+   * Drawers keep the width the layout gives them (clamped, above): a 44 px
+   * grip would cover the rows' trailing buttons on one side or the toolbar
+   * on the other, so the splitter gives way to them under a finger.
+   */
+  :root .ui-dock-splitter { display: none; }
+  /* Status actions (Units, Next step) are 44 px: the status row grows to hold them. */
+  :root { --statusbar-h: 44px; }
+  /* A toolbar that does not fold into More (the BOM's) scrolls sideways instead of cutting its last control. */
+  :root .ui-studio > .studio-toolbar { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  :root .ui-studio > .studio-toolbar::-webkit-scrollbar { display: none; }
+}
+
+/* ================= phones ================= */
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  :root {
+    --hit-min: 44px;
+    --control-sm: 44px;
+    --control-md: 44px;
+    --control-lg: 44px;
+    --control-xl: 48px;
+    --row-h: 44px;
+    --row-h-table: 44px;
+    --header-h: 52px;
+    --toolbar-h: 52px;
+    /* 44 px tabs inside the 1 px border above them. */
+    --element-tabs-h: 45px;
+    --rail-w: 60px;
+  }
+
+  /* Fields: 16 px text, or iOS zooms the page when one takes focus. */
+  :root input, :root textarea, :root select { font-size: max(16px, 1em); }
+  /* NumberInput sizes its field from a hidden copy of the text: the copy takes the same 16 px. */
+  :root .ui-number-fit::after { font-size: max(16px, 1em); }
+
+  /* ---------- document layout: header, the tab's content, the chat bar, the element tabs ---------- */
+  /* Sheets sit on the chat bar, whose height already holds the safe area (the strip below it holds its own). */
+  .sh-doc {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    --ui-sheet-top: calc(var(--header-h) + env(safe-area-inset-top, 0px));
+    --ui-sheet-bottom: calc(var(--element-tabs-h) + var(--ui-chat-h, 0px));
+  }
+  :root[data-layout-etabs="strip"] .sh-doc { --ui-sheet-bottom: calc(var(--element-tabs-h) + var(--ui-chat-h, 0px) + env(safe-area-inset-bottom, 0px)); }
+  /* A column on every phone: the left-handed layout mirrors desktop docks, which phones do not have. */
+  .sh-doc-body, :root[data-layout-mirrored] .sh-doc > .sh-doc-body { flex-direction: column; }
+  .sh-doc-body > .sh-doc-main { flex: 1 1 0; min-height: 0; }
+  /*
+   * "Show Features and parts" opens the left dock as a sheet, with the Document list on top. At its full 280 px it
+   * left the half sheet no room for the features; the header's switcher lists the elements too, so the list gives way.
+   */
+  :root .ui-dock-sheet .ui-dock-top:not(.is-alone) { max-height: min(var(--ui-dock-top-h, 280px), 40%); }
+  /* Closed, Parts is only its header: in the half sheet the features' list squeezed it to half a header. */
+  .ps-left > .ps-parts.is-collapsed { flex-shrink: 0; }
+
+  /* ---------- Versions: the search and its filters are touch targets too (they were 22 px tall) ---------- */
+  .co-search-input { align-self: stretch; min-height: 44px; font-size: max(16px, var(--text-sm)); }
+  .co-filter-chip { min-height: 44px; padding: 0 var(--sp-3); }
+
+  /* ---------- element tabs: swipe to scroll; the arrows give way to the tabs ---------- */
+  .sh-etabs { height: calc(var(--element-tabs-h) + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .tab.sh-etab { min-width: 96px; font-size: var(--text-md); }
+  .sh-etabs-list { overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
+  .sh-etabs-list > * { scroll-snap-align: start; }
+  .sh-etabs-end > .ui-iconbtn[aria-label^="Scroll tabs"],
+  .sh-etabs-end > [data-state] > .ui-iconbtn[aria-label^="Scroll tabs"] { display: none; }
+
+  /* ---------- toolbars: pinned end buttons (Finish sketch, Cancel) show their icon, so the tools keep the row ---------- */
+  :root .ui-tb-trailing .ui-tb-btn:has(.ui-tb-icon) { min-width: var(--control-lg); padding: 0; justify-content: center; }
+  :root .ui-tb-trailing .ui-tb-btn:has(.ui-tb-icon) .ui-tb-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ---------- dialogs: full-screen sheets with their close button and footer in view ---------- */
+  :root .ui-dialog,
+  :root .ui-dialog[data-size] {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+  :root .ui-dialog > :not(.ui-dialog-header):not(.ui-dialog-footer):not(.ui-dialog-close) { min-height: 0; }
+  :root .ui-dialog-footer { flex-wrap: wrap; }
+  /* Preferences theme grid: 2 generous columns on phones so every theme name & swatch stay readable. */
+  :root .ui-radio-cards.sh-prefs-themes[data-layout="grid"] .ui-radio-cards-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  /* ---------- floating feature dialogs: docked along the bottom of the canvas, the model above ---------- */
+  :root .ui-floating {
+    top: auto;
+    left: var(--sp-1);
+    right: var(--sp-1);
+    bottom: var(--sp-1);
+    width: auto !important;
+    max-width: none;
+    max-height: 55%;
+    transform: none !important;
+  }
+  :root .ui-floating-head { cursor: default; }
+  /* Above a peeking sheet: the dialog is what the user is working in. */
+  :root .ui-floating { z-index: calc(var(--z-dock-overlay) + 1); }
+
+  /*
+   * ---------- a keyboard is up (the keypad, or the phone's own where it overlays the page) ----------
+   * NumericKeypad publishes the height it covers: the document ends above it,
+   * the bottom bars give way, sheets sit on it, and a dialog stops at it.
+   */
+  html[data-kb] .sh-doc { padding-bottom: var(--ui-kb-h); --ui-sheet-bottom: var(--ui-kb-h); }
+  html[data-kb] .sh-etabs { display: none; }
+  :root[data-kb] .ui-dialog,
+  :root[data-kb] .ui-dialog[data-size] { height: calc(100dvh - var(--ui-kb-h)); }
+
+  /* ---------- toasts: above the chat bar and the tabs, inside the safe area (portalled to body: --ui-chat-h is on :root) ---------- */
+  :root .ui-toast-viewport {
+    left: var(--sp-2);
+    right: var(--sp-2);
+    width: auto;
+    max-width: none;
+    bottom: calc(var(--element-tabs-h) + max(var(--ui-chat-h, 0px), env(safe-area-inset-bottom, 0px)) + var(--sp-2));
+  }
+  /* The classic strip holds the safe area itself, under the bar. */
+  :root[data-layout-etabs="strip"] .ui-toast-viewport { bottom: calc(var(--element-tabs-h) + var(--ui-chat-h, 0px) + env(safe-area-inset-bottom, 0px) + var(--sp-2)); }
+
+  /*
+   * ---------- what a card at the bottom stands on (the tour, a lesson, the bug-report pill) ----------
+   * The chat bar, what grows up from it (--ui-chat-cover-h: its status line, chips, Talk's question;
+   * PhoneChatBar.tsx) and what is under it: the classic strip, or the keyboard. On its side the bar is a pill
+   * and both are 0, so the cards stand on the strip beside it.
+   * Only a document has the bar and the strip: the strip preference sets --element-tabs-h on :root for every page,
+   * so Home and Learn get the safe area alone. :where() keeps the four rules equal, so the last that matches wins.
+   */
+  :root { --ui-chat-clear: env(safe-area-inset-bottom, 0px); }
+  :root:where(:has(.sh-doc)) { --ui-chat-clear: calc(var(--element-tabs-h) + max(var(--ui-chat-h, 0px), env(safe-area-inset-bottom, 0px)) + var(--ui-chat-cover-h, 0px)); }
+  :root:where([data-layout-etabs="strip"]:has(.sh-doc)) { --ui-chat-clear: calc(var(--element-tabs-h) + var(--ui-chat-h, 0px) + env(safe-area-inset-bottom, 0px) + var(--ui-chat-cover-h, 0px)); }
+  :root:where([data-kb]) { --ui-chat-clear: calc(var(--ui-kb-h, 0px) + var(--ui-chat-h, 0px) + var(--ui-chat-cover-h, 0px)); }
+
+}
+
+/* A phone on its side: no rail, and the chat is a pill over the canvas (shell/phone/phone.css); sheets sit beside the model, at the right. */
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  /* 390 px of height: the bars give the model what they can, still 40 px or more under the finger. */
+  :root {
+    --header-h: 44px;
+    --toolbar-h: 44px;
+    /* 44 px tabs inside the 1 px border above them. */
+    --element-tabs-h: 45px;
+    --rail-w: 0px;
+  }
+  .sh-doc {
+    --ui-sheet-bottom: calc(var(--element-tabs-h) + env(safe-area-inset-bottom, 0px));
+    --ui-sheet-right: calc(var(--rail-w) + env(safe-area-inset-right, 0px));
+    --ui-sheet-left: auto;
+  }
+  /* Beside the chat's pill (shell/phone/phone.css), not over it. */
+  :root .ui-toast-viewport { right: calc(min(50vw, 400px) + var(--sp-4) + env(safe-area-inset-right, 0px)); }
+  :root .ui-sheet { width: min(56vw, 440px); }
+  /* The canvas is short: the selection filter moves to the bottom-left corner, clear of the Views chip on the right. */
+  :root .ps-filter { left: var(--sp-2); right: auto; margin-inline: 0; transform: none; }
+  /* The Views chip goes beside the cube, not under it, so it stays inside a short canvas. */
+  :root .vp-controls { flex-direction: row-reverse; align-items: flex-start; gap: var(--sp-6); }
+}

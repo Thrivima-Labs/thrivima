@@ -1,0 +1,25 @@
+{
+  "model": "claude-opus-5-5",
+  "dialect": "anthropic",
+  "stream": true,
+  "effort": "high",
+  "tools": [
+    { "type": "function", "function": { "name": "create_box", "description": "Add a box feature.", "parameters": { "type": "object", "properties": { "size": { "type": "string", "description": "Edge length with units, e.g. \"20 mm\"." } }, "required": ["size"], "additionalProperties": false } } },
+    { "type": "function", "function": { "name": "fillet_edges", "description": "Round the edges of a feature.", "parameters": { "type": "object", "properties": { "feature": { "type": "string" }, "radius": { "type": "string" } }, "required": ["feature", "radius"], "additionalProperties": false } } }
+  ],
+  "messages": [
+    { "role": "system", "content": "You are GraphiCAD's modelling assistant." },
+    { "role": "user", "content": "Make a 20 mm cube and round its edges by 2 mm." },
+    {
+      "role": "assistant",
+      "content": "Adding the cube first.",
+      "tool_calls": [{ "id": "toolu_01A", "type": "function", "function": { "name": "create_box", "arguments": "{\"size\":\"20 mm\"}" } }],
+      "anthropic_content": [
+        { "type": "thinking", "thinking": "", "signature": "EqQBCkYIBhgCKkA1c2lnbmF0dXJlLWZvci10dXJuLW9uZQ==" },
+        { "type": "text", "text": "Adding the cube first." },
+        { "type": "tool_use", "id": "toolu_01A", "name": "create_box", "input": { "size": "20 mm" } }
+      ]
+    },
+    { "role": "tool", "tool_call_id": "toolu_01A", "content": "Created feature \"Box 1\" (id f1)." }
+  ]
+}

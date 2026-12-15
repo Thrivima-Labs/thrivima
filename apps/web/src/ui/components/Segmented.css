@@ -1,0 +1,134 @@
+/*
+ * Segmented control. The group is a sunken track with the field outline
+ * (--border-control, AX-9); the chosen option is a raised thumb (fill,
+ * hairline and shadow, text in --text), so the state does not rest on colour
+ * alone and never looks like the focus ring, which only the group wears. Items are 2 px inside the group; ::after hit-slop keeps every
+ * target at least 24 px (WCAG 2.5.8).
+ */
+.ui-segmented-wrap {
+  display: inline-grid;
+  grid-template-columns: minmax(0, max-content);
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+}
+.ui-segmented-wrap.is-full {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+.ui-segmented-wrap > * { grid-area: 1 / 1; min-width: 0; }
+.ui-segmented-wrap > .ui-segmented { justify-self: start; }
+.ui-segmented-wrap.is-full > .ui-segmented { justify-self: stretch; display: flex; }
+/* Equal shares, whatever the label lengths (the hidden measuring row keeps its natural widths). */
+.ui-segmented-wrap.is-full > .ui-segmented > .ui-segmented-item { flex: 1 1 0; }
+
+.ui-segmented {
+  --ui-seg-h: var(--control-md);
+  display: inline-flex;
+  align-items: stretch;
+  gap: var(--sp-0_5);
+  height: var(--ui-seg-h);
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--sp-0_5);
+  border: 1px solid var(--border-control);
+  /* A field's corners, like the Input and Select beside it; the thumb nests 2 px inside. */
+  border-radius: var(--r-sm);
+  /* --bg-app is darker than the raised thumb in Graphite and greyer than it in Paper. */
+  background: var(--bg-app);
+}
+.ui-segmented--24 { --ui-seg-h: var(--control-sm); }
+.ui-segmented--32 { --ui-seg-h: var(--control-lg); }
+
+.ui-segmented-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1_5);
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: calc(var(--r-sm) - var(--sp-0_5));
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+/* Hit-slop into the group's padding and the gaps: 24 px or more in both directions. */
+.ui-segmented-item::after { content: ""; position: absolute; inset: -3px -1px; }
+.ui-segmented--24 .ui-segmented-item { padding: 0 var(--sp-1_5); gap: var(--sp-1); }
+.ui-segmented--32 .ui-segmented-item { padding: 0 var(--sp-3); font-size: var(--text-md); line-height: var(--text-md-lh); }
+.ui-segmented-item > svg { flex: none; }
+.ui-segmented-label { overflow: hidden; text-overflow: ellipsis; }
+.ui-segmented.is-icons .ui-segmented-item {
+  min-width: calc(var(--ui-seg-h) - 2px);
+  padding: 0 var(--sp-1);
+}
+
+/*
+ * The group is one tab stop and the focused option is the chosen one, which
+ * already wears an accent ring, so keyboard focus rings the whole group, as a
+ * field's ring does. An unchosen focused option (no value yet) also gets the hover fill.
+ */
+.ui-segmented:has(.ui-segmented-item:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.ui-segmented .ui-segmented-item:focus-visible { outline: none; }
+.ui-segmented .ui-segmented-item:focus-visible:not([aria-checked="true"]) { background: color-mix(in srgb, var(--bg-raised) 45%, transparent); color: var(--text); }
+
+/*
+ * Hover is a faint thumb, weaker than the chosen one's fill, hairline and
+ * shadow. Specificity above the legacy `button:hover:not(:disabled)` fill
+ * until legacy.css goes.
+ */
+.ui-segmented .ui-segmented-item:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bg-raised) 45%, transparent);
+  color: var(--text);
+}
+.ui-segmented .ui-segmented-item:active:not(:disabled) { background: color-mix(in srgb, var(--bg-raised) 70%, transparent); }
+/*
+ * aria-checked, not Radix's data-state: an icon-only option sits inside a
+ * Tooltip trigger, whose own data-state ("closed") replaces the toggle's.
+ */
+.ui-segmented .ui-segmented-item[aria-checked="true"],
+.ui-segmented .ui-segmented-item[aria-checked="true"]:hover:not(:disabled) {
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border);
+}
+.ui-segmented .ui-segmented-item:disabled {
+  opacity: 1;
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+.ui-segmented .ui-segmented-item[aria-checked="true"]:disabled {
+  background: var(--bg-active);
+  color: var(--text-disabled);
+  box-shadow: none;
+}
+.ui-segmented[data-disabled] {
+  border-color: var(--border);
+  background: transparent;
+}
+
+/* Laid out like the real row, never seen: its width says whether the labels fit. */
+.ui-segmented-measure {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.ui-segmented-measure > .ui-segmented { display: flex; width: max-content; max-width: none; }
+
+@media (forced-colors: active) {
+  .ui-segmented .ui-segmented-item[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

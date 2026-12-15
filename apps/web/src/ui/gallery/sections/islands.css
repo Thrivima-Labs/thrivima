@@ -1,0 +1,26 @@
+/* Anchored islands gallery section (inlined by islands.tsx); the islands bring their own styles. */
+.gi { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 1240px; }
+.gi-note { margin: 0; max-width: 100ch; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.7; }
+.gi-note code { color: var(--text); font-size: var(--text-xs); }
+.gi-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* A stand-in canvas: the viewport gradient and a quiet grid. */
+.gi-canvas {
+  position: relative;
+  width: 640px;
+  height: 320px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background:
+    linear-gradient(var(--border-subtle) 1px, transparent 1px) 0 0 / 20px 20px,
+    linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px) 0 0 / 20px 20px,
+    linear-gradient(var(--viewport-top), var(--viewport-bottom));
+  cursor: crosshair;
+}
+.gi-svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--text-secondary); stroke-width: 1; fill: none; }
+.gi-svg circle { fill: var(--accent-text); stroke: none; }
+.gi-svg .gi-dim { stroke: var(--text); }
+.gi-svg .gi-pin { fill: var(--select); }
+.gi-hint { position: absolute; left: var(--sp-3); bottom: var(--sp-2); color: var(--text-tertiary); font-size: var(--text-xs); pointer-events: none; }
+.gi-editor { display: flex; align-items: center; gap: var(--sp-1); }
+.gi-editor .ui-input { width: 112px; }

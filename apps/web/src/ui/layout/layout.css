@@ -1,0 +1,130 @@
+/*
+ * Screen layouts (Preferences → Layout, screenLayout.ts). StudioLayout sets
+ * data-toolbar on its root; the page root carries data-layout-density and
+ * data-layout-mirrored. Every rule is anchored on those, so the Standard
+ * layout is exactly the stylesheet as it was.
+ */
+
+/* ---------- toolbar at the bottom: the body first, the tools under it, the status last ---------- */
+.ui-studio.studio[data-toolbar="bottom"] > .studio-body { order: 1; }
+.ui-studio.studio[data-toolbar="bottom"] > .studio-toolbar { order: 2; border-bottom: 0; border-top: 1px solid var(--border); }
+.ui-studio.studio[data-toolbar="bottom"] > .studio-status { order: 3; }
+.ui-studio.studio[data-toolbar="bottom"] .ui-studio-progress { top: -1px; bottom: auto; }
+
+/* ---------- toolbar down a side: a column beside the body, the status row under both ---------- */
+.ui-studio.studio[data-toolbar="left"],
+.ui-studio.studio[data-toolbar="right"] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.ui-studio.studio[data-toolbar="left"] { grid-template-columns: auto minmax(0, 1fr); }
+.ui-studio.studio[data-toolbar="right"] { grid-template-columns: minmax(0, 1fr) auto; }
+.ui-studio.studio[data-toolbar="left"] > .studio-toolbar { grid-column: 1; grid-row: 1; border-right: 1px solid var(--border); }
+.ui-studio.studio[data-toolbar="right"] > .studio-toolbar { grid-column: 2; grid-row: 1; border-left: 1px solid var(--border); }
+.ui-studio.studio[data-toolbar="left"] > .studio-body { grid-column: 2; grid-row: 1; }
+.ui-studio.studio[data-toolbar="right"] > .studio-body { grid-column: 1; grid-row: 1; }
+.ui-studio.studio[data-toolbar="left"] > .studio-status,
+.ui-studio.studio[data-toolbar="right"] > .studio-status { grid-column: 1 / -1; grid-row: 2; }
+.ui-studio.studio[data-toolbar="left"] > .studio-toolbar,
+.ui-studio.studio[data-toolbar="right"] > .studio-toolbar {
+  flex-direction: column;
+  align-items: stretch;
+  height: auto;
+  width: var(--toolbar-h);
+  padding: var(--sp-1) 0;
+  border-bottom: 0;
+  min-height: 0;
+}
+.ui-studio.studio[data-toolbar="left"] .ui-studio-progress,
+.ui-studio.studio[data-toolbar="right"] .ui-studio-progress { top: 0; bottom: 0; left: auto; right: -1px; width: 2px; height: auto; }
+.ui-studio.studio[data-toolbar="right"] .ui-studio-progress { left: -1px; right: auto; }
+
+/* The toolbar itself as a column (Toolbar.tsx measures its height there). */
+.ui-toolbar.is-vertical { flex-direction: column; height: auto; flex: 1 1 0; min-height: 0; width: 100%; }
+.ui-toolbar.is-vertical > .ui-tb-leading,
+.ui-toolbar.is-vertical > .ui-tb-trailing { flex-direction: column; }
+.ui-toolbar.is-vertical .ui-tb-main { flex-direction: column; width: 100%; height: auto; min-height: 0; padding: var(--sp-1) 0; }
+.ui-toolbar.is-vertical .ui-tb-group { flex-direction: column; }
+.ui-toolbar.is-vertical .ui-tb-sep { width: 20px; height: 1px; margin: var(--sp-1_5) 0; }
+/* What else a studio puts in its toolbar row (chips, a view-only badge) stacks too. */
+.ui-studio.studio[data-toolbar="left"] > .studio-toolbar > :not(.ui-toolbar):not(.ui-studio-progress),
+.ui-studio.studio[data-toolbar="right"] > .studio-toolbar > :not(.ui-toolbar):not(.ui-studio-progress) { align-self: center; max-width: 100%; }
+
+/* ---------- density: a 34 px toolbar on desktop (phones and tablets keep their touch sizes) ---------- */
+@media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
+  :root[data-layout-density="compact"] { --toolbar-h: 34px; }
+}
+
+/* ---------- left-handed: the shell and every studio mirror (ResizableDock flips its own side) ---------- */
+:root[data-layout-mirrored] .sh-doc-body,
+:root[data-layout-mirrored] .ui-studio > .studio-body { flex-direction: row-reverse; }
+:root[data-layout-mirrored] .ui-dock-rail { border-left: 0; border-right: 1px solid var(--border); }
+
+/* ---------- the toolbar's grip ---------- */
+.studio-toolbar > .ui-layout-grip,
+.studio-toolbar > [data-state] > .ui-layout-grip { flex: none; }
+.ui-layout-grip { cursor: grab; color: var(--text-tertiary); margin-right: var(--sp-0_5); touch-action: none; }
+.ui-layout-grip:active { cursor: grabbing; }
+.ui-studio.studio[data-toolbar="left"] .ui-layout-grip,
+.ui-studio.studio[data-toolbar="right"] .ui-layout-grip { align-self: center; margin: 0 0 var(--sp-0_5); }
+
+/* Where a dragged toolbar will land: the edge lights up. */
+.ui-layout-drop { position: fixed; z-index: 2000; pointer-events: none; }
+.ui-layout-drop-zone { position: absolute; border: 2px dashed var(--accent-solid); background: var(--accent-soft); border-radius: var(--r-md, 6px); }
+.ui-layout-drop[data-edge="top"] .ui-layout-drop-zone { left: 8px; right: 8px; top: 4px; height: 48px; }
+.ui-layout-drop[data-edge="bottom"] .ui-layout-drop-zone { left: 8px; right: 8px; bottom: 4px; height: 48px; }
+.ui-layout-drop[data-edge="left"] .ui-layout-drop-zone { top: 8px; bottom: 8px; left: 4px; width: 48px; }
+.ui-layout-drop[data-edge="right"] .ui-layout-drop-zone { top: 8px; bottom: 8px; right: 4px; width: 48px; }
+.ui-layout-drop-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-md, 6px);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.3));
+}
+
+/* ---------- My tools: the person's own bar, floating over the model ---------- */
+.ui-mytools {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 8px);
+  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.3));
+}
+.ui-mytools.is-vertical { flex-direction: column; }
+.ui-mytools.is-dragging { opacity: 0.92; }
+.ui-mytools-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm, 4px);
+  background: none;
+  color: var(--text-tertiary);
+  cursor: grab;
+  touch-action: none;
+}
+.ui-mytools.is-vertical .ui-mytools-grip { width: 28px; height: 16px; }
+.ui-mytools.is-dragging .ui-mytools-grip { cursor: grabbing; }
+.ui-mytools-grip:focus-visible { outline: 2px solid var(--focus-ring, var(--accent-solid)); outline-offset: 1px; }
+
+/* A split button in a column: its family's chevron sits under the tool, full width (the column has no room beside it). */
+.ui-toolbar.is-vertical .ui-tb-split { flex-direction: column; }
+.ui-toolbar.is-vertical .ui-tb-split .ui-tb-split-main { border-radius: var(--r-md) var(--r-md) 0 0; }
+.ui-toolbar.is-vertical .ui-tb-split .ui-tb-btn.ui-tb-chevron { width: 32px; min-width: 32px; height: 20px; min-height: 20px; border-radius: 0 0 var(--r-md) var(--r-md); }
+/* A menu tool's caret would widen the column: the tooltip and the menu itself say there is more. */
+.ui-toolbar.is-vertical .ui-tb-btn.has-caret.is-compact .ui-tb-caret { display: none; }

@@ -1,0 +1,86 @@
+/* Root and route ErrorBoundary fallback card: themed via design-system tokens (tokens.css). */
+.ui-error-boundary {
+  min-height: 100%;
+  width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-6);
+  background: var(--bg-app);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+
+.ui-error-card {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-6);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.ui-error-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.ui-error-icon {
+  display: inline-grid;
+  place-items: center;
+  width: var(--sp-10);
+  height: var(--sp-10);
+  flex-shrink: 0;
+  border-radius: var(--r-lg);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ui-error-heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-0_5);
+}
+
+.ui-error-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: var(--text-xl-lh);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.ui-error-desc {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  color: var(--text-secondary);
+}
+
+.ui-error-detail {
+  width: 100%;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  overflow-wrap: anywhere;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.ui-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}

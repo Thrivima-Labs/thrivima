@@ -1,0 +1,184 @@
+/*
+ * Sketcher (S3): the toolbar and status in the Component's row and status
+ * bar, the overlay over the canvas (annotations, plane chip, constraint bar,
+ * selection box, Mirror panel), the drawing readout and the value boxes.
+ */
+
+/* ------------------------------------------------------------ toolbar and status */
+
+/*
+ * Until the Component passes its row and status bar (C3 hosts), they are
+ * covered by these, at the same place and size: the sketch owns both while it
+ * is open (plan W3).
+ */
+.sk-docked { position: fixed; z-index: var(--z-island); display: flex; align-items: center; box-sizing: border-box; min-width: 0; background: var(--bg-panel); color: var(--text); }
+.sk-dock-toolbar { padding: 0 var(--sp-2); border-bottom: 1px solid var(--border); }
+.sk-dock-status { padding: 0 var(--sp-2); border-top: 1px solid var(--border); }
+
+.sketch-toolbar.sk-hosted { flex: 1 1 auto; min-width: 0; }
+/* The Component's host elements for the two (main's PartStudio renders them while a sketch is open). */
+.ps-sketch-host { display: flex; flex: 1 1 auto; min-width: 0; align-items: stretch; }
+.ps-sketch-status-host { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; }
+/* Without any host (another page mounting the Sketcher): a bar along the top of the canvas. */
+.sketch-toolbar.sk-floating { position: absolute; top: var(--sp-2); left: var(--sp-2); right: var(--sp-2); z-index: var(--z-island); width: auto; padding: 0 var(--sp-1); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-md); }
+
+/* The sketch's status line (plan 4.7 M2 task 7): definition | hint | regions | next step. */
+.sketch-status { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; height: var(--statusbar-h, 24px); font-size: var(--text-sm); line-height: var(--text-sm-lh); color: var(--text-secondary); white-space: nowrap; }
+.sketch-status.sk-hosted { flex: 1 1 auto; overflow: hidden; }
+.sketch-status.sk-floating { position: absolute; left: var(--sp-3); bottom: var(--sp-3); z-index: var(--z-island); max-width: calc(100% - 2 * var(--sp-3)); padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-full); background: var(--bg-raised); box-shadow: var(--shadow-md); }
+.sketch-status .sk-status-def { flex: none; color: var(--text); }
+.sketch-status .sk-status-hint { flex: 1 1 auto; min-width: 0; }
+.sketch-status .sk-status-regions { flex: none; }
+.sketch-status .sk-status-next { flex: none; margin-left: auto; color: var(--accent-text); }
+
+/* ------------------------------------------------------------ the overlay over the canvas */
+
+/* It takes focus only from code (after a value box closes), never from Tab, so it draws no ring. */
+/* No z-index on .sk-overlay or .sk-overlay-ui: Sketch FloatingPanels in .sk-panel-area must escape to --z-floating-dialog / mobile --z-dock-overlay + 1. */
+.sk-overlay { position: absolute; inset: 0; pointer-events: none; outline: none; }
+.sk-annot, .sk-annot-labels, .sk-overlay-ui { position: absolute; inset: 0; pointer-events: none; }
+.sk-annot, .sk-annot-labels, .sk-overlay-ui > :not(.sk-panel-area) { z-index: var(--z-canvas-overlay); }
+.sk-annot-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+
+/* Dimension lines, extension lines and arrows (SVG, constant size on screen). */
+.sk-dimline { color: var(--text-secondary); }
+.sk-dimline-stroke { fill: none; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.sk-dimline-head { fill: currentColor; stroke: none; }
+.sk-dimline.is-selected { color: var(--select); }
+.sk-dimline.is-pending, .sk-dimline.is-preview { color: var(--accent-text); }
+.sk-dimline.is-preview .sk-dimline-stroke { stroke-dasharray: 5 3; }
+/* What typing would lock while a shape is drawn: faint and dashed (UX-E). */
+.sk-dimline.is-temp { color: var(--accent-text); opacity: 0.6; }
+.sk-dimline.is-temp .sk-dimline-stroke { stroke-dasharray: 4 4; }
+.sk-dimline.is-conflict { color: var(--danger); }
+
+/* Dimension values and constraint symbols (HTML; the e2e reads .sk-dim). */
+.sk-annot-labels > .sk-dim, .sk-annot-labels > .sk-dim-preview, .sk-annot-labels > .sk-glyph { position: absolute; left: 0; top: 0; }
+.sk-dim, .sk-dim-preview, .sk-glyph { box-sizing: border-box; height: 18px; margin: 0; font: var(--weight-medium) var(--text-xs)/16px var(--font-ui); font-variant-numeric: tabular-nums slashed-zero; white-space: nowrap; border-radius: var(--r-xs); border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-raised) 92%, transparent); color: var(--text); }
+.sk-dim { pointer-events: auto; padding: 0 5px; cursor: pointer; touch-action: none; }
+.sk-dim-preview { pointer-events: none; padding: 0 5px; border-style: dashed; border-color: var(--accent-text); color: var(--accent-text); }
+.sk-glyph { pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; padding: 0; color: var(--text-secondary); cursor: pointer; }
+/* Measuring: the model is picked through the labels; they wait like the tool does. */
+.sk-overlay[data-measuring] .sk-dim, .sk-overlay[data-measuring] .sk-glyph { pointer-events: none; }
+/* A drawing or modify tool armed: the clicks are for the geometry under the labels, which step back. */
+.sk-overlay[data-armed] .sk-dim:not(.is-pending):not(.is-selected), .sk-overlay[data-armed] .sk-glyph { pointer-events: none; opacity: 0.6; }
+/* A typed point's X and Y, shown because the pointer is on its curve: the click is for that curve. */
+.sk-dim.is-peek:not(.is-pending):not(.is-selected) { pointer-events: none; }
+.sk-glyph svg { display: block; width: 14px; height: 14px; }
+/* Small labels, full-size targets (24 px, plan section 2.3). */
+.sk-dim::after, .sk-glyph::after { content: ""; position: absolute; inset: -4px; }
+.sk-dim:hover, .sk-glyph:hover { border-color: var(--accent-text); color: var(--accent-text); }
+.sk-dim.is-selected, .sk-glyph.is-selected { border-color: var(--select); color: var(--text); box-shadow: 0 0 0 1px var(--select); }
+.sk-dim.is-conflict, .sk-glyph.is-conflict { border-color: var(--danger); color: var(--danger); }
+/* A dimension still waiting for its value. */
+.sk-dim.is-pending { border-style: dashed; border-color: var(--accent-text); color: var(--accent-text); cursor: default; }
+/* A pending value refused as conflicting: red like what it fights with (M3 task 11). */
+.sk-dim.is-pending.is-conflict { border-color: var(--danger); color: var(--danger); }
+.sk-dim:focus-visible, .sk-glyph:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* "Sketch 1 on Top plane | Normal to (N)" (plan 4.7 M2 task 9). */
+.sk-chip { position: absolute; top: var(--sp-3); left: var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-1); max-width: calc(100% - 2 * var(--sp-3) - 120px); height: 28px; padding: 0 var(--sp-0_5) 0 var(--sp-3); box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--bg-raised); box-shadow: var(--shadow-sm); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); pointer-events: none; white-space: nowrap; }
+.sk-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sk-chip-name { color: var(--text); font-weight: var(--weight-medium); }
+.sk-chip-sep { flex: none; width: 1px; height: 16px; background: var(--border); }
+/* Only its button takes the pointer: a box drag may start on the chip's text (p3-2d1 F6). */
+.sk-chip-action { pointer-events: auto; flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); height: 24px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-full); background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer; }
+.sk-chip-action:hover { background: var(--bg-raised-hover, var(--bg-hover)); color: var(--text); }
+.sk-chip-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sk-chip-kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--r-xs); color: var(--text-tertiary); font: var(--weight-medium) var(--text-xs)/16px var(--font-ui); }
+
+/* Box selection: window (left to right, solid) or crossing (right to left, dashed). */
+.sk-box { position: absolute; border: 1px solid var(--accent-text); background: var(--accent-soft); pointer-events: none; }
+.sk-box.is-crossing { border-style: dashed; }
+
+/* The constraint bar beside the selection (plan 4.7 M2 task 8). */
+.sk-constraint-bar { position: absolute; display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-md); pointer-events: auto; }
+.sk-constraint-bar .sk-bar-suggested { color: var(--accent-text); background: var(--accent-soft); }
+.sk-bar-sep { width: 1px; height: 18px; margin: 0 2px; background: var(--border); }
+
+/* The Mirror panel floats below the plane chip, inside the canvas. */
+.sk-panel-area { position: absolute; top: 48px; left: 0; right: 0; bottom: 0; pointer-events: none; }
+.sk-panel-area > * { pointer-events: auto; }
+
+/* ------------------------------------------------------------ the drawing readout (UX-E) */
+
+/* S0's anchored island draws the surface: a label beside the pointer, a panel while typing. */
+.sk-hud-readout { white-space: nowrap; }
+.sk-hud-short { text-decoration: none; color: var(--text-secondary); font-weight: var(--weight-regular); }
+.sk-hud-sep { margin: 0 var(--sp-1_5); }
+.sk-hud-fields { display: flex; gap: var(--sp-2); }
+.sk-hud-field { display: flex; flex-direction: column; gap: 2px; width: 104px; }
+.sk-hud-label { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-medium); }
+.sk-hud-hint, .sk-hud-error { margin: var(--sp-1_5) 0 0; font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.sk-hud-hint { color: var(--text-tertiary); }
+.sk-hud-error { color: var(--danger); max-width: 216px; }
+
+/* ------------------------------------------------------------ value boxes at the geometry */
+
+/* A value typed at the geometry (the dimension editor, the fillet radius): S0's anchored island, pinned to a point of the plane. */
+.sk-island { width: 232px; padding-bottom: var(--sp-1_5); }
+.sk-island-caption { margin: 0 0 var(--sp-1); padding: 0 2px; color: var(--text-secondary); font-weight: var(--weight-medium); }
+.sk-island-row { display: flex; align-items: center; gap: var(--sp-1); }
+/* Edit point (R5F-11): X and Y rows, then the actions. */
+.sk-point-editor .sk-island-row + .sk-island-row { margin-top: var(--sp-1); }
+.sk-point-axis { width: 16px; flex: none; color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-semibold); text-align: center; }
+.sk-point-actions { justify-content: flex-end; }
+.sk-island-field { flex: 1 1 0; min-width: 0; }
+.sk-island-hint, .sk-island-error { margin: var(--sp-1_5) 0 0; padding: 0 2px; font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.sk-island-hint { color: var(--text-tertiary); }
+.sk-island-option { margin-top: var(--sp-1_5); }
+/* The chamfer's sizes (2d-c-13): Equal, 2 distances, or a distance and an angle, and the second value. */
+.sk-chamfer-box { width: 268px; }
+.sk-chamfer-options { display: flex; flex-direction: column; gap: var(--sp-1_5); margin-top: var(--sp-1_5); }
+.sk-chamfer-second { display: flex; align-items: center; gap: var(--sp-1_5); color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.sk-chamfer-second > span { flex: none; min-width: 96px; }
+.sk-chamfer-second .ui-input { flex: 1 1 0; min-width: 0; }
+.sk-island-error { color: var(--danger); }
+.sk-island-error-row { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+/* An expression's value, and the variables that drive it (M3 task 10). */
+.sk-island-expr { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: var(--sp-1_5) 0 0; padding: 0 2px; font-size: var(--text-xs); line-height: var(--text-xs-lh); color: var(--text-secondary); }
+.sk-island-driven { display: inline-flex; align-items: baseline; gap: 3px; color: var(--accent-text); font-weight: var(--weight-medium); }
+.sk-island-sigma { font-weight: var(--weight-semibold); }
+.sk-island-value { color: var(--text); }
+.sk-island-vars { display: flex; flex-direction: column; align-items: stretch; gap: 1px; margin-top: var(--sp-1); padding-top: var(--sp-1); border-top: 1px solid var(--border); }
+.sk-island-vars .sk-island-var { width: 100%; min-height: 24px; }
+.sk-island-var .ui-btn-content, .sk-island-var .ui-btn-label { width: 100%; }
+.sk-island-var .ui-btn-label { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.sk-island-var.is-first { background: var(--accent-soft); }
+.sk-island-var-name { color: var(--text); }
+.sk-island-var-value { color: var(--text-secondary); }
+/* A value a variable drives: Σ before it on the canvas (the text stays the number). */
+.sk-dim.is-driven::before { content: "Σ"; margin-right: 3px; color: var(--accent-text); font-weight: var(--weight-semibold); }
+
+/* The Mirror form: two selection fields, a status line and the actions. */
+.sk-mirror-form { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 100%; }
+.sk-mirror-hint, .sk-mirror-error { margin: 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sk-mirror-hint { color: var(--text-secondary); }
+.sk-mirror-error { display: flex; gap: var(--sp-1_5); align-items: flex-start; color: var(--danger); }
+.sk-mirror-error svg { flex: none; margin-top: 1px; }
+.sk-mirror-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+
+/* "Exit sketch?": Discard sits apart from the safe answers. */
+.sk-exit-dialog .sk-exit-discard { margin-right: auto; }
+
+/* ------------------------------------------------------------ inference (plan 4.7 M4 task 13) */
+
+/* The sketch's axes through its origin: the reference the origin snap and its "fix" refer to. */
+.sk-origin-axis { fill: none; stroke: var(--sk-reference); stroke-opacity: 0.55; stroke-width: 1; stroke-dasharray: 8 6; vector-effect: non-scaling-stroke; }
+/* The axes are reference geometry dimensions and constraints can use: they light up when hovered or picked. */
+.sk-origin-axis.is-hover { stroke: var(--accent-text); stroke-opacity: 1; stroke-width: 1.5; }
+.sk-origin-axis.is-selected { stroke: var(--select); stroke-opacity: 1; stroke-width: 2; stroke-dasharray: none; }
+/* What the next click adds, beside the snapped pointer: constraint glyphs in the accent. */
+.sk-infer { position: absolute; left: 0; top: 0; display: flex; gap: 2px; pointer-events: none; }
+.sk-infer[hidden] { display: none; }
+.sk-infer-glyph { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 18px; height: 18px; border-radius: var(--r-xs); border: 1px solid var(--accent-text); background: color-mix(in srgb, var(--bg-raised) 92%, transparent); color: var(--accent-text); }
+.sk-infer-glyph svg { display: block; width: 14px; height: 14px; }
+/* "Endpoint", "Midpoint", "Origin" after the readout's values: what the click will snap to. */
+.sk-hud-snap { color: var(--accent-text); }
+
+/* The sketch's own axes, named at their ends (+X, +Y): which way typed coordinates go, on any plane or face. */
+.sk-axis-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.sk-axis-label { position: absolute; transform: translate(-50%, -50%); padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--bg-raised); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-semibold); }
+.sk-axis-x { color: var(--axis-x); }
+.sk-axis-y { color: var(--axis-y); }
+

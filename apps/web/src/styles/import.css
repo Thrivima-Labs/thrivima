@@ -1,0 +1,154 @@
+/* CAD import: the dialog (lazy) and the drop overlay (the document page). Prefix im-. */
+
+.im-file {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  margin-bottom: var(--sp-4);
+  min-width: 0;
+}
+.im-file-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+.im-file-size {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.im-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.im-hint,
+.im-step {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.im-error {
+  margin: 0 0 var(--sp-2);
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.im-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.im-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.im-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 3fr) minmax(0, 5fr) minmax(0, 3fr);
+  gap: var(--sp-3);
+  margin: 0;
+}
+.im-summary > div {
+  min-width: 0;
+}
+.im-summary dt {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+}
+.im-summary dd {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+.im-warnings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.im-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2) var(--sp-4);
+}
+.im-checks > .im-check-wide {
+  grid-column: 1 / -1;
+}
+
+/* The host only listens for drags: it adds no box to the document's layout. */
+.im-host {
+  display: contents;
+}
+
+/* The drop overlay covers the document while a file is dragged over it. */
+.im-drop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--scrim);
+  pointer-events: none;
+}
+.im-drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-8) var(--sp-10);
+  border: 2px dashed var(--accent-solid);
+  border-radius: var(--r-xl);
+  background: var(--bg-panel);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  max-width: min(480px, 90%);
+  text-align: center;
+}
+.im-drop-card[data-off] {
+  border-color: var(--border-control);
+}
+.im-drop-title {
+  font-size: var(--text-lg);
+  line-height: var(--text-lg-lh);
+  font-weight: var(--weight-semibold);
+}
+.im-drop-text {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  color: var(--text-secondary);
+}
+
+/* The import feature's dialog section. */
+.im-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+.im-panel .im-file {
+  margin-bottom: 0;
+}
+.im-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}

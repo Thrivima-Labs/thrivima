@@ -1,0 +1,28 @@
+/** Lesson text added after the main translation passes. */
+const part: Record<string, string> = {
+  "There is one fill: patch the other open end too.": "フィルは 1 つです。もう一方の開いた端もふさいでください。",
+  "There are no fills yet: patch both open ends.": "まだフィルがありません。両方の開いた端をふさいでください。",
+  "Turn a wheel": "ホイールを回す",
+  "Model a base": "ベースをモデリングする",
+  "Model the bracket": "ブラケットをモデリングする",
+  "Keep a version": "バージョンを残す",
+  "A view, not a change": "表示であって変更ではない",
+  "Why A, then B, then C": "なぜ A、B、C の順なのか",
+  "Thickness 12 \u00b10.1, nominal stated": "厚さ 12 ±0.1、公称値を明記",
+  "Form and orientation": "形状と姿勢",
+  "Union, subtract, intersect": "結合、減算、交差",
+  "Raise a crown": "クラウンを持ち上げる",
+  "Move u 1, v 2 up 6 mm, u 1, v 1 and u 1, v 3 up 4 mm, and u 2, v 2 up 3 mm.": "u 1, v 2 を 6 mm、u 1, v 1 と u 1, v 3 を 4 mm、u 2, v 2 を 3 mm 上げます。",
+  "A slab": "スラブ",
+  "Set K to 0.33": "K を 0.33 に設定する",
+  "16 gauge 5052 aluminium": "16 ゲージ 5052 アルミニウム",
+  "Draw a line": "直線を描く",
+  "Draw a rectangle": "長方形を描く",
+  "Controlling a loft": "ロフトの制御",
+  "Make a 5 mm L-bracket": "5 mm の L 型ブラケットを作る",
+  "Dome a face": "面をドーム状にする",
+  "Make a block": "ブロックを作る",
+  "Request a review": "レビューを依頼する",
+  "Open V1 read-only": "V1 を読み取り専用で開く",
+};
+export default part;

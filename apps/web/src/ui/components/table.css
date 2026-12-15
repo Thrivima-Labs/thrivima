@@ -1,0 +1,172 @@
+/*
+ * Tables: sticky 32 px header (12/600 secondary), 32 px rows with hairline
+ * separators, hover tint, selected rows with --bg-selected plus the 2 px accent
+ * bar, and .num cells right-aligned in tabular figures.
+ */
+.ui-table-wrap {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+}
+.ui-table-wrap.is-flush { border: 0; border-radius: 0; background: transparent; }
+
+.ui-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+}
+.ui-table caption {
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+.ui-table th,
+.ui-table td {
+  height: var(--row-h-table);
+  padding: 0 var(--sp-3);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.ui-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-panel);
+  border-bottom-color: var(--border);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-semibold);
+}
+.ui-table-wrap.is-flush .ui-table thead th { background: var(--bg-panel); }
+.ui-table tbody tr:last-child > * { border-bottom: 0; }
+.ui-table tbody tr:hover > * { background: var(--bg-hover); }
+.ui-table tbody tr[aria-selected="true"] > * { background: var(--bg-selected); }
+.ui-table tbody tr[aria-selected="true"] > :first-child { box-shadow: inset 2px 0 0 var(--accent-text); }
+.ui-table tfoot td,
+.ui-table tfoot th {
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  font-weight: var(--weight-semibold);
+}
+.ui-table .num,
+.ui-table [data-align="end"] {
+  text-align: right;
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+.ui-table .ui-table-muted { color: var(--text-secondary); }
+.ui-table .ui-table-truncate {
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Sortable header: the whole header cell is the button. */
+.ui-table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: 0 calc(-1 * var(--sp-1));
+  padding: var(--sp-0_5) var(--sp-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ui-table .ui-table-sort:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+
+@media (forced-colors: active) {
+  .ui-table tbody tr[aria-selected="true"] > :first-child { box-shadow: none; outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/*
+ * ---------- phones and tablets (mobile pass) ----------
+ * Tables scroll sideways and the first column stays put, so a scrolled row
+ * keeps its name. A table outside a .ui-table-wrap (an area's own table,
+ * opted in by ResponsiveTables) is its own scroller. Desktop windows are unchanged.
+ */
+@media (max-width: 1023px), (pointer: coarse) and (max-height: 499px) {
+  .ui-table-wrap { overscroll-behavior-x: contain; }
+  table[data-cards]:not(.ui-table) { display: block; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+  .ui-table tr > :first-child,
+  table[data-cards] tr > :first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--bg-panel);
+    box-shadow: inset -1px 0 0 var(--border-subtle);
+  }
+  .ui-table thead tr > :first-child,
+  table[data-cards] thead tr > :first-child { z-index: 2; }
+}
+/*
+ * Phones: each row is a card of label-value pairs, two to a line, the first
+ * cell (the row's name) across the top. Labels come from data-label (Table,
+ * ResponsiveTables).
+ */
+@media (max-width: 599px) {
+  table[data-cards] { display: block; overflow: visible; }
+  table[data-cards] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table[data-cards] tbody,
+  table[data-cards] tfoot { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
+  table[data-cards] tbody tr,
+  table[data-cards] tfoot tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-2) var(--sp-3);
+    padding: var(--sp-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--bg-raised);
+  }
+  table[data-cards] tbody tr > *,
+  table[data-cards] tfoot tr > * {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--sp-0_5);
+    min-width: 0;
+    width: auto;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  table[data-cards] tbody tr > :first-child,
+  table[data-cards] tfoot tr > :first-child { grid-column: 1 / -1; font-weight: var(--weight-semibold); }
+  table[data-cards] tbody tr > [data-label]:not([data-label=""])::before,
+  table[data-cards] tfoot tr > [data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-lh);
+    font-weight: var(--weight-medium);
+  }
+  table[data-cards] tbody tr:hover > * { background: none; }
+  table[data-cards] tbody tr[aria-selected="true"] { background: var(--bg-selected); box-shadow: inset 2px 0 0 var(--accent-text); }
+  table[data-cards] tbody tr[aria-selected="true"] > * { background: none; box-shadow: none; }
+  /* Empty cells take no room in a card. */
+  table[data-cards] tbody tr > :empty { display: none; }
+}

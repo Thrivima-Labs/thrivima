@@ -1,0 +1,95 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "com.thrivima.desktop",
+  "productName": "Thrivima",
+  "copyright": "Copyright © 2026 The Thrivima authors",
+  "asar": true,
+  "publish": null,
+  "directories": {
+    "output": "dist",
+    "buildResources": "build"
+  },
+  "files": [
+    "src/**/*",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "..",
+      "to": "licenses",
+      "filter": ["LICENSE", "NOTICE", "LICENSE-BRAND"]
+    },
+    {
+      "from": "../apps/web/dist",
+      "to": "web-dist",
+      "filter": ["**/*"]
+    },
+    {
+      "from": "bin",
+      "to": "bin",
+      "filter": ["**/*"]
+    },
+    {
+      "from": "build/icon.png",
+      "to": "icon.png"
+    }
+  ],
+  "fileAssociations": [
+    {
+      "ext": "thrivima",
+      "name": "Thrivima Document Archive",
+      "description": "Thrivima Parametric CAD Document Archive",
+      "mimeType": "application/x-thrivima-archive",
+      "role": "Editor"
+    }
+  ],
+  "protocols": [
+    {
+      "name": "Thrivima Link",
+      "schemes": ["thrivima"]
+    }
+  ],
+  "linux": {
+    "target": ["AppImage", "deb"],
+    "category": "Graphics;Engineering;3DGraphics;",
+    "maintainer": "Thrivima <hello@thrivima.com>",
+    "synopsis": "Parametric 3D CAD, OpenSCAD, Assemblies, Drawings, CAM & Cloud Collaboration",
+    "icon": "build/icon.png",
+    "artifactName": "${productName}-linux-${arch}.${ext}"
+  },
+  "deb": {
+    "depends": [
+      "libgtk-3-0",
+      "libnss3",
+      "libasound2 | libasound2t64",
+      "libgbm1",
+      "libx11-6",
+      "libfreetype6",
+      "libfontconfig1"
+    ]
+  },
+  "win": {
+    "target": ["nsis", "zip"],
+    "icon": "build/icon.ico",
+    "artifactName": "${productName}-Setup-win-${arch}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true
+  },
+  "mac": {
+    "target": ["dmg", "zip"],
+    "category": "public.app-category.graphics-design",
+    "icon": "build/icon.png",
+    "hardenedRuntime": true,
+    "gatekeeperAssess": false,
+    "entitlements": "build/entitlements.mac.plist",
+    "entitlementsInherit": "build/entitlements.mac.plist",
+    "extendInfo": {
+      "NSMicrophoneUsageDescription": "Thrivima uses your microphone when you talk to the interactive CAD Voice Tutor."
+    },
+    "artifactName": "${productName}-mac-${arch}.${ext}"
+  }
+}

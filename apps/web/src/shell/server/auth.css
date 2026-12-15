@@ -1,0 +1,391 @@
+/*
+ * Sign-in (S4, M3 task 10, SH-21): loaded with AuthPage, only when nobody is signed in.
+ *
+ * A dark stage whatever the app theme: the page re-points the shared tokens
+ * here, so Field, Input and Button keep their own CSS and still match. The
+ * accent colours come from the logo (--brand-*): blue for the one action,
+ * cyan only for construction lines, the scan and focus.
+ *
+ * The form keeps a fixed top, so an error or a hint moves nothing above it,
+ * and it is usable from the first frame: only the card's frame slides in.
+ * The page scrolls on its own element (the app's body never does); the 3D
+ * stage stays fixed behind it.
+ */
+@import "../stage.css";
+
+/* The shared tokens are re-pointed to the dark stage in ../stage.css (also used by the public site pages). */
+.sh-auth {
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: radial-gradient(ellipse 70% 60% at 45% 45%, var(--auth-stage-glow) 0%, var(--stage) 70%);
+  color: var(--text);
+  color-scheme: dark;
+}
+
+/* The scene sits behind everything and fills the window; the page floats over it. */
+.sh-auth-stage { position: fixed; inset: 0; z-index: 0; pointer-events: none; animation: sh-auth-dawn 1.2s var(--ease-out) both; }
+.sh-auth-canvas { position: absolute !important; inset: 0; }
+
+.sh-auth-layout {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(300px, 400px) minmax(0, 1fr) minmax(340px, 400px);
+  column-gap: clamp(24px, 3vw, 56px);
+  min-height: 100%;
+  padding: clamp(28px, 4vh, 44px) var(--gutter);
+}
+/* Shade under the brand column, above the scene: the words stay legible over the grid and the part. */
+.sh-auth-layout::before,
+.sh-story-frame::before,
+.sh-cta::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, rgba(3, 6, 12, 0.94) 0, rgba(3, 6, 12, 0.78) 22%, rgba(3, 6, 12, 0) 33%);
+  pointer-events: none;
+}
+
+/* Brand column: mark at the top, the headline level with the form, the three points at the foot. */
+.sh-auth-brand { display: flex; flex-direction: column; min-width: 0; }
+.sh-auth-mark { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 17px; line-height: 24px; font-weight: 600; letter-spacing: -0.01em; }
+.sh-auth-mark > svg { flex: none; }
+.sh-auth-brand .sh-auth-mark > svg { width: 26px; height: 30px; }
+.sh-auth-hero { margin-top: max(48px, 13vh); }
+.sh-auth-headline {
+  margin: 0;
+  max-width: 9ch;
+  color: var(--text);
+  font-size: clamp(44px, 4.6vw, 68px);
+  line-height: 0.98;
+  font-weight: 640;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+/* Each word rises out of its own line box: clipped, with room for descenders. */
+.sh-auth-word { display: inline-block; overflow: hidden; padding-bottom: 0.1em; margin-bottom: -0.1em; vertical-align: top; }
+.sh-auth-word > span { display: inline-block; }
+.sh-auth-tagline { margin: 22px 0 0; max-width: 34ch; color: var(--text-secondary); font-size: 16px; line-height: 25px; }
+.sh-auth-points { display: grid; gap: 18px; margin: auto 0 0; padding: 40px 0 0; list-style: none; max-width: 36ch; }
+.sh-auth-points li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 3px;
+  padding-top: 14px;
+  border-top: 1px solid var(--stage-line);
+  animation: sh-auth-fade 0.9s 1s var(--ease-out) both;
+}
+.sh-auth-points li:nth-child(2) { animation-delay: 1.1s; }
+.sh-auth-points li:nth-child(3) { animation-delay: 1.2s; }
+.sh-auth-point-n { grid-row: span 2; color: var(--accent-text); font-size: 12px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sh-auth-point-title { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; line-height: 20px; font-weight: 600; }
+.sh-auth-point-title > svg { color: var(--accent-text); opacity: 0.85; }
+.sh-auth-point-text { color: var(--text-secondary); font-size: 13px; line-height: 20px; }
+/* A point is a way into its chapter below. */
+.sh-auth-point-link { justify-self: start; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; text-align: left; cursor: pointer; text-underline-offset: 4px; text-decoration-color: rgba(116, 180, 255, 0.5); }
+.sh-auth-point-link:hover { text-decoration-line: underline; }
+/* The app's legacy `button:hover` paints a box; links and step bars here change in their own way instead. */
+.sh-auth :is(.sh-auth-link, .sh-auth-point-link):hover { background: none; }
+.sh-auth-point-link:focus-visible { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+
+/* The site's links (download, contact, Discord, GitHub), top right over the card's column, level with the mark. */
+.sh-auth-nav { position: absolute; top: clamp(28px, 4vh, 44px); right: var(--gutter); z-index: 2; display: flex; align-items: center; gap: 22px; font-size: 14px; line-height: 24px; animation: sh-auth-fade 0.6s 0.55s var(--ease-out) both; }
+.sh-auth-nav a { color: var(--text-secondary); font-weight: var(--weight-medium); text-decoration: none; text-underline-offset: 4px; transition: color var(--dur-2) var(--ease-out); }
+.sh-auth-nav a:hover { color: var(--text); text-decoration: underline; }
+.sh-auth-nav .sh-site-github,
+.sh-auth-nav .sh-site-social { display: inline-flex; align-items: center; gap: 7px; }
+.sh-auth-nav a:focus-visible { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+
+/* The footer runs edge to edge with the page's gutter, like everything above it. */
+.sh-auth .sh-site-footer-inner { max-width: none; }
+
+/* The middle column: the object's slot; the showcase runs there on its own, with no controls. */
+.sh-auth-show { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.sh-auth-slot { flex: 1; align-self: stretch; display: grid; place-items: center; min-height: 0; }
+
+
+/* Dimension text in the scene: set like a drawing's, tabular figures, no box. */
+.sh-auth-anno {
+  color: var(--auth-anno);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow: 0 0 12px rgba(19, 220, 245, 0.45), 0 0 4px var(--stage);
+  pointer-events: none;
+  user-select: none;
+}
+.sh-auth-anno.is-quiet { color: var(--auth-anno-quiet); font-size: 11px; text-shadow: 0 0 4px var(--stage); }
+/* A diff note sits on a dark chip: it lands over bright metal as often as over the dark. */
+.sh-auth-anno:is(.is-add, .is-remove, .is-mark) > span { display: inline-block; padding: 1px 6px; border-radius: 5px; background: rgba(3, 6, 12, 0.78); }
+.sh-auth-anno:is(.is-add, .is-remove, .is-mark) { text-shadow: none; }
+.sh-auth-anno.is-add { color: var(--diff-add); }
+.sh-auth-anno.is-remove { color: var(--diff-remove); }
+/* A collaborator's pointer in the model: an arrow and a name chip in their colour. */
+.sh-auth-cursor-anchor { pointer-events: none; }
+.sh-auth-cursor { display: flex; align-items: flex-start; gap: 1px; pointer-events: none; user-select: none; }
+.sh-auth-cursor svg { flex: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
+.sh-auth-cursor span { margin-top: 12px; padding: 1px 7px; border-radius: 6px; color: var(--auth-cursor-ink); font-family: var(--font-ui); font-size: 11.5px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.sh-auth-cursor.is-a path { fill: var(--person-a); }
+.sh-auth-cursor.is-a span { background: var(--person-a); }
+.sh-auth-cursor.is-b path { fill: var(--person-b); }
+.sh-auth-cursor.is-b span { background: var(--person-b); }
+
+/* The card: the glass is a frame behind the form, so it can slide while the form stays put. */
+.sh-auth-main { display: flex; justify-content: flex-end; align-items: flex-start; min-width: 0; padding-top: max(56px, 13vh); }
+.sh-auth-card { position: relative; width: min(400px, 100%); padding: 36px 34px 30px; animation: sh-auth-fade 0.7s 0.35s var(--ease-out) both; }
+.sh-auth-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid rgba(140, 180, 255, 0.13);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0) 40%), var(--stage-panel);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 30px 80px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  animation: sh-auth-slide 0.9s 0.25s var(--ease-out) both;
+}
+.sh-auth-mark--compact { display: none; margin-bottom: 28px; }
+
+.sh-auth-form { display: flex; flex-direction: column; gap: 16px; }
+.sh-auth-title { margin: 0; color: var(--text); font-size: 26px; line-height: 32px; font-weight: 620; letter-spacing: -0.02em; text-wrap: balance; }
+.sh-auth-lead { margin: -8px 0 8px; color: var(--text-secondary); font-size: 14px; line-height: 21px; }
+.sh-auth .ui-field-label { color: var(--text-secondary); font-size: 12.5px; }
+.sh-auth .ui-input--32 { --ui-input-h: 44px; --ui-input-px: 14px; border-radius: 10px; font-size: 14px; transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-3) var(--ease-out), background-color var(--dur-3) var(--ease-out); }
+.sh-auth .ui-input--32:hover:not(.is-disabled) { border-color: var(--auth-border-control-hover); }
+/* Focus: the field lights from inside, like an edge picked in the viewport. */
+.sh-auth .ui-input--32:has(.ui-input-field:focus-visible) { border-color: var(--focus-ring); outline: none; box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.18), 0 0 24px rgba(19, 220, 245, 0.12); background: rgba(5, 12, 24, 0.9); }
+.sh-auth .ui-input--32.is-invalid { border-color: var(--danger); }
+.sh-auth-submit.ui-btn {
+  width: 100%;
+  height: 46px;
+  margin-top: 6px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--auth-accent-solid-hover), var(--auth-accent-solid));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 24px rgba(31, 111, 230, 0.32);
+  font-size: 15px;
+  font-weight: 600;
+  transition: box-shadow var(--dur-3) var(--ease-out), filter var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+}
+.sh-auth-submit.ui-btn:not(:disabled, [aria-disabled="true"]):hover { background: linear-gradient(180deg, var(--auth-submit-hover-a), var(--auth-submit-hover-b)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 0 0 1px rgba(79, 214, 255, 0.35), 0 10px 30px rgba(31, 111, 230, 0.45); }
+.sh-auth-submit.ui-btn:not(:disabled, [aria-disabled="true"]):active { transform: translateY(1px); }
+.sh-auth-sso { width: 100%; }
+/* Feature flag (shell/guest): the guest way in, a secondary button the size of Sign in. */
+.sh-auth-guest.ui-btn { width: 100%; height: 46px; margin-top: -4px; border-radius: 10px; font-size: 15px; font-weight: 600; }
+/* SSO is a quiet line under the button, not a second button, unless the server says it is required. */
+.sh-auth-sso-line { text-wrap: balance; margin: 2px 0 0; color: var(--text-tertiary); font-size: 12.5px; line-height: 18px; text-align: center; }
+.sh-auth-sso-note { margin-left: var(--sp-1); }
+.sh-auth-error { margin: 0; color: var(--danger); }
+.sh-auth-referral { margin: -4px 0 0; font-size: 14px; }
+.sh-auth-notice { margin: 0; padding: 10px 12px; border-radius: 10px; background: rgba(62, 207, 142, 0.12); color: var(--text); }
+.sh-auth-switch { margin: 10px 0 0; padding-top: 18px; border-top: 1px solid var(--stage-line); color: var(--text-secondary); font-size: 14px; text-align: center; }
+/* A link-styled button: text in the link colour, underlined on hover, the focus ring on keys. */
+.sh-auth-link {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  text-underline-offset: 3px;
+}
+.sh-auth-link:hover { color: var(--auth-link-hover); text-decoration: underline; }
+.sh-auth-link:focus-visible { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* ------------------------------------------------------------------ the story */
+
+/* A tall track with one pinned frame: the scroll position picks the chapter and its step. */
+.sh-story { position: relative; z-index: 1; }
+.sh-story-track { position: relative; height: 540vh; }
+.sh-story-frame {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(320px, 460px) minmax(0, 1fr);
+  column-gap: clamp(24px, 4vw, 72px);
+  height: 100vh;
+  height: 100dvh;
+  padding: clamp(32px, 7vh, 72px) var(--gutter);
+}
+.sh-story-text { display: grid; align-items: center; min-width: 0; }
+/* The three chapters share one cell; the current one shows, the others wait above and below it. */
+.sh-chapter { grid-area: 1 / 1; min-width: 0; }
+.sh-chapter-head { display: flex; align-items: center; gap: 14px; }
+.sh-chapter-n { color: var(--accent-text); font-size: 13px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sh-chapter-bar { position: relative; width: 72px; height: 1px; background: var(--stage-line); overflow: hidden; }
+.sh-chapter-bar > span { position: absolute; inset: 0; background: var(--accent-text); transform-origin: left center; }
+.sh-chapter-title { margin: 16px 0 0; color: var(--text); font-size: clamp(34px, 3.3vw, 50px); line-height: 1.02; font-weight: 640; letter-spacing: -0.035em; text-wrap: balance; }
+.sh-chapter-text { margin: 16px 0 0; max-width: 40ch; color: var(--text-secondary); font-size: 16px; line-height: 25px; }
+
+/* The request, as typed: it is what chapter 01's part is built from. */
+.sh-prompt { display: grid; gap: 4px; margin: 22px 0 0; padding: 12px 14px; border: 1px solid rgba(140, 180, 255, 0.16); border-radius: 12px; background: rgba(10, 17, 32, 0.62); }
+.sh-prompt-label { color: var(--text-tertiary); font-size: 12px; line-height: 16px; }
+.sh-prompt-text { min-height: 21px; color: var(--text); font-size: 14px; line-height: 21px; }
+.sh-prompt-caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -0.15em; background: var(--cyan); }
+
+/* Steps: a feature tree, a measurement list or a history; each lights up as the part reaches it. */
+.sh-steps-box { position: relative; margin-top: 22px; max-width: 420px; }
+.sh-steps { margin: 0; padding: 0; list-style: none; }
+.sh-steps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 16px;
+  padding: 9px 0 9px 14px;
+  border-top: 1px solid var(--stage-line);
+  color: var(--text-tertiary);
+  font-size: 14px;
+  line-height: 20px;
+  transition: color 0.35s var(--ease-out);
+}
+.sh-steps li::before { content: ""; position: absolute; left: 0; top: 13px; width: 5px; height: 5px; border-radius: 50%; background: var(--auth-step-dot); transition: background-color 0.35s var(--ease-out), box-shadow 0.35s var(--ease-out); }
+.sh-step-value { font-variant-numeric: tabular-nums; text-align: right; }
+.sh-steps li.is-done { color: var(--text-secondary); }
+.sh-steps li.is-done::before { background: var(--accent-text); }
+.sh-steps li.is-current { color: var(--text); }
+.sh-steps li.is-current .sh-step-value { color: var(--accent-text); }
+.sh-steps li.is-current::before { background: var(--cyan); box-shadow: 0 0 0 3px rgba(19, 220, 245, 0.18); }
+/* 03's history: the graph draws the rows' markers, so each row is one graph step tall. */
+.is-history .sh-steps li { box-sizing: border-box; height: 46px; align-items: center; padding: 0 0 0 44px; }
+.is-history .sh-steps li::before { display: none; }
+.sh-history { position: absolute; left: 0; top: 0; overflow: visible; }
+.sh-history-line { fill: none; stroke: var(--auth-history); stroke-width: 2; stroke-linecap: round; }
+.sh-history-line.is-branch { stroke: var(--person-a); }
+.sh-history-node { fill: var(--stage); stroke: var(--auth-history-node); stroke-width: 2; transition: fill 0.35s var(--ease-out), stroke 0.35s var(--ease-out); }
+.sh-history-node.is-on { fill: var(--auth-history); stroke: var(--auth-history); }
+.sh-history-node.is-branch.is-on { fill: var(--person-a); stroke: var(--person-a); }
+.sh-story-slot { position: relative; display: grid; place-items: center; min-width: 0; }
+
+/* ------------------------------------------------------------------ the close */
+
+.sh-cta {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(320px, 600px) minmax(0, 1fr);
+  column-gap: clamp(24px, 4vw, 72px);
+  align-items: center;
+  min-height: 100vh;
+  padding: clamp(48px, 10vh, 96px) var(--gutter);
+}
+.sh-cta-copy { min-width: 0; }
+.sh-cta-title { margin: 0; color: var(--text); font-size: clamp(44px, 5.2vw, 78px); line-height: 1; font-weight: 640; letter-spacing: -0.04em; }
+.sh-line { display: block; overflow: hidden; padding-bottom: 0.08em; margin-bottom: -0.08em; }
+.sh-line > span { display: inline-block; }
+.sh-cta-lead { margin: 24px 0 0; max-width: 38ch; color: var(--text-secondary); font-size: 17px; line-height: 26px; }
+.sh-cta-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 26px; margin-top: 34px; }
+.sh-cta-start-wrap { display: inline-flex; }
+.sh-cta-start.ui-btn { width: auto; height: 52px; margin: 0; padding: 0 30px; font-size: 16px; }
+.sh-cta-actions .sh-auth-link { font-size: 15px; }
+.sh-cta-slot { position: relative; display: grid; place-items: center; align-self: stretch; min-width: 0; min-height: 60vh; }
+
+/* ------------------------------------------------------------------ drawings */
+
+/* Phones and no WebGL: construction lines dashed, the part in steel, dimensions in cyan. */
+.sh-auth-drawing { width: min(560px, 92%); height: auto; opacity: 0.5; }
+.sh-auth-drawing .gd-center { fill: none; stroke: var(--auth-drawing-centre); stroke-width: 0.4; stroke-dasharray: 8 2 1.5 2; }
+.sh-auth-drawing .gd-part { fill: none; stroke: var(--auth-drawing-line); stroke-width: 0.55; }
+.sh-auth-drawing .gd-dim { fill: none; stroke: var(--cyan); stroke-width: 0.4; }
+.sh-auth-drawing .gd-dim text { fill: var(--auth-anno); stroke: none; font-family: var(--font-ui); font-size: 6px; text-anchor: middle; }
+.sh-auth-drawing marker path { fill: none; stroke: var(--cyan); stroke-width: 1; }
+
+.sh-auth-part-drawing { width: min(600px, 96%); height: auto; overflow: visible; }
+.pd path { vector-effect: non-scaling-stroke; }
+.pd-centre { fill: none; stroke: var(--auth-drawing-centre); stroke-width: 1; stroke-dasharray: 10 3 2 3; }
+.pd-sketch { fill: none; stroke: var(--cyan); stroke-width: 1.2; stroke-dasharray: 5 3; }
+.pd-part { fill: rgba(111, 143, 184, 0.08); stroke: var(--auth-drawing-outline); stroke-width: 1.3; transition: fill 0.35s var(--ease-out), stroke 0.35s var(--ease-out); }
+.pd-part.is-section { fill: url(#pd-hatch); }
+.pd pattern line { stroke: var(--auth-drawing-hatch); stroke-width: 0.8; }
+.pd-part.is-new,
+.pd-hidden.is-new { fill: rgba(59, 140, 255, 0.28); stroke: var(--auth-drawing-new); }
+.pd-hidden { fill: none; stroke: var(--auth-drawing-line); stroke-width: 1; stroke-dasharray: 3 2.5; }
+.pd-remove { fill: rgba(255, 107, 107, 0.32); stroke: var(--diff-remove); stroke-width: 1.2; }
+.pd-add { fill: rgba(62, 207, 142, 0.4); stroke: var(--diff-add); stroke-width: 1.2; }
+.pd-dim path { fill: none; stroke: var(--cyan); stroke-width: 1; }
+.pd-dim .pd-ext { opacity: 0.55; }
+.pd marker path { fill: none; stroke: var(--cyan); stroke-width: 1.2; vector-effect: none; }
+.pd text { fill: var(--auth-anno); font-family: var(--font-ui); font-size: 6.5px; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.pd-note.is-remove { fill: var(--diff-remove); }
+.pd-note.is-add { fill: var(--diff-add); text-anchor: start; }
+
+/* One orchestrated entrance: the stage brightens, the mark assembles, the words and the card follow. */
+.sh-auth-brand .sh-auth-mark svg path { animation: sh-auth-face 0.8s var(--ease-out) both; }
+.sh-auth-brand .sh-auth-mark svg path:nth-of-type(1) { --from: -40px, 24px; animation-delay: 0.15s; }
+.sh-auth-brand .sh-auth-mark svg path:nth-of-type(2) { --from: 40px, 24px; animation-delay: 0.27s; }
+.sh-auth-brand .sh-auth-mark svg path:nth-of-type(3) { --from: 0, -46px; animation-delay: 0.39s; }
+.sh-auth-brand .sh-auth-mark > span { animation: sh-auth-fade 0.6s 0.55s var(--ease-out) both; }
+@keyframes sh-auth-dawn { from { opacity: 0; } }
+@keyframes sh-auth-fade { from { opacity: 0; } }
+@keyframes sh-auth-slide { from { opacity: 0; transform: translateX(28px); } }
+@keyframes sh-auth-face { from { opacity: 0; transform: translate(var(--from)); } }
+
+/* Tablet: the scene shares the left with the headline; the three points step aside. */
+@media (max-width: 1099px) {
+  .sh-auth-layout { grid-template-columns: minmax(0, 1fr) minmax(340px, 380px); }
+  .sh-auth-brand { grid-column: 1; grid-row: 1; }
+  .sh-auth-show { grid-column: 1; grid-row: 1; }
+  .sh-auth-main { grid-column: 2; grid-row: 1; }
+  .sh-auth-hero { margin-top: auto; padding-bottom: 8px; }
+  .sh-auth-headline { font-size: 44px; }
+  .sh-auth-points { display: none; }
+  .sh-story-frame { grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
+  .sh-cta { grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr); }
+}
+/* Phone: the form first, the drawing a quiet backdrop above it; the story stacks its drawing over its words. */
+@media (max-width: 719px) {
+  .sh-auth { --gutter: 16px; }
+  .sh-auth-layout { display: block; padding: 24px 16px 32px; }
+  .sh-auth-brand { display: none; }
+  .sh-auth-show { position: absolute; inset: 0; z-index: -1; padding-top: 24px; justify-content: flex-start; pointer-events: none; }
+  .sh-auth-slot { flex: none; }
+  .sh-auth-drawing { width: min(420px, 110vw); opacity: 0.22; }
+  .sh-auth-drawing .gd-dim { display: none; }
+  .sh-auth-main { justify-content: center; padding-top: max(40px, 6vh); }
+  .sh-auth-nav { top: 16px; right: 16px; gap: 16px; font-size: 13.5px; }
+  .sh-auth-nav .sh-site-github-label,
+  .sh-auth-nav .sh-site-social-label { display: none; }
+  .sh-auth-card { padding: 28px 22px 24px; }
+  .sh-auth-mark--compact { display: flex; }
+  .sh-auth-title { font-size: 24px; line-height: 30px; }
+  .sh-story-track { height: 440vh; }
+  .sh-story-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34%) minmax(0, 1fr); row-gap: 8px; padding: 20px 16px 24px; }
+  .sh-story-frame::before { background: linear-gradient(180deg, rgba(3, 6, 12, 0) 0, rgba(3, 6, 12, 0.85) 34%); }
+  .sh-story-slot { grid-row: 1; }
+  .sh-story-text { grid-row: 2; align-items: start; }
+  .sh-chapter-title { margin-top: 10px; font-size: 30px; }
+  .sh-chapter-text { margin-top: 10px; font-size: 14.5px; line-height: 22px; }
+  .sh-prompt { margin-top: 14px; padding: 9px 12px; }
+  .sh-prompt-text { font-size: 13px; line-height: 19px; }
+  .sh-steps-box { margin-top: 14px; }
+  .sh-steps li { padding-top: 6px; padding-bottom: 6px; font-size: 13px; line-height: 18px; }
+  .sh-steps li::before { top: 9px; }
+  .sh-cta { grid-template-columns: minmax(0, 1fr); min-height: 90vh; }
+  .sh-cta::before { display: none; }
+  .sh-cta-slot { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sh-auth-stage,
+  .sh-auth-card,
+  .sh-auth-card::before,
+  .sh-auth-brand .sh-auth-mark svg path,
+  .sh-auth-brand .sh-auth-mark > span,
+  .sh-auth-points li,
+  .sh-auth-nav { animation: none; }
+  .sh-steps li,
+  .sh-steps li::before,
+  .sh-history-node,
+  .pd-part { transition: none; }
+}

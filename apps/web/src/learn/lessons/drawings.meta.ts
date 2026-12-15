@@ -1,0 +1,12 @@
+/** Listing of the "drawings" lessons (drawings.ts); index.ts combines the tracks. */
+import type { LessonMeta } from "./types";
+
+export const META: LessonMeta[] = [
+  { id: "drw-first", title: "Your first drawing", summary: "Make a drawing of a part with standard views, read how they are arranged, and switch between first and third angle.", minutes: 6, track: "drawings", level: 2, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["first-part"], tools: ["drawing"], stepCount: 6 },
+  { id: "drw-views", title: "Section and detail views", summary: "Cut the bracket with a section view to show its bore, and enlarge a hole with a detail view.", minutes: 7, track: "drawings", level: 3, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["drw-first"], tools: ["drawing"], stepCount: 6 },
+  { id: "drw-dimensions", title: "Dimensions, auto-dimension and tolerances", summary: "Dimension a view automatically, put a fit on the bore and state the general tolerances.", minutes: 8, track: "drawings", level: 3, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["drw-first"], tools: ["drawing"], stepCount: 8 },
+  { id: "drw-pmi", title: "3D annotations: datums and GD&T", summary: "Put datums, a fit and geometric tolerances on the model itself, as model-based definition does.", minutes: 9, track: "drawings", level: 4, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["drw-dimensions"], tools: ["drawing"], stepCount: 8 },
+  { id: "drw-title-block", title: "Title block, notes, revisions and export", summary: "Fill in the title block, add general notes and a revision row, then export and keep a version.", minutes: 7, track: "drawings", level: 2, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["drw-first"], tools: ["drawing"], stepCount: 8 },
+  { id: "drw-bom", title: "A BOM table and balloons", summary: "List an assembly's parts in a BOM with part numbers, put the BOM on a drawing and balloon each part.", minutes: 10, track: "drawings", level: 3, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["drw-first", "asm-insert"], tools: ["bom", "drawing"], stepCount: 8 },
+  { id: "drw-section-measure", title: "Section view, measure and mass", summary: "Cut the model open with a section view, measure it, and give it a material to get its mass.", minutes: 6, track: "drawings", level: 2, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["first-part"], tools: ["drawing"], stepCount: 7 },
+];

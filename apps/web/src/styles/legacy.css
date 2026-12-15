@@ -1,0 +1,60 @@
+/*
+ * Pre-redesign rules some areas still use. Owned by S0. Integration week
+ * (plan 4.11) deleted every rule no flow matched: the e2e suite run with
+ * E2E_CSS_COVERAGE recorded which rules ever apply, and each unused one was
+ * checked against the source before it went. What is left is in use; move an
+ * area onto its own prefixed classes before deleting more.
+ */
+button { cursor: pointer; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--bg-raised); padding: 5px 10px; }
+button:hover:not(:disabled) { background: var(--bg-hover); }
+button:disabled { opacity: 0.45; cursor: default; }
+/* Field outlines use --border-control: 3:1 against the panel (AX-9). */
+select { background: var(--bg-input); border: 1px solid var(--border-control); border-radius: var(--r-md); padding: 5px 8px; }
+.list { list-style: none; margin: 0; padding: 0 6px 8px; overflow: auto; }
+.list-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--r-md); cursor: pointer; }
+.list-row:hover { background: var(--bg-hover); }
+/*
+ * Selected rows pair the fill with a 2 px accent bar, so the state is not carried by a faint tint alone.
+ * The bar is straight and stops short of the rounded corners, as on .ui-row (base.css).
+ */
+.list-row.is-selected { position: relative; background: var(--bg-selected); }
+.list-row.is-selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: var(--sp-1_5);
+  bottom: var(--sp-1_5);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent-text);
+}
+.eye { background: transparent; border: none; padding: 2px; color: var(--text-secondary); display: grid; place-items: center; }
+.eye.off { opacity: 0.5; }
+.small { font-size: var(--text-sm); }
+/* Component layout: Component, Assembly and Drawing tabs */
+.studio { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.studio-toolbar { display: flex; gap: 14px; padding: 6px 12px; background: var(--bg-panel); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.studio-body { flex: 1; display: grid; grid-template-columns: 260px 1fr auto; min-height: 0; }
+.studio-tree { background: var(--bg-panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.studio-view { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.studio-status { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--bg-panel); }
+.card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.card h3 { margin: 0; font-size: 15px; }
+.card ol { margin: 4px 0 0; padding-left: 18px; }
+/* Links read as links: accent text plus an underline (CO-19). */
+a.link { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+a.link:hover { text-decoration-thickness: 2px; }
+.md-table { border-collapse: collapse; margin: 10px 0; width: 100%; }
+.md-table th, .md-table td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+.md-table th { background: var(--bg-raised); font-weight: var(--weight-semibold); }
+.auth-card input, .share-form input, .share-form select, .wide-input, .comment-new textarea, .bom-toolbar select, .cell, .bom-page select { background: var(--bg-input); border: 1px solid var(--border-control); border-radius: var(--r-md); padding: 6px 8px; color: var(--text); }
+.studio-props { background: var(--bg-panel); border-left: 1px solid var(--border); overflow: auto; min-height: 0; }
+.row-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+
+/* Under forced colors, fills vanish: mark the legacy selected and active states with outlines. */
+@media (forced-colors: active) {
+  .list-row.is-selected, .tab.active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

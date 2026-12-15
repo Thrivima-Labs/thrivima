@@ -1,0 +1,93 @@
+/*
+ * Tabs. Underline: the active tab takes full ink and a 2 px ink bar on the
+ * list's bottom rule (a shape, not only a colour). Pills: the active tab is a
+ * raised chip. Rings are inset because the list clips (plan section 2.3, Focus).
+ * State selectors use aria-selected, not Radix's data-state, which a Tooltip
+ * wrapped around a trigger replaces with its own.
+ */
+.ui-tabs { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ui-tabs-list {
+  --ui-tab-h: var(--control-lg);
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  gap: var(--sp-1);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.ui-tabs-list::-webkit-scrollbar { display: none; }
+.ui-tabs-list--sm { --ui-tab-h: var(--control-md); }
+.ui-tabs-list--underline {
+  padding: 0 var(--sp-2);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.ui-tabs-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1_5);
+  flex: none;
+  height: var(--ui-tab-h);
+  margin: 0;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
+}
+.ui-tabs-list--sm .ui-tabs-trigger { font-size: var(--text-sm); line-height: var(--text-sm-lh); padding: 0 var(--sp-1_5); }
+.ui-tabs-list.is-fill .ui-tabs-trigger { flex: 1 1 0; min-width: 0; }
+.ui-tabs-trigger > svg { flex: none; }
+.ui-tabs-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Beats the legacy `button:hover:not(:disabled)` fill until legacy.css goes. */
+.ui-tabs-list .ui-tabs-trigger:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.ui-tabs-list .ui-tabs-trigger:active:not(:disabled) { background: var(--bg-active); }
+.ui-tabs-trigger[aria-selected="true"],
+.ui-tabs-list .ui-tabs-trigger[aria-selected="true"]:hover:not(:disabled) { color: var(--text); }
+/* The count is a Badge (size sm); the selected tab tints it like its label. */
+.ui-tabs-trigger[aria-selected="true"] .ui-tabs-count { --ui-badge-bg: var(--bg-active); --ui-badge-fg: var(--text); }
+.ui-tabs-list .ui-tabs-trigger:disabled { opacity: 1; color: var(--text-disabled); cursor: not-allowed; }
+
+.ui-tabs-list--underline .ui-tabs-trigger[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: var(--sp-1);
+  right: var(--sp-1);
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--on-solid);
+}
+.ui-tabs-list--underline .ui-tabs-trigger[aria-selected="true"]:hover:not(:disabled) { background: transparent; }
+
+.ui-tabs-list--pills {
+  --ui-tab-h: var(--control-md);
+  gap: var(--sp-0_5);
+}
+.ui-tabs-list--pills.ui-tabs-list--sm { --ui-tab-h: var(--control-sm); }
+.ui-tabs-list--pills .ui-tabs-trigger { border-radius: var(--r-md); }
+.ui-tabs-list--pills .ui-tabs-trigger[aria-selected="true"],
+.ui-tabs-list--pills .ui-tabs-trigger[aria-selected="true"]:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+
+.ui-tabs-content { min-width: 0; min-height: 0; }
+.ui-tabs-content:focus-visible { outline-offset: -2px; }
+
+@media (forced-colors: active) {
+  .ui-tabs-list--underline .ui-tabs-trigger[aria-selected="true"]::after { background: Highlight; forced-color-adjust: none; }
+}

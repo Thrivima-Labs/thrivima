@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Thrivima</title>
+    <!-- check-ui-allow raw-hex: a favicon cannot read CSS variables; the Thrivima mark's colours (tokens.css --brand-*) -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4.0 -4.0 181.2 208.0' %3E%3Cdefs%3E%3ClinearGradient id='t' gradientUnits='userSpaceOnUse' x1='0.0' y1='50.0' x2='144.3' y2='33.3'%3E%3Cstop offset='0' stop-color='%231f6fe6'/%3E%3Cstop offset='1' stop-color='%2313dcf5'/%3E%3C/linearGradient%3E%3ClinearGradient id='l' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23081d5e'/%3E%3Cstop offset='1' stop-color='%230b2f88'/%3E%3C/linearGradient%3E%3ClinearGradient id='r' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%231252cf'/%3E%3Cstop offset='1' stop-color='%231f78f0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0.00 50.00 L0.00 83.33 L57.74 116.67 L57.74 183.33 L86.60 200.00 L86.60 100.00 Z' fill='url%28%23l%29'/%3E%3Cpath d='M86.60 100.00 L86.60 200.00 L115.47 183.33 L115.47 116.67 L173.21 83.33 L173.21 50.00 Z' fill='url%28%23r%29'/%3E%3Cpath d='M86.60 100.00 L173.21 50.00 L144.34 33.33 L70.73 75.83 L41.86 59.17 L115.47 16.67 L86.60 0.00 L0.00 50.00 Z' fill='url%28%23t%29'/%3E%3C/svg%3E" />
+    <script>
+      // The saved theme, before anything paints (SH-7). Same key and values as
+      // src/shell/prefs.ts; "system" follows the OS until the app takes over.
+      (function () {
+        var t = "dark";
+        var palettes = ["google", "pink", "blue", "yellow", "purple", "orange"];
+        try {
+          var v = JSON.parse(localStorage.getItem("graphicad.pref.theme") || "null");
+          if (v === "light" || v === "dark" || v === "system") t = v;
+          // A tinted theme is Paper with a palette over it.
+          if (palettes.indexOf(v) >= 0) {
+            t = "light";
+            document.documentElement.dataset.palette = v;
+          }
+        } catch (e) {}
+        if (t === "system") t = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.dataset.theme = t;
+        // The saved density (src/ui/layout/density.ts), so no bar changes height after the first paint.
+        try {
+          if (JSON.parse(localStorage.getItem("graphicad.pref.density") || "null") === "compact") document.documentElement.dataset.density = "compact";
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      /*
+       * The splash below paints before the app's stylesheets exist (in dev they
+       * arrive with the JS), so it carries its own copy of four tokens.
+       * src/shell/splash.test.ts checks them against tokens.css. shell.css
+       * styles .sh-splash the same way once it loads, so nothing moves.
+       */
+      /* check-ui-allow raw-hex: first paint precedes tokens.css; values mirror Bench tokens */
+      :root { --boot-bg: #0f100e; --boot-text: #edece6; --boot-muted: #b4b3a9; --boot-accent: #cdf03a; }
+      /* check-ui-allow raw-hex: first paint precedes tokens.css; values mirror Sheet tokens */
+      :root[data-theme="light"] { --boot-bg: #f4f3ec; --boot-text: #171813; --boot-muted: #4a4b42; --boot-accent: #415900; }
+      /* check-ui-allow raw-hex: first paint precedes tokens.css; values mirror the tinted themes' tokens */
+      :root[data-theme="light"][data-palette="google"] { --boot-bg: #f8fafd; --boot-text: #1f1f1f; --boot-muted: #444746; --boot-accent: #0b57d0; }
+      /* check-ui-allow raw-hex: first paint precedes tokens.css; values mirror the tinted themes' tokens */
+      :root[data-theme="light"][data-palette="pink"] { --boot-bg: #f9eef3; --boot-text: #171813; --boot-muted: #4a4b42; --boot-accent: #a3154f; }
+      /* check-ui-allow raw-hex: first paint precedes tokens.css; values mirror the tinted themes' tokens */
+      :root[data-theme="light"][data-palette="blue"] { --boot-bg: #ecf3fc; --boot-text: #171813; --boot-muted: #4a4b42; --boot-accent: #1849b8; }
+      /* check-ui-allow raw-hex: first paint precedes tokens.css; values mirror the tinted themes' tokens */
+      :root[data-theme="light"][data-palette="yellow"] { --boot-bg: #faf5e1; --boot-text: #171813; --boot-muted: #4a4b42; --boot-accent: #7a4f00; }
+      /* check-ui-allow raw-hex: first paint precedes tokens.css; values mirror the tinted themes' tokens */
+      :root[data-theme="light"][data-palette="purple"] { --boot-bg: #f3effb; --boot-text: #171813; --boot-muted: #4a4b42; --boot-accent: #5b21b6; }
+      /* check-ui-allow raw-hex: first paint precedes tokens.css; values mirror the tinted themes' tokens */
+      :root[data-theme="light"][data-palette="orange"] { --boot-bg: #fcf1e8; --boot-text: #171813; --boot-muted: #4a4b42; --boot-accent: #a8380a; }
+      html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+      body { background: var(--boot-bg); color: var(--boot-muted); font: 13px/1.54 InterVariable, Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      .sh-splash { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-sizing: border-box; width: 100%; height: 100%; padding: 16px; }
+      .sh-splash-mark { display: flex; align-items: center; gap: 10px; color: var(--boot-text); font-size: 16px; line-height: 24px; font-weight: 600; }
+      .sh-splash-mark svg { width: 28px; height: 32px; flex: none; }
+      .sh-splash-logo { fill: none; stroke: var(--boot-accent); stroke-linejoin: round; }
+      .sh-splash-stage { margin: 0; font-size: 12px; line-height: 16px; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="sh-splash" role="status">
+        <div class="sh-splash-mark">
+          <!-- check-ui-allow raw-hex: first paint precedes tokens.css; the mark's colours mirror tokens.css --brand-* -->
+          <svg viewBox="-4.0 -4.0 181.2 208.0" aria-hidden="true"> <defs> <linearGradient id="t" gradientUnits="userSpaceOnUse" x1="0.0" y1="50.0" x2="144.3" y2="33.3"><stop offset="0" stop-color="#1f6fe6"/><stop offset="1" stop-color="#13dcf5"/></linearGradient> <linearGradient id="l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#081d5e"/><stop offset="1" stop-color="#0b2f88"/></linearGradient> <linearGradient id="r" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1252cf"/><stop offset="1" stop-color="#1f78f0"/></linearGradient> </defs> <path d="M0.00 50.00 L0.00 83.33 L57.74 116.67 L57.74 183.33 L86.60 200.00 L86.60 100.00 Z" fill="url(#l)"/> <path d="M86.60 100.00 L86.60 200.00 L115.47 183.33 L115.47 116.67 L173.21 83.33 L173.21 50.00 Z" fill="url(#r)"/> <path d="M86.60 100.00 L173.21 50.00 L144.34 33.33 L70.73 75.83 L41.86 59.17 L115.47 16.67 L86.60 0.00 L0.00 50.00 Z" fill="url(#t)"/> </svg>
+          <span>Thrivima</span>
+        </div>
+        <p class="sh-splash-stage">Loading Thrivima…</p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,21 @@
+const part: Record<string, string> = {
+  "Loading steps…": "ステップを読み込んでいます…",
+  "Loading the guide…": "ガイドを読み込んでいます…",
+  "Next:": "次へ：",
+  "Open the assistant": "アシスタントを開く",
+  "Opening the tutor…": "チューターを開いています…",
+  "Other tabs": "その他のタブ",
+  "Recommended for you": "あなたへのおすすめ",
+  "Setting up the starting model:": "開始モデルを準備しています：",
+  "Skip for now": "今はスキップ",
+  "Start lesson": "レッスンを開始",
+  "This guide didn't load. Check your connection and open it again.": "このガイドを読み込めませんでした。接続を確認して、もう一度開いてください。",
+  "This page may have moved. Search above, or go back to the start.": "このページは移動した可能性があります。上で検索するか、最初に戻ってください。",
+  "You:": "あなた：",
+  "Your turn:": "あなたの番です：",
+  "finds any command and": "でどのコマンドも検索でき、",
+  "for help on the tool you're using, beside your work.": "で、使用中のツールのヘルプが作業の横に表示されます。",
+  "opens help for the tool you're using. In a Component you can also ask the Assistant.": "で使用中のツールのヘルプが開きます。部品ではアシスタントに質問することもできます。",
+  "Not done yet.": "まだ完了していません。",
+};
+export default part;

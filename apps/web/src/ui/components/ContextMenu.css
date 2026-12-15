@@ -1,0 +1,10 @@
+/* ContextMenu: the panel shares Menu.css. This is the invisible anchor openContextMenuAt replays a right-click on. */
+.ui-context-anchor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}

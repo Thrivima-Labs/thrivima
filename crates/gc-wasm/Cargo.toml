@@ -1,0 +1,27 @@
+[package]
+name = "gc-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Mesh clash/clearance (`assembly_interference`). Off by default: it does not
+# fit the 2 MiB budget while the wasm name section is kept.
+interference = ["gc-assembly/interference"]
+
+[dependencies]
+gc-assembly = { version = "0.1.0", path = "../gc-assembly", default-features = false }
+gc-bom = { version = "0.1.0", path = "../gc-bom", default-features = false }
+gc-core = { version = "0.1.0", path = "../gc-core" }
+gc-scad = { version = "0.1.0", path = "../gc-scad" }
+gc-sketch = { version = "0.1.0", path = "../gc-sketch" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+wasm-bindgen = "0.2.130"
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]

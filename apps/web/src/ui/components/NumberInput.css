@@ -1,0 +1,57 @@
+/*
+ * Numbers line up: tabular figures with a slashed zero, like .num (not the .num
+ * class itself: scad.css still styles every input.num as a customizer field).
+ *
+ * The unit follows the number instead of sitting at the field's far edge: the
+ * <input> shares a grid cell with a hidden copy of its text (::after, as in
+ * InlineEdit), so it is exactly as wide as what is typed, and the unit comes
+ * next. The rest of the field is padding that still focuses the input.
+ */
+.ui-number .ui-input-field { font-variant-numeric: tabular-nums slashed-zero; }
+.ui-number .ui-input-suffix {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.ui-number-field {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+.ui-number-fit {
+  display: inline-grid;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+.ui-number-fit > .ui-input-field,
+.ui-number-fit::after { grid-area: 1 / 1; }
+/* No width of its own (an input's default is about 20 characters): the hidden copy sets the cell, and the input fills it. */
+.ui-number-fit > .ui-input-field { width: 0; min-width: 100%; }
+.ui-number-fit::after {
+  content: attr(data-value);
+  /* Room for the caret after the last character, so the input never scrolls by a pixel. */
+  padding-right: var(--sp-0_5);
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+  font: inherit;
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: inherit;
+}
+
+/* Quieter than the value while it is being typed; once committed the unit is part of the text. */
+.ui-number-unit {
+  flex: none;
+  margin-left: var(--sp-0_5);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+/* Angle marks sit against the number ("45°"). */
+.ui-number-unit.is-tight { margin-left: 0; }
+.ui-input.is-disabled .ui-number-unit { color: var(--text-disabled); }

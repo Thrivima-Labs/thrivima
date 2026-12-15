@@ -1,0 +1,18 @@
+{
+  "name": "graphicad",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "wasm": "node tools/build-wasm.mjs",
+    "dev": "pnpm wasm && pnpm --filter @graphicad/web dev",
+    "build": "pnpm wasm && pnpm -r build && node tools/check-bundle.mjs",
+    "test": "cargo test --workspace && pnpm -r test",
+    "oracle": "node tools/oracle.mjs"
+  },
+  "packageManager": "pnpm@9.15.9",
+  "devDependencies": {
+    "@wasm-opt/linux-x64": "^2.0.1",
+    "wasm-opt": "^2.0.1"
+  }
+}

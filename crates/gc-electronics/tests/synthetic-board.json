@@ -1,0 +1,22 @@
+{
+  "format": "graphicad-board/1",
+  "name": "Synthetic board",
+  "thickness": 1.6,
+  "outline": [[0, 0], [60, 0], [60, 40], [0, 40]],
+  "mounting_holes": [
+    { "x": 3.5, "y": 3.5, "diameter": 3.2 },
+    { "x": 56.5, "y": 3.5, "diameter": 3.2 },
+    { "x": 3.5, "y": 36.5, "diameter": 3.2 },
+    { "x": 56.5, "y": 36.5, "diameter": 3.2 }
+  ],
+  "connectors": [
+    { "id": "usb", "name": "USB-C", "kind": "usb", "edge": "west", "position": 20, "width": 9, "height": 3.3, "z": 0, "depth": 7.5, "overhang": 0.8 },
+    { "id": "rj45", "name": "Ethernet", "kind": "rj45", "edge": "east", "position": 20, "width": 16, "height": 13.5, "z": 0, "depth": 21, "overhang": 0.5 },
+    { "id": "dc", "name": "DC jack", "kind": "barrel", "edge": "south", "position": 30, "width": 9, "height": 11, "z": 0, "depth": 14 },
+    { "id": "led", "name": "Status LED", "kind": "led", "edge": "north", "position": 30, "width": 3, "height": 3, "z": 0, "depth": 3 }
+  ],
+  "components": [
+    { "name": "U1", "x": 30, "y": 20, "size": [12, 12], "height": 2.5 },
+    { "name": "C1", "x": 18, "y": 30, "size": [6, 6], "height": 9 }
+  ]
+}

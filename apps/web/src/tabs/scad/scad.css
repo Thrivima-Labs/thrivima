@@ -1,0 +1,169 @@
+/* OpenSCAD tab (owner S5), loaded with the tab (ScadStudio.tsx): objects | model and console | code and Customizer. */
+
+/* ---------- canvas: the model, the line focus and the console drawer ---------- */
+.dt-scad-canvas { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.dt-scad-view { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.dt-scad-note { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-3); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-scad-note code, .dt-scad-focus code { font-family: var(--font-mono); font-size: var(--text-xs); }
+
+/* "Show geometry for this line": what is shown, and the way back. */
+.dt-scad-focus {
+  position: absolute;
+  top: var(--sp-3);
+  left: var(--sp-3);
+  z-index: var(--z-island);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: calc(100% - 2 * var(--sp-3));
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.dt-scad-focus > svg { flex: none; color: var(--select); }
+.dt-scad-focus > .ui-truncate { min-width: 0; }
+
+/* The console: a drawer under the model. Its head stays; the messages fold away, and the open drawer resizes from its top edge. */
+.dt-console { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--border); background: var(--bg-panel); }
+.dt-console.is-open { max-height: calc(100% - 160px); border-top: 0; }
+.dt-console-filter { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: 0 var(--sp-2) var(--sp-1_5); }
+.dt-console-filter > :first-child { flex: 0 1 auto; min-width: 0; }
+.dt-console-query { flex: 1 1 120px; min-width: 96px; max-width: 280px; margin-left: auto; }
+.dt-console .console-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: 32px; padding: 0 var(--sp-2); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-console .console-head > * { flex: none; }
+.dt-console .console-head .push-right { flex: 0 1 auto; min-width: 0; margin-left: auto; }
+.dt-console-state { font-weight: var(--weight-semibold); }
+.dt-console-count { color: var(--text-secondary); }
+.dt-console-timings { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); border-radius: var(--r-sm); }
+.dt-console-timings:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dt-console .console-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--sp-1) var(--sp-3) var(--sp-2); border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-console .line { white-space: pre-wrap; padding: 1px 0; }
+.dt-console .line.error { color: var(--danger); }
+.dt-console .line.warning { color: var(--warning); }
+.dt-console .line.echo { color: var(--text); }
+.dt-console .line.echo > svg { color: var(--text-secondary); }
+.dt-console .console-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.dt-console .dt-console-line { display: flex; align-items: flex-start; gap: var(--sp-1_5); width: 100%; margin: 0; padding: var(--sp-0_5) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; font: inherit; text-align: left; }
+.dt-console .dt-console-line > svg { flex: none; margin-top: 2px; }
+.dt-console .dt-console-line:hover:not(:disabled) { background: var(--bg-hover); }
+.dt-console .dt-console-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.dt-console .warn-count, .dt-console-errors { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.dt-console .warn-count { color: var(--warning); }
+.dt-console-errors { color: var(--danger); }
+
+/* ---------- code and Customizer pane: one at a time, or both in Split mode ---------- */
+.dt-scad-panes-bar { flex: none; padding: var(--sp-2) var(--sp-2) var(--sp-1_5); border-bottom: 1px solid var(--border); }
+.dt-scad-panes { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.dt-scad-code, .dt-scad-customizer { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+/* The editor stays mounted in every mode (it keeps its undo history); only the chosen pane shows. */
+.dt-scad-panes.is-code .dt-scad-customizer, .dt-scad-panes.is-customizer .dt-scad-code { display: none; }
+.dt-scad-panes.is-split .dt-scad-code { flex: 0 0 55%; min-height: 96px; }
+.dt-scad-panes.is-split .dt-scad-customizer { min-height: 96px; }
+.dt-scad-customizer-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.dt-scad-pane-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  height: 28px;
+  margin: 0;
+  padding: 0 var(--sp-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  font-weight: var(--weight-semibold);
+}
+
+/* ---------- splitters: the console's top edge, and between code and Customizer ---------- */
+.dt-resize-handle {
+  position: relative;
+  flex: none;
+  height: 7px;
+  margin: -3px 0;
+  z-index: 2;
+  cursor: row-resize;
+  touch-action: none;
+  background: transparent;
+}
+.dt-resize-handle::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 1px;
+  background: var(--border);
+  transition: background-color var(--dur-2) ease, height var(--dur-2) ease, top var(--dur-2) ease;
+}
+.dt-resize-handle:hover::after, .dt-resize-handle:active::after { top: 2px; height: 3px; background: var(--accent-text); }
+.dt-resize-handle:focus-visible { outline: none; }
+.dt-resize-handle:focus-visible::after { top: 1px; height: 4px; background: var(--focus-ring); }
+.dt-console > .dt-console-resize { margin: -4px 0 -3px; }
+@media (prefers-reduced-motion: reduce) { .dt-resize-handle::after { transition: none; } }
+@media (forced-colors: active) { .dt-resize-handle::after { background: CanvasText; } .dt-resize-handle:focus-visible::after { background: Highlight; } }
+
+.dt-scad .editor { flex: 1 1 auto; min-height: 0; height: 100%; }
+.dt-scad .cm-editor { height: 100%; background: var(--bg-panel); color: var(--text); }
+.dt-scad .cm-editor .cm-gutters { background: var(--bg-panel); border-right: 1px solid var(--border); color: var(--text-secondary); }
+/* A fainter tint than --bg-hover, so comments (--syn-comment) keep 4.5:1 on the active line: 5.0:1 in Graphite, 4.6:1 in Paper. */
+.dt-scad .cm-editor .cm-activeLine, .dt-scad .cm-editor .cm-activeLineGutter { background: color-mix(in srgb, var(--bg-hover) 40%, var(--bg-panel)); }
+.dt-scad .cm-editor.cm-focused { outline: none; }
+.dt-scad .cm-editor:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.dt-scad .cm-editor .cm-cursor { border-left-color: var(--accent-text); }
+.cm-tooltip { background: var(--bg-raised) !important; border: 1px solid var(--border) !important; color: var(--text); }
+
+/* ---------- Customizer: the kit's controls, sentence-case labels, descriptions under them ---------- */
+.dt-customizer { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-3) var(--sp-3) var(--sp-6); }
+.dt-customizer-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.dt-customizer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.dt-customizer-summary { flex: 1 1 auto; min-width: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-param-group { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; }
+.dt-param-group h3 { margin: 0; padding-bottom: var(--sp-1); border-bottom: 1px solid var(--border-subtle); color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); }
+.dt-param { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.dt-param-head { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.dt-param .param-label { color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium); }
+.dt-param-changed { margin-left: var(--sp-1); padding: 0 var(--sp-1_5); border-radius: var(--r-full); background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-medium); }
+.dt-param-desc { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.dt-param-slider { display: flex; align-items: center; gap: var(--sp-2); }
+.dt-param-slider > :first-child { flex: 1 1 auto; min-width: 0; }
+.dt-param-slider .dt-param-num { flex: none; width: 84px; }
+.dt-param-vec { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: var(--sp-1); }
+
+/* ---------- objects: a colour swatch per object, the hovered one marked in the list and the view ---------- */
+.dt-scad-swatch {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  background: var(--part-default);
+  color: transparent;
+}
+/* No colour in the code: the model's default colour, with the shape's glyph so it reads as "default", not as grey. */
+.dt-scad-swatch.is-default { background: transparent; border-style: dashed; color: var(--text-secondary); }
+.dt-scad .dt-row.is-hovered:not(.is-selected) { background: var(--bg-hover); }
+.dt-scad .dt-row.is-hidden .dt-row-main { color: var(--text-secondary); }
+.dt-scad .dt-row.is-hidden .dt-scad-swatch { opacity: 0.45; }
+.dt-scad-session {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0 var(--sp-3) var(--sp-3);
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.dt-scad-session > svg { flex: none; margin-top: 2px; color: var(--accent-text); }
+@media (forced-colors: active) { .dt-scad-swatch { forced-color-adjust: none; } }

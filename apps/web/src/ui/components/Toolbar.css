@@ -1,0 +1,168 @@
+/*
+ * Toolbar (plan section 2.5): 32 px buttons with 20 px icons on a 40 px row,
+ * groups split by hairlines, nothing ever scrolls. Selectors carry two classes
+ * or a class plus state so they win over legacy.css's bare `button` rules,
+ * whatever order the stylesheets load in.
+ */
+.ui-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--toolbar-h);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-tb-leading,
+.ui-tb-trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+}
+/* Its width is the space left over, never its content's: that is what the layout is computed against. */
+.ui-tb-main {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--sp-1);
+  /* Clip, not hidden: a hidden box can still be scrolled by focus(). The slack keeps focus rings whole. */
+  overflow: clip;
+  overflow-clip-margin: var(--sp-1);
+}
+.ui-tb-group {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-0_5);
+  flex: none;
+}
+.ui-tb-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--sp-1_5);
+  background: var(--border);
+}
+.ui-tb-custom {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+/* ---------- buttons ---------- */
+.ui-tb-btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1_5);
+  flex: none;
+  height: var(--control-lg);
+  min-width: var(--control-lg);
+  margin: 0;
+  padding: 0 var(--sp-2) 0 var(--sp-1_5);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+}
+.ui-tb-btn.is-compact { width: var(--control-lg); padding: 0; }
+.ui-tb-btn .ui-tb-icon { flex: none; color: var(--text-secondary); transition: color var(--dur-2) var(--ease-out); }
+.ui-tb-btn .ui-tb-caret { flex: none; margin-left: calc(-1 * var(--sp-0_5)); color: var(--text-secondary); }
+.ui-tb-btn.has-caret.is-compact { width: auto; padding: 0 var(--sp-1) 0 var(--sp-1_5); gap: var(--sp-0_5); }
+.ui-tb-btn.has-caret.is-compact .ui-tb-caret { margin-left: 0; }
+.ui-tb-btn:not(.is-compact):not(:has(.ui-tb-icon)) { padding: 0 var(--sp-2); }
+.ui-tb-btn:not(.is-compact).has-caret:not(:has(.ui-tb-icon)) { padding: 0 var(--sp-1_5) 0 var(--sp-2); }
+
+.ui-tb-btn:hover:not([aria-disabled="true"]) { background: var(--bg-hover); }
+.ui-tb-btn:hover:not([aria-disabled="true"]) .ui-tb-icon,
+.ui-tb-btn:hover:not([aria-disabled="true"]) .ui-tb-caret { color: var(--text); }
+.ui-tb-btn:active:not([aria-disabled="true"]) { background: var(--bg-active); }
+.ui-tb-btn.ui-tb-btn[aria-pressed="true"],
+.ui-tb-btn.ui-tb-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.ui-tb-btn[aria-pressed="true"] .ui-tb-icon,
+.ui-tb-btn[aria-expanded="true"] .ui-tb-icon,
+.ui-tb-btn[aria-expanded="true"] .ui-tb-caret { color: var(--accent-text); }
+.ui-tb-btn.ui-tb-btn[aria-disabled="true"] { color: var(--text-disabled); cursor: default; }
+.ui-tb-btn[aria-disabled="true"] .ui-tb-icon,
+.ui-tb-btn[aria-disabled="true"] .ui-tb-caret { color: var(--text-disabled); }
+
+/* Accent fill for the one action a mode ends with (Finish sketch). */
+.ui-tb-btn.is-primary { background: var(--accent-solid); color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-border); }
+.ui-tb-btn.is-primary .ui-tb-icon,
+.ui-tb-btn.is-primary .ui-tb-caret { color: inherit; }
+.ui-tb-btn.is-primary:hover:not([aria-disabled="true"]),
+.ui-tb-btn.is-primary:active:not([aria-disabled="true"]) { background: var(--accent-solid-hover); }
+.ui-tb-btn.is-primary:hover:not([aria-disabled="true"]) .ui-tb-icon { color: inherit; }
+.ui-tb-btn.is-primary[aria-disabled="true"] { background: var(--bg-active); }
+
+/* ---------- split buttons ---------- */
+.ui-tb-split {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border-radius: var(--r-md);
+  transition: box-shadow var(--dur-2) var(--ease-out);
+}
+/* On hover the two halves read as one control with a seam. */
+.ui-tb-split:hover { box-shadow: inset 0 0 0 1px var(--border); }
+.ui-tb-split .ui-tb-split-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* 24 px wide: the smallest hit target the plan allows (WCAG 2.5.8). */
+.ui-tb-split .ui-tb-btn.ui-tb-chevron {
+  width: var(--hit-min);
+  min-width: var(--hit-min);
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  color: var(--text-secondary);
+}
+.ui-tb-split .ui-tb-btn.ui-tb-chevron:hover:not([aria-disabled="true"]) { color: var(--text); }
+
+/* ---------- More ---------- */
+.ui-tb-btn.ui-tb-more { color: var(--text-secondary); }
+.ui-tb-btn.ui-tb-more:hover { color: var(--text); }
+
+/* ---------- scrollable ribbon (compact phones & tablets) ---------- */
+.ui-toolbar.is-scrollable > .ui-tb-main {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-right: var(--sp-4);
+  mask-image: linear-gradient(to right, black calc(100% - 20px), transparent);
+}
+.ui-toolbar.is-scrollable > .ui-tb-main::-webkit-scrollbar { display: none; }
+
+/* ---------- measuring replica: laid out, never painted, focused or announced ---------- */
+.ui-tb-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.ui-tb-measure > .ui-tb-group { position: absolute; top: 0; left: 0; width: max-content; }
+.ui-tb-measure > .ui-tb-sep,
+.ui-tb-measure > .ui-tb-more { position: absolute; top: 0; left: 0; }
+
+@media (forced-colors: active) {
+  .ui-tb-sep { background: CanvasText; }
+  .ui-tb-btn.ui-tb-btn[aria-expanded="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

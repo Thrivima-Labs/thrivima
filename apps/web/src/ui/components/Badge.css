@@ -1,0 +1,57 @@
+/*
+ * Badge, 11/16 medium. Soft: the tone's text colour on its 10-14 % tint.
+ * Solid: white text (--text-on-solid) on every tone's *-solid fill, the same
+ * in both themes; check-contrast keeps each pair at 4.5:1.
+ */
+.ui-badge {
+  --ui-badge-fg: var(--text-secondary);
+  --ui-badge-bg: var(--bg-active);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 var(--sp-1_5);
+  border-radius: var(--r-full);
+  background: var(--ui-badge-bg);
+  color: var(--ui-badge-fg);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+.ui-badge > svg { flex: none; }
+.ui-badge--sm {
+  height: var(--icon-sm);
+  min-width: var(--icon-sm);
+  justify-content: center;
+  padding: 0 var(--sp-1);
+  gap: var(--sp-0_5);
+}
+
+.ui-badge--accent { --ui-badge-fg: var(--accent-text); --ui-badge-bg: var(--accent-soft); }
+.ui-badge--success { --ui-badge-fg: var(--success); --ui-badge-bg: var(--success-soft); }
+.ui-badge--warning { --ui-badge-fg: var(--warning); --ui-badge-bg: var(--warning-soft); }
+.ui-badge--danger { --ui-badge-fg: var(--danger); --ui-badge-bg: var(--danger-soft); }
+.ui-badge--merged { --ui-badge-fg: var(--merged); --ui-badge-bg: var(--merged-soft); }
+
+.ui-badge--solid { --ui-badge-fg: var(--text-on-solid); }
+.ui-badge--solid.ui-badge--neutral { --ui-badge-bg: var(--neutral-solid); }
+.ui-badge--solid.ui-badge--accent { --ui-badge-bg: var(--accent-solid); --ui-badge-fg: var(--accent-ink); }
+.ui-badge--solid.ui-badge--success { --ui-badge-bg: var(--success-solid); }
+.ui-badge--solid.ui-badge--warning { --ui-badge-bg: var(--warning-solid); }
+.ui-badge--solid.ui-badge--danger { --ui-badge-bg: var(--danger-solid); }
+.ui-badge--solid.ui-badge--merged { --ui-badge-bg: var(--merged-solid); }
+
+.ui-badge--outline {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-badge-fg) 45%, transparent);
+}
+.ui-badge--outline.ui-badge--neutral { box-shadow: inset 0 0 0 1px var(--border-control); }
+
+@media (forced-colors: active) {
+  .ui-badge { border: 1px solid CanvasText; }
+}

@@ -1,0 +1,26 @@
+[package]
+name = "gc-electronics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Electronics in the mechanical design: PCB import (STEP, or outline DXF plus a
+# JSON sidecar), the enclosure generator (an ordinary Component feature tree:
+# planes, sketches, extrudes), connector apertures, clearance checks and panel
+# DXF export. Pure Rust, no OCCT: the plan is a list of document ops, so the
+# same code serves gc-server and any future browser module. Polygon offsets
+# come from i_overlay (MIT OR Apache-2.0), as in gc-cam.
+[dependencies]
+gc-core = { version = "0.1.0", path = "../gc-core" }
+gc-sketch = { version = "0.1.0", path = "../gc-sketch" }
+i_overlay = "9.1.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+gc-features = { version = "0.1.0", path = "../gc-features" }
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "gc-wasm-cam"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Lazy browser module: CAM toolpaths, simulation and posts, loaded in a Web
+# Worker by the Manufacture tab (apps/web/src/cam/). Kept out of gc-wasm so
+# the first-load module stays within its budget.
+[dependencies]
+gc-cam = { version = "0.1.0", path = "../gc-cam" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+wasm-bindgen = "0.2.130"
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]

@@ -1,0 +1,126 @@
+/**
+ * The everyday tool list (tiers.ts): what it lists and how small it is, and
+ * that every other tool is still found, described and run through the same
+ * checked path, over the MCP server with mocked REST.
+ */
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { loadKernel } from "./kernel";
+import { mockServer } from "./mockServer";
+import { Rest } from "./rest";
+import { createServer, INSTRUCTIONS } from "./server";
+import { EVERYDAY_INSTRUCTIONS, everydayTools, MCP_CORE, SEARCH_TOOL } from "./tiers";
+import { buildTools, type McpTools } from "./tools";
+
+let all: McpTools;
+let client: Client;
+let docId: string;
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  const r = await client.callTool({ name, arguments: args });
+  const text = (r.content as { type: string; text: string }[])[0].text;
+  return { isError: !!r.isError, ...(JSON.parse(text) as Record<string, unknown>) } as Record<string, unknown> & { ok: boolean; isError: boolean };
+}
+
+beforeAll(async () => {
+  loadKernel();
+  const mock = mockServer();
+  all = buildTools(new Rest({ url: "http://gc.test", token: "gcp_test", fetch: mock.fetch }));
+  const server = createServer({ url: "http://gc.test", token: "gcp_test" }, everydayTools(all), INSTRUCTIONS + EVERYDAY_INSTRUCTIONS);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  client = new Client({ name: "test", version: "1" });
+  await client.connect(b);
+  docId = ((await call("create_document", { name: "Everyday" })).document as { id: string }).id;
+});
+
+describe("everyday tool list", () => {
+  it("lists the core tools and the three that reach the rest, at a fraction of the full list", async () => {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    for (const n of MCP_CORE) expect(names, n).toContain(n);
+    expect(names).toEqual(expect.arrayContaining([SEARCH_TOOL, "tool_schema", "use_tool"]));
+    expect(names).toHaveLength(MCP_CORE.size + 3);
+    const size = (xs: { name: string; description?: string; inputSchema?: unknown }[]) => JSON.stringify(xs.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }))).length;
+    const full = JSON.stringify(all.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))).length;
+    // The point of the mode: what a client resends on every step. 100 KB is ~25k tokens, under any long-prompt price tier.
+    expect(size(tools)).toBeLessThan(100_000);
+    expect(size(tools)).toBeLessThan(full / 6);
+  });
+
+  it("lists the same bytes every time, so a provider's prompt cache can serve the list", async () => {
+    const again = everydayTools(all).tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.parameters }));
+    const { tools } = await client.listTools();
+    expect(JSON.stringify(tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })))).toBe(JSON.stringify(again));
+  });
+
+  it("says once, in the instructions, what every listed tool used to repeat", async () => {
+    const { tools } = await client.listTools();
+    const text = JSON.stringify(tools);
+    expect(text).not.toContain("Saved straight to the document");
+    expect(text).not.toContain("The rebuild is checked before the change is kept");
+    expect(text).not.toContain("Same as tab");
+    expect(client.getInstructions()).toContain("Every change is rebuilt and checked before it is saved");
+    expect(client.getInstructions()).toContain("use_tool");
+  });
+
+  it("search_tools finds an unlisted tool by what it does and shows its own parameters", async () => {
+    const r = await call(SEARCH_TOOL, { query: "sheet metal flanges" });
+    expect(r.ok).toBe(true);
+    const lines = r.tools as string[];
+    const flange = lines.find((l) => l.startsWith("add_flange("));
+    expect(flange).toBeDefined();
+    expect(flange).toContain("edges");
+    expect(flange).not.toContain("document_id");
+    expect((await call(SEARCH_TOOL, { query: "extrude" })).tools).toEqual(expect.arrayContaining([expect.stringContaining("(listed: call it directly)")]));
+    expect((await call(SEARCH_TOOL, { query: "zzzz" })).ok).toBe(false);
+  });
+
+  it("tool_schema gives an unlisted tool's full parameters, and the full create_sketch", async () => {
+    const r = await call("tool_schema", { names: ["add_flange", "create_sketch"] });
+    expect(r.ok).toBe(true);
+    const tools = r.tools as { name: string; parameters: { properties: Record<string, unknown> } }[];
+    expect(tools.map((t) => t.name)).toEqual(["add_flange", "create_sketch"]);
+    expect(tools[0].parameters.properties).toHaveProperty("edges");
+    const listed = (await client.listTools()).tools.find((t) => t.name === "create_sketch")!;
+    expect(JSON.stringify(tools[1].parameters).length).toBeGreaterThan(JSON.stringify(listed.inputSchema).length * 2);
+  });
+
+  it("answers the spellings agents guessed in the benchmark", async () => {
+    // tool_schema's names as `tools`, and one name as text.
+    expect(((await call("tool_schema", { tools: ["add_flange"] })).tools as unknown[]).length).toBe(1);
+    expect(((await call("tool_schema", { name: "add_flange" })).tools as unknown[]).length).toBe(1);
+    // A basic shape or constraint asked of sketch_vocabulary gives its fields, not "not a topic".
+    const poly = await call("sketch_vocabulary", { topic: "polyline" });
+    expect(poly.ok).toBe(true);
+    expect((poly.fields as string[])[0]).toMatch(/^polyline: points \[closed\]/);
+    expect((await call("sketch_vocabulary", { topic: "horizontal_distance" })).ok).toBe(true);
+    expect((await call("sketch_vocabulary", { topic: "constraints" })).ok).toBe(true);
+    expect((await call("sketch_vocabulary", { topic: "no_such_shape" })).ok).toBe(false);
+  });
+
+  it("use_tool runs an unlisted tool through the same checks, and a call by its own name is served too", async () => {
+    const viaUse = await call("use_tool", { name: "list_variables", arguments: { document_id: docId } });
+    expect(viaUse.ok).toBe(true);
+    // The Assistant's form, arguments as JSON text, is accepted too.
+    expect((await call("use_tool", { name: "list_variables", arguments: JSON.stringify({ document_id: docId }) })).ok).toBe(true);
+    const direct = await call("list_variables", { document_id: docId });
+    expect(direct.ok).toBe(true);
+    const misfit = await call("use_tool", { name: "add_flange", arguments: JSON.stringify({ document_id: docId, lenght: 3 }) });
+    expect(misfit.ok).toBe(false);
+    expect(String(misfit.error)).toContain("lenght");
+    // The parameters come back with the first misfit, so the next call fits.
+    expect(misfit.parameters).toBeDefined();
+    const again = await call("use_tool", { name: "add_flange", arguments: JSON.stringify({ document_id: docId, lenght: 3 }) });
+    expect(again.parameters).toBeUndefined();
+    expect((await call("use_tool", { name: "use_tool", arguments: "{}" })).ok).toBe(false);
+  });
+
+  it("a listed tool works as before: a sketch and an extrude", async () => {
+    const sk = await call("create_sketch", { document_id: docId, plane: "plane:top", entities: [{ type: "rectangle", id: "plate", center: [0, 0], width: 60, height: 40, fixed: true }] });
+    expect(sk.ok).toBe(true);
+    const ex = await call("add_extrude", { document_id: docId, profiles: [(sk.regions as { ref: string }[])[0].ref], depth: 10 });
+    expect(ex.ok).toBe(true);
+  });
+});

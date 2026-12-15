@@ -1,0 +1,373 @@
+/**
+ * Every tool the in-app assistant can call, behind one validated entry
+ * point: the shared ai-core engine (catalogue features, sketches, variables,
+ * queries), the original convenience tools from ai/tools.ts (whatever
+ * TOOL_DEFS lists, now staged and verified like the rest), and the command
+ * bridge to the C4 registry for UI actions.
+ */
+import { asFunctionTool, createDocEngine, createEngine, failureText, runTool, standardsKernel, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
+import { local } from "../../kernel/local";
+import { libraryTools } from "@graphicad/ai-core/src/library";
+import { listCommands, normalizeParams, runCommand, type CommandInfo } from "../../ui/commands";
+import { runTool as runLegacyTool, TOOL_DEFS } from "../tools";
+import type { AgentTransaction } from "./transaction";
+import { camKernel } from "../../cam/camClient";
+import { linkedDocument, loadLinked } from "../../tabs/assembly/crossDoc";
+import { regenView } from "./transaction";
+import { accountTools } from "./accountTools";
+import { exactSections, scadMesh } from "../../cam/partSource";
+import { imageInfo, renderImage } from "../../media/images";
+import { attachmentTools, type ChatAttachment } from "./attachments";
+import { manufactureHostFor } from "./manufactureHost";
+import { manufactureTools } from "@graphicad/ai-core/src/manufacture";
+import { genTools } from "@graphicad/ai-core/src/gen/tools";
+import { parametricTools } from "@graphicad/ai-core/src/gen/parametricTools";
+import { genHostFor, parametricHostFor } from "./genHost";
+import { requestAd } from "../ads/adRequest";
+
+/** Commands the assistant may not run, and why. */
+const BLOCKED: Record<string, string> = {
+  "edit.undo": "The assistant's changes are one undo step the user takes from the change card or Edit › Undo; do not undo from a tool.",
+  "edit.redo": "Redo is the user's.",
+  "panel.assistant": "The assistant panel is already open.",
+};
+
+/** Groups whose commands edit the document directly; the model tools do that, checked and as one undo step. */
+const EDITING_GROUPS = new Set(["feature", "edit", "sketch"]);
+
+function commandTools(): ToolDef[] {
+  const visible = (c: CommandInfo) => !BLOCKED[c.id];
+  return [
+    {
+      name: "list_commands",
+      description: "The app's UI commands right now (views, panels, selection, export, help, …): id, label, description, whether it can run, and its arguments. Use run_command for UI actions; change the model with the model tools instead.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Words to match in the id, label or description" },
+          group: { type: "string", enum: ["edit", "view", "select", "feature", "sketch", "panel", "export", "navigate", "help", "settings"], description: "Only this group" },
+        },
+        additionalProperties: false,
+      },
+      async run(args) {
+        const q = typeof args.query === "string" ? args.query.toLowerCase().split(/\s+/).filter(Boolean) : [];
+        const list = listCommands()
+          .filter(visible)
+          .filter((c) => !args.group || c.group === args.group)
+          .filter((c) => q.every((w) => `${c.id} ${c.label} ${c.description ?? ""} ${(c.keywords ?? []).join(" ")}`.toLowerCase().includes(w)))
+          .slice(0, 80)
+          .map((c) => ({
+            id: c.id,
+            label: c.label,
+            group: c.group,
+            ...(c.description ? { description: c.description } : {}),
+            enabled: c.enabled,
+            ...(c.disabledReason ? { disabled_because: c.disabledReason } : {}),
+            ...(c.params ? { params: c.params } : {}),
+            ...(EDITING_GROUPS.has(c.group) ? { note: "edits the document: use the model tools" } : {}),
+          }));
+        return { ok: true, commands: list };
+      },
+    },
+    {
+      name: "run_command",
+      description: "Run a UI command by id with its arguments (checked against its params): change the view, open a panel, select, export, open help. Commands that edit the model are refused; use the model tools so changes are checked and undoable as one step.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", minLength: 1, description: "Command id from list_commands" },
+          args: { type: "object", description: "Arguments, as its params describe" },
+        },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      async run(args) {
+        const id = String(args.id);
+        if (BLOCKED[id]) return { ok: false, error: BLOCKED[id] };
+        const info = listCommands().find((c) => c.id === id);
+        if (!info) {
+          const near = listCommands().filter((c) => c.id.includes(id.split(".").pop() ?? id)).slice(0, 5).map((c) => c.id);
+          return { ok: false, error: `No command ${JSON.stringify(id)} is available here${near.length ? `; similar: ${near.join(", ")}` : ""}. list_commands shows what is.` };
+        }
+        if (EDITING_GROUPS.has(info.group)) return { ok: false, error: `${info.label} edits the document directly. Use the model tools (add_*, edit_feature, delete_feature, create_sketch) so the change is checked and undoable with the rest.` };
+        if (!info.enabled) return { ok: false, error: `${info.label} cannot run now${info.disabledReason ? `: ${info.disabledReason}` : "."}` };
+        const schema = normalizeParams(info.params) as JsonSchema | undefined;
+        const callArgs = args.args ?? {};
+        if (schema) {
+          const checked = await runTool({}, { name: id, description: "", parameters: schema, run: async () => ({ ok: true }) }, callArgs);
+          if (!checked.ok) return checked;
+        }
+        const ran = runCommand(id, schema ? callArgs : undefined);
+        return ran ? { ok: true, summary: `Ran ${info.label}.` } : { ok: false, error: `${info.label} did not run.` };
+      },
+    },
+  ];
+}
+
+/**
+ * Pictures of a part with Google's image model, made by the Assistant panel (ai/ads) and shown in the chat: the
+ * same card as Generate image on a part's right-click menu. Nothing in the document changes.
+ */
+function imageTools(tx: AgentTransaction): ToolDef[] {
+  return [
+    {
+      name: "generate_image",
+      description:
+        "Make a photorealistic picture of a part with Nano Banana, Google's image model, from a render of the model as it is now; it appears in the chat, where the user opens it large and downloads it. Without prompt: four product pictures (on white, in use, close-up, to scale). With prompt: one picture as the user describes it (a scene, setting, lighting, style, or a colour or finish), e.g. \"on an oak desk in morning light\". The part's shape is kept as modelled. Takes about 15 seconds; tell the user it is coming in the chat. Use it whenever the user asks for an image, picture, photo, render or mock-up of the model.",
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: { type: "string", maxLength: 600, description: "What the picture should show, in the user's words; leave it out for the four standard product pictures" },
+          part: { type: "string", description: "The part: its id, body:<id> or name (list_bodies); by default the selected part, else the only or largest one" },
+        },
+        additionalProperties: false,
+      },
+      async run(args) {
+        if (!tx.regen()?.bodies.length) return { ok: false, error: "There is no part with a shape to picture yet." };
+        const prompt = typeof args.prompt === "string" && args.prompt.trim() ? args.prompt.trim() : undefined;
+        const part = typeof args.part === "string" ? args.part : undefined;
+        // Defer until after staged geometry commits so the shot photographs newly built parts and never fires on cancel.
+        tx.onCommit(() => requestAd({ part, prompt, from: "assistant" }));
+        return { ok: true, summary: prompt ? `Making a picture (“${prompt}”) in the chat; it takes about 15 seconds.` : "Making four product pictures in the chat; they take about 15 seconds." };
+      },
+    },
+  ];
+}
+
+/** The original convenience tools, run against the transaction's staging StudioApi. */
+function legacyTools(tx: AgentTransaction, taken: Set<string>): ToolDef[] {
+  const defs = (TOOL_DEFS as { function: { name: string; description: string; parameters: unknown } }[]).filter((d) => !taken.has(d.function.name));
+  return defs.map((d) => ({
+    name: d.function.name,
+    description: d.function.description,
+    parameters: d.function.parameters as JsonSchema,
+    mutates: true,
+    async run(args): Promise<ToolResult> {
+      const api = tx.legacyApi();
+      const raw = await runLegacyTool(api, d.function.name, JSON.stringify(args));
+      // A tool that applied without waiting still gets verified.
+      if (tx.hasLegacyPending) await tx.flushLegacy();
+      const outcome = tx.takeLegacyOutcome();
+      let parsed: ToolResult;
+      try {
+        parsed = JSON.parse(raw) as ToolResult;
+      } catch {
+        parsed = { ok: true, summary: raw };
+      }
+      if (outcome && !outcome.ok) {
+        return {
+          ok: false,
+          error: outcome.failures?.length ? `The change was not kept because the rebuild failed: ${failureText(outcome.failures)}. Change the arguments and try again.` : outcome.error,
+          ...(outcome.failures ? { failures: outcome.failures } : {}),
+        };
+      }
+      // The original tools attach the whole model context; the next user turn carries it anyway.
+      if (parsed.ok && parsed.model) {
+        const { model: _model, ...rest } = parsed;
+        void _model;
+        return { ...rest, rebuild: outcome && outcome.ok ? { verified: outcome.verified, warnings: outcome.warnings } : undefined };
+      }
+      return parsed;
+    },
+  }));
+}
+
+/**
+ * Document tools that work here: tabs, assemblies, BOMs, document variables
+ * and drawings, staged in the request's transaction like every other change.
+ * Drawings take their hidden lines from the server's kernel and lay out in
+ * the Drawing tab's WASM. Interference and file exports need Manifold or a
+ * file system and stay with the MCP server.
+ */
+const DOC_TOOLS_HERE = new Set([
+  "list_tabs", "create_tab", "rename_tab", "move_tab", "delete_tab",
+  "get_assembly", "get_relations", "insert_instance", "insert_subassembly", "set_instance", "add_mate_connector", "add_mate", "edit_mate", "delete_mate", "add_relation", "delete_relation", "drive_mate", "solve_assembly", "add_explode_step",
+  "create_bom", "get_bom", "set_bom_properties",
+  "list_document_variables", "set_document_variable", "delete_document_variable",
+  "create_setup", "add_cam_operation", "generate_toolpaths", "simulate", "post_gcode", "recognize_holes", "auto_program", "import_tool_library",
+  // R6-E: joints, poses, links and connectors as the Assembly tab has them.
+  "set_joints", "save_pose", "go_to_pose", "list_poses", "delete_pose", "create_animation", "list_animations", "delete_animation", "create_rigid_group", "edit_rigid_group", "dissolve_rigid_group", "fix_instances",
+  "ignore_interference", "unignore_interference", "check_connectors", "repair_connectors",
+  // Cams, motion links, as-built joints, reach a pose, a joint's usable range (ai-core jointTools.ts).
+  "add_cam_coupling", "set_cam_profile", "inspect_cam", "add_motion_link", "add_as_built_joint", "reach_pose", "find_joint_limits",
+  // R7-F: analysis and 3D PMI (export_step writes files: the PMI panel's Export does that here).
+  "draft_analysis", "curvature_analysis", "thickness_analysis", "deviation_analysis", "edge_continuity",
+  "list_pmi", "add_pmi", "edit_pmi", "delete_pmi", "auto_pmi", "capture_pmi_view",
+  // Structural analysis with the 3D-printing criterion (ai-core fea.ts).
+  "fea_material", "add_fea_fixture", "add_fea_load", "fea_setup", "remove_fea_item", "run_fea", "fea_results", "print_orientation_study",
+  // R7-I: manufacturability (DFM).
+  "list_dfm_checks", "run_dfm", "apply_dfm_fix", "waive_dfm_issue", "unwaive_dfm_issue", "set_dfm_profile",
+  // R7-J: leader → follower teleoperation (the Assembly tab's Teleop).
+  "create_teleop_pairing", "set_teleop_mapping", "calibrate_teleop", "drive_leader", "get_teleop_state", "record_teleop", "delete_teleop_pairing",
+  // R8-A: thread and hole standards.
+  "lookup_thread", "list_hole_sizes", "get_hole_callouts",
+  // Drawings: views, sections, details, breaks, dimensions, GD&T, the title block and the checker (ai-core drawingTools.ts).
+  "create_drawing", "get_drawing", "add_drawing_sheet", "add_drawing_view", "edit_drawing_view", "auto_dimension", "add_cut_list_table", "add_bom_table",
+  "add_section_view", "add_detail_view", "add_view_break", "add_broken_out_section", "add_balloons", "add_gdt", "add_datum_symbol", "add_leader_note",
+  "add_dimension", "add_note", "add_center_mark", "add_centerline", "add_bolt_circle", "delete_annotation", "get_drawing_layout", "arrange_annotations",
+  "add_hole_table", "add_inspection_balloons", "pmi_to_drawing", "get_view_edges", "set_title_block", "check_drawing_references", "review_drawing",
+]);
+
+/**
+ * The Drawing tab's WASM for the document tools. Its calls are synchronous, so
+ * it is loaded by the first hidden-line request (every drawing tool asks for the
+ * sheet's geometry before it lays anything out).
+ */
+let drawingApi: import("../../drawing/kernel").DrawingApi | null = null;
+async function drawingKernelReady(): Promise<void> {
+  if (drawingApi) return;
+  const k = await import("../../drawing/kernel");
+  drawingApi = k.drawingApi(await k.loadDrawingKernel());
+}
+const need = () => {
+  if (!drawingApi) throw new Error("The drawing engine is still loading; try again.");
+  return drawingApi;
+};
+const drawingKernel: DrawingKernel = {
+  autoLayout: (d, sheet, source, bbox, views) => need().autoLayout<ReturnType<DrawingKernel["autoLayout"]>>(d, sheet, source, bbox, views),
+  autoDimension: (d, sheet, view, geometry, options) => need().autoDimension<ReturnType<DrawingKernel["autoDimension"]>>(d, sheet, view, geometry, options),
+  pdf: (d, sheets, geometry, props) => need().pdf(d, sheets, geometry, props),
+  svg: (d, sheet, geometry, props) => need().svg(d, sheet, geometry, props),
+  dxf: (d, sheet, geometry, props) => need().dxf(d, sheet, geometry, props),
+  // The module returns the list with the sheet's size: { display_list, size }.
+  displayList: (d, sheet, geometry, props) => need().displayList<{ display_list: ReturnType<NonNullable<DrawingKernel["displayList"]>> }>(d, sheet, geometry, props).display_list,
+  moveView: (d, sheet, view, x, y) => need().moveView<ReturnType<NonNullable<DrawingKernel["moveView"]>>>(d, sheet, view, x, y),
+  arrange: (d, sheet, geometry, props, ids) => need().arrange<ReturnType<NonNullable<DrawingKernel["arrange"]>>>(d, sheet, geometry, props, ids),
+};
+
+export function docTools(tx: AgentTransaction): ToolDef[] {
+  const host: DocHost = {
+    doc: () => tx.doc(),
+    async apply(op, change) {
+      const r = await tx.apply(op, change);
+      return r.ok ? { ok: true } : { ok: false, error: r.failures?.length ? `The rebuild failed: ${failureText(r.failures)}` : r.error };
+    },
+    regenTab: (tab, configuration) => tx.regenTab(tab, configuration ?? null),
+    orderKeyBetween: (a, b) => tx.orderKeyBetween(a, b),
+    newId: (prefix) => `${prefix}${tx.newId()}`,
+    evaluate: tx.evaluate,
+    assembly: {
+      solve: (asm) => local.assemblySolve<AssemblySolve>(asm),
+      // The app's kernel drives a mate's primary freedom; other freedoms are the MCP server's.
+      animate: (asm, mate, value, dof) => {
+        if (dof && dof !== "rz" && dof !== "tz") throw new Error(`driving ${dof} needs the MCP server`);
+        return local.assemblyAnimate<AssemblySolve>(asm, mate, value);
+      },
+      drive: (asm, drives) => local.assemblyDrive<AssemblySolve>(asm, drives),
+    },
+    // Cam kinematics run in the interference worker, loaded on first use.
+    cams: (asm, request) => import("../../kernel/interference").then((m) => m.camKinematics(asm, request)),
+    bom: { generate: (input, options) => local.bomGenerate<Bom>(input, options) },
+    // Linked sub-assemblies: the other document at its version, as the Assembly tab reads it (crossDoc.ts).
+    linkedDoc: (document, version) => linkedDocument(document, version).then((d) => d as never, () => null),
+    // Parts linked from other documents (insert_instance with document): rebuilt by that document, as the Assembly tab does.
+    linkedRegen: async (document, version, tab, configuration) => {
+      const r = await loadLinked({ document, version, tab, configuration });
+      return r.linkProblem ? null : regenView(r);
+    },
+    readOnlyReason: () => tx.readOnlyReason(),
+    allowDestructive: () => tx.allowDestructive(),
+    // CAM (R6-A): gc-cam in the Manufacture tab's worker; meshes of OpenSCAD tabs from the geometry worker.
+    cam: camKernel,
+    ...(tx.genServer() ? { camSections: (req) => exactSections(tx.genServer()!.docId, tx.genServer()!.branch, req) } : {}),
+    // R7-F: the server's kernel, with this request's staged changes as a preview.
+    analyze: tx.kernelReason() ? undefined : tx.analyze,
+    pmiRequest: tx.kernelReason() ? undefined : tx.pmiRequest,
+    // Structural analysis (ai-core fea.ts): the set-up is staged like any change; solving is the server's.
+    feaRequest: tx.kernelReason() ? undefined : tx.feaRequest,
+    // "Analyse this part" means the Component the request is in, not the document's first.
+    currentTab: () => tx.tabId(),
+    // R7-I
+    dfm: tx.kernelReason() ? undefined : tx.dfm,
+    // Drawings: the server draws the sheet, the Drawing tab's WASM lays it out.
+    drawing: drawingKernel,
+    drawingViews: tx.kernelReason()
+      ? undefined
+      : async (drawing, sheet, sources) => {
+          await drawingKernelReady();
+          return (await tx.drawingViews(drawing, sheet, sources)) as unknown as DrawingViewsResult;
+        },
+    // R8-A: the tables live in the drawing module, loaded on first use.
+    standards: () => import("../../drawing/kernel").then(async (k) => standardsKernel(await k.loadDrawingKernel())),
+    scadMesh: async (tab) => {
+      const t = tx.doc().tabs[tab];
+      return t?.kind.type === "scad" ? scadMesh(t.kind.source) : null;
+    },
+  };
+  return createDocEngine(host).tools().filter((t) => DOC_TOOLS_HERE.has(t.name));
+}
+
+/** The standard parts library (list_standard_parts, insert_standard_part), staged and verified with the rest of the request. */
+function libraryToolsFor(tx: AgentTransaction): ToolDef[] {
+  return libraryTools({
+    doc: tx.doc,
+    currentTab: tx.tabId,
+    newId: (prefix) => `${prefix}${tx.newId()}`,
+    between: tx.orderKeyBetween,
+    readOnlyReason: tx.readOnlyReason,
+    kernelReason: tx.kernelReason,
+    async apply(op, label) {
+      const out = await tx.apply(op, { kind: "other", label });
+      if (out.ok) return { ok: true, extra: out.warnings.length ? { warnings: out.warnings } : {} };
+      return { ok: false, error: out.failures?.length ? `The change was not kept because the rebuild failed: ${failureText(out.failures)}.` : out.error };
+    },
+  });
+}
+
+export interface Toolset {
+  tools: ToolDef[];
+  /** For the request body. */
+  functions: ReturnType<typeof asFunctionTool>[];
+  run(name: string, args: unknown): Promise<ToolResult>;
+  isMutating(name: string): boolean;
+}
+
+// R7-G: the engine reads the document's images (canvas, decal: view_canvas, trace_canvas), and the chat's attachments have tools.
+function withImages(tx: AgentTransaction): AgentTransaction {
+  const docId = () => tx.doc().id;
+  const extra: Record<string, unknown> = {
+    imageInfo: (hash: string) => imageInfo(docId(), hash),
+    renderImage: (hash: string, req: Parameters<typeof renderImage>[2]) => renderImage(docId(), hash, req),
+  };
+  return new Proxy(tx, {
+    get(t, k, r) {
+      if (typeof k === "string" && k in extra && !tx.kernelReason()) return extra[k];
+      const v = Reflect.get(t, k, r);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+}
+
+export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAttachment[] = []): Toolset {
+  const engine = createEngine(withImages(tx));
+  const core = engine.tools();
+  const taken = new Set(core.map((t) => t.name));
+  const docs = docTools(tx).filter((t) => !taken.has(t.name));
+  // The manufacturing hand-off (cut list, nesting, frame cut list, print check, instructions), with a server.
+  // cut_list here is the weldment one (weld.ts); the flat-parts list goes by flat_cut_list.
+  const handOff = tx.kernelReason()
+    ? []
+    : manufactureTools(manufactureHostFor(tx))
+        .map((t) => (t.name === "cut_list" ? { ...t, name: "flat_cut_list" } : t))
+        .filter((t) => !taken.has(t.name) && !docs.some((d) => d.name === t.name));
+  // Generative design + parametric inverse Pareto studies, with a server (genHost.ts).
+  const gs = tx.genServer();
+  // Shape studies (create_shape_study …) are MCP tools only: the lazy
+  // bundle has no room for their schemas here (measured: 2,277 B gzipped).
+  const gen = gs
+    ? [...genTools(genHostFor(tx, gs)), ...parametricTools(parametricHostFor(tx, gs))].filter((t) => !taken.has(t.name))
+    : [];
+  const extra = [...docs, ...handOff, ...gen, ...legacyTools(tx, taken), ...commandTools(), ...imageTools(tx), ...libraryToolsFor(tx), ...attachmentTools(tx, attachments), ...accountTools(tx)];
+  const all = [...core, ...extra];
+  const byName = new Map(all.map((t) => [t.name, t] as const));
+  return {
+    tools: all,
+    functions: all.map(asFunctionTool),
+    isMutating: (name) => !!byName.get(name)?.mutates,
+    async run(name, args) {
+      const tool = byName.get(name);
+      if (!tool || taken.has(name)) return engine.run(name, args);
+      return runTool(tx, tool, args);
+    },
+  };
+}

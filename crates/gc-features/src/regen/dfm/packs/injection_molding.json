@@ -1,0 +1,34 @@
+{
+  "id": "injection_molding",
+  "version": 1,
+  "label": "Injection moulding",
+  "default_material": "ABS",
+  "material_aliases": { "abs": "ABS", "polycarbonate": "PC", "pc": "PC", "acetal (pom)": "Acetal", "acetal": "Acetal", "pom": "Acetal", "nylon pa12": "Nylon", "nylon": "Nylon", "petg": "Polyester", "polypropylene": "PP", "pp": "PP", "polyethylene": "PE", "polystyrene": "PS" },
+  "materials": {
+    "ABS": { "wall_min": 1.143, "wall_max": 3.556 },
+    "Acetal": { "wall_min": 0.762, "wall_max": 3.048 },
+    "Acrylic": { "wall_min": 0.635, "wall_max": 12.7 },
+    "LCP": { "wall_min": 0.762, "wall_max": 3.048 },
+    "Long-fibre reinforced": { "wall_min": 1.905, "wall_max": 25.4 },
+    "Nylon": { "wall_min": 0.762, "wall_max": 2.921 },
+    "PC": { "wall_min": 1.016, "wall_max": 3.81 },
+    "Polyester": { "wall_min": 0.635, "wall_max": 3.175 },
+    "PE": { "wall_min": 0.762, "wall_max": 5.08 },
+    "PPS": { "wall_min": 0.508, "wall_max": 4.572 },
+    "PP": { "wall_min": 0.889, "wall_max": 3.81 },
+    "PS": { "wall_min": 0.889, "wall_max": 3.81 },
+    "PU": { "wall_min": 2.032, "wall_max": 19.05 }
+  },
+  "rules": {
+    "draft_min_deg": { "value": 0.5, "unit": "deg", "severity": "error", "label": "Minimum draft", "source": "protolabs_im", "guideline": "Draft at least 0.5° on faces along the pull" },
+    "draft_rec_deg": { "value": 2.0, "unit": "deg", "severity": "warning", "label": "Recommended draft", "source": "protolabs_im", "guideline": "2° works for most parts; 3° for shut-offs and light texture" },
+    "wall_min": { "per_material": true, "unit": "mm", "severity": "error", "label": "Minimum wall", "source": "protolabs_im", "guideline": "Wall at least the material's minimum (Protolabs table)" },
+    "wall_max": { "per_material": true, "unit": "mm", "severity": "warning", "label": "Maximum wall", "source": "protolabs_im", "guideline": "Thicker sections sink and warp; core them out to the material's range" },
+    "rib_ratio_max": { "value": 0.6, "unit": "ratio", "severity": "warning", "label": "Rib thickness / wall", "source": "protolabs_im_ribs", "guideline": "Ribs no more than 60% of the nominal wall" },
+    "inside_radius_min": { "value": 0.5, "unit": "mm", "severity": "warning", "label": "Inside corner radius", "source": "typical", "guideline": "Round inside corners (typically at least 0.5 mm, or half the wall) to cut stress and help flow" },
+    "hole_depth_ratio_max": { "value": 3.0, "unit": "ratio", "severity": "warning", "label": "Blind cored hole depth / Ø", "source": "typical", "guideline": "Core pins of blind holes deflect past about 3× their diameter" },
+    "undercut_area_max": { "value": 0.0, "unit": "mm²", "severity": "warning", "label": "Undercut area", "source": "protolabs_im", "guideline": "Faces the mould traps need side actions or a redesign" },
+    "tap_wall_ratio": {"value": 0.5, "unit": "ratio", "severity": "warning", "label": "Wall around a tapped hole / thread Ø", "source": "typical", "guideline": "A screw boss's outside Ø about 2× the screw (wall ½ d) or more (R8, typical)"},
+    "thread_engagement_ratio": {"value": 2.0, "unit": "ratio", "severity": "warning", "label": "Thread engagement / thread Ø", "source": "typical", "guideline": "Screws into plastic engage about 2× d"}
+  }
+}

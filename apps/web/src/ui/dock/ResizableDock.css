@@ -1,0 +1,153 @@
+/*
+ * Side docks (plan sections 2.2 and 2.5). Docked panels use borders, never
+ * shadows; only the overlay form (below 1280 px) floats with --shadow-lg.
+ */
+.ui-dock {
+  position: relative;
+  display: flex;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+}
+.ui-dock.is-right { flex-direction: row-reverse; }
+
+.ui-dock-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: var(--ui-dock-w);
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-panel);
+}
+.ui-dock.is-left .ui-dock-frame { border-right: 1px solid var(--border); }
+.ui-dock.is-right .ui-dock-frame { border-left: 1px solid var(--border); }
+/* The region takes focus when a flyout opens; draw the ring inside its edge. */
+.ui-dock-frame:focus-visible { outline-offset: -2px; }
+.ui-dock-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---------- rail (collapsed, or the anchor of a narrow-window flyout) ---------- */
+.ui-dock-rail-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+  width: var(--rail-w);
+  padding: var(--sp-1) 0;
+  background: var(--bg-panel);
+}
+.ui-dock.is-left .ui-dock-rail-slot { border-right: 1px solid var(--border); }
+.ui-dock.is-right .ui-dock-rail-slot { border-left: 1px solid var(--border); }
+
+/* ---------- overlay: floats over the canvas, never resizes it ---------- */
+.ui-dock.is-overlay .ui-dock-frame {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: var(--z-dock-overlay);
+  border-color: var(--border);
+  box-shadow: var(--shadow-lg);
+  animation: ui-dock-in var(--dur-4) var(--ease-out);
+}
+.ui-dock.is-overlay.is-right .ui-dock-frame { right: 0; --ui-dock-from: var(--motion-shift); }
+.ui-dock.is-overlay.is-left .ui-dock-frame { left: 0; --ui-dock-from: calc(-1 * var(--motion-shift)); }
+/* A flyout sits beside its rail, so the rail's button can close it again. */
+.ui-dock.is-overlay.is-left.has-rail .ui-dock-frame { left: 100%; }
+.ui-dock.is-overlay.is-right.has-rail .ui-dock-frame { right: 100%; }
+@keyframes ui-dock-in {
+  from { opacity: 0; transform: translateX(var(--ui-dock-from, 0)); }
+}
+
+/*
+ * ---------- splitter: a 24 px grip (WCAG 2.5.8) ----------
+ * 4 px over the canvas side, as before, and 20 px into the dock, so it never
+ * takes more of the canvas edge. Content within 20 px of a left dock's right
+ * edge (its scrollbar) sits under the grip: keep lists' trailing actions clear.
+ */
+.ui-dock-splitter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 24px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.ui-dock.is-left .ui-dock-splitter { right: -4px; }
+.ui-dock.is-right .ui-dock-splitter { left: -4px; }
+/* The visible line stays on the border, 2 px wide. */
+.ui-dock-splitter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+.ui-dock.is-left .ui-dock-splitter::after { right: 3px; }
+.ui-dock.is-right .ui-dock-splitter::after { left: 3px; }
+.ui-dock-splitter:hover::after,
+.ui-dock.is-dragging .ui-dock-splitter::after { background: var(--accent-solid); }
+/* The focus indicator is a 4 px bar in the focus colour along the edge (3:1 or better on the panel). */
+.ui-dock-splitter:focus-visible { outline: none; }
+.ui-dock-splitter:focus-visible::after { width: 4px; background: var(--focus-ring); }
+.ui-dock.is-left .ui-dock-splitter:focus-visible::after { right: 2px; }
+.ui-dock.is-right .ui-dock-splitter:focus-visible::after { left: 2px; }
+.ui-dock.will-collapse .ui-dock-splitter::after { background: var(--text-tertiary); }
+.ui-dock.is-dragging { user-select: none; }
+
+@media (forced-colors: active) {
+  .ui-dock-splitter:focus-visible::after,
+  .ui-dock-splitter:hover::after,
+  .ui-dock.is-dragging .ui-dock-splitter::after { background: Highlight; }
+  .ui-dock.is-overlay .ui-dock-frame { border: 1px solid CanvasText; }
+}
+
+/*
+ * ---------- phones (mobile pass) ----------
+ * The open dock is a BottomSheet (fixed, so the dock takes no width); a
+ * collapsible dock's rail floats over the canvas's top corner as a pill.
+ */
+.ui-dock.is-sheet { width: 0; }
+.ui-dock.is-sheet > .ui-dock-rail-slot {
+  position: absolute;
+  top: var(--sp-2);
+  left: calc(var(--sp-2) + env(safe-area-inset-left, 0px));
+  z-index: var(--z-island);
+  flex-direction: row;
+  gap: var(--sp-0_5);
+  width: auto;
+  padding: 0;
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--bg-raised) 90%, transparent);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-md);
+}
+.ui-dock.is-sheet > .ui-dock-rail-slot > .ui-iconbtn { border-radius: var(--r-full); }
+.ui-dock.is-sheet.is-right > .ui-dock-rail-slot { left: auto; right: var(--sp-2); }
+.ui-dock-sheet > .ui-sheet-body > .ui-dock-body { flex: 1 1 auto; }
+
+/*
+ * ---------- a section stacked at the top of a left dock (DockTop.tsx: the Document navigator) ----------
+ * As tall as its content up to the height the person dragged; the dock's own content takes the rest.
+ */
+.ui-dock-stack { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.ui-dock-top { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; max-height: var(--ui-dock-top-h, 280px); overflow: hidden; }
+.ui-dock-top.is-alone { flex: 1 1 auto; max-height: none; }
+/* Basis 0: the dock's own list takes what the top leaves. With an auto basis a long feature list squeezed the top in proportion. */
+.ui-dock-stack-main { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
+/* A 1 px rule with an 8 px grip around it (the dock's width splitter is the same idea, turned). */
+.ui-dock-top-splitter { position: relative; flex: none; height: 1px; background: var(--border); cursor: row-resize; touch-action: none; }
+.ui-dock-top-splitter::before { content: ""; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; }
+.ui-dock-top-splitter:hover, .ui-dock-stack.is-dragging .ui-dock-top-splitter { background: var(--accent-solid); }
+.ui-dock-top-splitter:focus-visible { outline-offset: 2px; }
+.ui-dock-stack.is-dragging { user-select: none; }

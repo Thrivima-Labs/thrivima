@@ -1,0 +1,26 @@
+/* Floating panel gallery section (dev only): the stand-in canvas and its pick island. The dialogs use the real components. */
+.ui-lgx-floatcanvas {
+  height: 560px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.ui-lgx-floatcanvas.is-short { height: 300px; }
+.ui-lgx-island {
+  position: absolute;
+  left: 50%;
+  bottom: var(--sp-4);
+  z-index: var(--z-island);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.ui-lgx-refstates { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-4) var(--sp-6); max-width: 1100px; }
+.ui-lgx-meta { color: var(--text-secondary); font-size: var(--text-sm); }
+.ui-lgx-island .ui-lgx-meta { margin-left: var(--sp-2); }

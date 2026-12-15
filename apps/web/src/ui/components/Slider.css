@@ -1,0 +1,70 @@
+/*
+ * Slider: 4 px track (--border-control, so the whole range shows at 3:1),
+ * --on-solid range (ink), 16 px thumb with an ink ring (3:1 or better
+ * against the panel in both themes).
+ */
+.ui-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  width: 100%;
+}
+.ui-slider-root {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: var(--sp-12);
+  height: var(--hit-min);
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+.ui-slider-track {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background: var(--border-control);
+}
+.ui-slider-range {
+  position: absolute;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--on-solid);
+}
+.ui-slider-thumb {
+  display: block;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  border: 2px solid var(--on-solid);
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+.ui-slider-root:hover .ui-slider-thumb,
+.ui-slider-thumb:hover { border-color: var(--on-solid-hover); }
+.ui-slider-thumb:active { transform: scale(1.12); }
+.ui-slider-value {
+  flex: none;
+  min-width: 4ch;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  text-align: right;
+}
+
+.ui-slider.is-disabled .ui-slider-root { cursor: not-allowed; }
+.ui-slider.is-disabled .ui-slider-track { background: var(--border); }
+.ui-slider.is-disabled .ui-slider-range { background: var(--text-disabled); }
+.ui-slider.is-disabled .ui-slider-thumb { border-color: var(--text-disabled); box-shadow: none; }
+.ui-slider.is-disabled .ui-slider-value { color: var(--text-disabled); }
+
+@media (forced-colors: active) {
+  .ui-slider-track { border: 1px solid CanvasText; }
+  .ui-slider-range { background: Highlight; forced-color-adjust: none; }
+  .ui-slider-thumb { border-color: CanvasText; background: Canvas; }
+}

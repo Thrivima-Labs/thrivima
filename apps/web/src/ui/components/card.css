@@ -1,0 +1,105 @@
+/*
+ * Card: --bg-raised with a --border edge, radius --r-lg. Interactive cards
+ * lift on hover (--shadow-md); selected cards get a 2 px accent ring; the
+ * keyboard ring goes outside both.
+ */
+.ui-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  color: var(--text);
+  text-align: left;
+}
+.ui-card--pad-sm { padding: var(--sp-3); }
+.ui-card--pad-md { padding: var(--sp-4); }
+.ui-card--pad-none { padding: 0; gap: 0; overflow: hidden; }
+
+.ui-card.is-interactive {
+  transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.ui-card.is-interactive:hover {
+  border-color: var(--border-control);
+  box-shadow: var(--shadow-md);
+}
+/* Border plus an outer 1 px shadow: an inset ring would sit under the media area and vanish there. */
+.ui-card.is-selected,
+.ui-card.is-selected:hover {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 1px var(--accent-text);
+}
+/* The card shows the keyboard ring for its stretched link. */
+.ui-card:has(.ui-card-link:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Thumbnail area, flush with the card edge. */
+.ui-card-media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-tertiary);
+}
+.ui-card-media > img,
+.ui-card-media > canvas { width: 100%; height: 100%; object-fit: cover; }
+.ui-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: var(--sp-3);
+}
+.ui-card-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-card-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: auto;
+}
+
+/* A link or button whose hit area covers the card; other controls sit above it. */
+.ui-card-link {
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+.ui-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+.ui-card :is(button, a, input, select, textarea):not(.ui-card-link) { position: relative; z-index: 1; }
+
+@media (forced-colors: active) {
+  .ui-card.is-selected { outline: 2px solid Highlight; outline-offset: -2px; }
+}

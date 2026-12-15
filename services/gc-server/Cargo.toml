@@ -1,0 +1,71 @@
+[package]
+name = "gc-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "gc-server"
+path = "src/main.rs"
+
+[dependencies]
+aes-gcm = "0.10.3"
+argon2 = "0.6.0"
+async-trait = "0.1.92"
+axum = { version = "0.8.9", features = ["ws", "macros"] }
+base64 = "0.22"
+blake3 = "1.8.7"
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+clap = { version = "4.6.7", features = ["derive", "env"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+futures-util = "0.3.34"
+gc-core = { version = "0.1.0", path = "../../crates/gc-core" }
+gc-dxf = { version = "0.1.0", path = "../../crates/gc-dxf" }
+gc-electronics = { version = "0.1.0", path = "../../crates/gc-electronics" }
+gc-features = { version = "0.1.0", path = "../../crates/gc-features" }
+# Generative design studies (api/gen.rs); pure Rust.
+gc-gen = { version = "0.1.0", path = "../../crates/gc-gen" }
+gc-occt = { version = "0.1.0", path = "../../crates/gc-occt" }
+# BYOK vault (ai_vault.rs): master key derivation and wiping plaintext keys.
+hkdf = "0.12"
+# Outgoing webhook signatures (HMAC-SHA256).
+hmac = "0.12"
+# R7-G: chat attachments and reference images (server-only; MIT / MIT-or-Apache).
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+lopdf = { version = "0.47.0", default-features = false }
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "pool", "tokio1-rustls-tls"] }
+rand = "0.10.3"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "query", "rustls-no-provider", "http2"] }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
+# Two-step verification codes (totp.rs): HMAC-SHA1 per RFC 4226/6238 (MIT OR Apache-2.0).
+sha1 = "0.10"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10"
+similar = "3.2.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tower = "0.5.3"
+tower-http = { version = "0.7.1", features = ["cors", "trace", "fs", "compression-br", "compression-gzip"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+uuid = { version = "1.29.0", features = ["v4", "v7", "serde"] }
+# Document archives (api/archive.rs). Only the flate2 backend this crate
+# already builds: no zopfli, no second zlib.
+zip = { version = "9.2.2", default-features = false, features = ["deflate-flate2"] }
+# Webhook targets (webhooks.rs): the same url crate reqwest uses (MIT OR Apache-2.0).
+url = "2.5"
+zeroize = "1"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "cookies"] }
+tempfile = "3.27.0"
+tokio-tungstenite = "0.30.0"

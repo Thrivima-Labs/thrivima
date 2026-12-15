@@ -1,0 +1,160 @@
+/*
+ * Element defaults, focus, type utilities and accessibility media rules
+ * (internal/design/ui-redesign-plan.md sections 2.2 and 2.3; owner S0).
+ * Only tokens from tokens.css here; legacy component classes live in legacy.css.
+ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+/* The page itself never scrolls, sideways or down: panels own their scrolling (section 2.2 hard rules). */
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+
+body {
+  background: var(--bg-app);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  /* 13/20 as a ratio: an inherited 20px would squeeze every larger heading into a 20px line box. */
+  line-height: 1.54;
+  font-weight: var(--weight-regular);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Controls inherit the UI font; textarea too, or it falls back to monospace (CO-18, SH-18). */
+button, input, select, textarea, optgroup { font: inherit; color: inherit; letter-spacing: inherit; }
+textarea { resize: vertical; }
+
+a { color: var(--accent-text); text-underline-offset: 2px; }
+
+code, kbd, samp, pre, .mono { font-family: var(--font-mono); }
+code, .mono { font-size: var(--text-sm); }
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 var(--sp-1);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-xs);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  font-weight: var(--weight-medium);
+  text-align: center;
+  white-space: nowrap;
+}
+pre.code {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 10px var(--sp-3);
+  overflow: auto;
+  font: var(--text-sm) / 1.5 var(--font-mono);
+}
+
+/* ---------- focus (AX-15) ---------- */
+/* One ring for every focusable element, textarea and [tabindex] included. Never remove it without a 3:1 replacement. */
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Inside clipping containers (segmented controls, tabs, list rows) the ring is drawn inset so it is not cut off. */
+.ui-focus-inset:focus-visible, .ui-focus-inset :focus-visible { outline-offset: -2px; }
+/* CodeMirror focuses its contenteditable; ring the editor box instead (beats its own outline rule). */
+.cm-editor.cm-focused:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* ---------- type utilities ---------- */
+.ui-text-xs { font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.ui-text-sm { font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ui-text-md { font-size: var(--text-md); line-height: var(--text-md-lh); }
+.ui-text-lg { font-size: var(--text-lg); line-height: var(--text-lg-lh); }
+.ui-text-xl { font-size: var(--text-xl); line-height: var(--text-xl-lh); }
+.ui-text-2xl { font-size: var(--text-2xl); line-height: var(--text-2xl-lh); }
+.ui-text-3xl { font-size: var(--text-3xl); line-height: var(--text-3xl-lh); }
+.ui-medium { font-weight: var(--weight-medium); }
+.ui-semibold { font-weight: var(--weight-semibold); }
+/* Captions are sentence case at 12/600; there are no uppercase micro-labels any more. */
+.ui-caption { font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); }
+.ui-secondary { color: var(--text-secondary); }
+.ui-tertiary { color: var(--text-tertiary); }
+.ui-mono { font-family: var(--font-mono); }
+/* Numbers in fields, dimensions, readouts and tables line up. */
+.num { font-variant-numeric: tabular-nums slashed-zero; }
+/* A value with its unit, on its own (a readout, a table cell, a dimension): the mono, so columns of numbers align digit for digit. */
+.ui-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; font-size: 0.96em; letter-spacing: -0.01em; }
+.ui-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Text for screen readers only. */
+.ui-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* ---------- rows: trees and lists (section 2.3: 28 px rows) ---------- */
+/*
+ * A tree or list row: icon, label, then anything pushed right. A leaf keeps
+ * the --tree-gutter column where a group row (Collapsible) has its chevron,
+ * so siblings' icons share one column; .ui-row--flat drops it for plain lists.
+ * Selected rows ([aria-selected="true"] or .is-selected) pair the fill with a
+ * straight 2 px bar in the selection amber: what is selected in a list wears
+ * the colour it wears on the model.
+ */
+.ui-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  min-width: 0;
+  min-height: var(--row-h);
+  padding: 0 var(--sp-2) 0 calc(var(--sp-1_5) + var(--tree-gutter) + var(--sp-1_5));
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-row--flat { padding-left: var(--sp-2); }
+.ui-row > svg { flex: none; color: var(--text-secondary); }
+.ui-row:hover { background: var(--bg-hover); }
+.ui-row[aria-selected="true"], .ui-row.is-selected { background: var(--bg-selected); }
+.ui-row[aria-selected="true"] > svg, .ui-row.is-selected > svg { color: var(--text); }
+.ui-row[aria-selected="true"]::before, .ui-row.is-selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: var(--sp-1_5);
+  bottom: var(--sp-1_5);
+  width: 2px;
+  border-radius: 0;
+  background: var(--select-mark);
+}
+
+/* ---------- layout helpers (pre-redesign names, still used everywhere) ---------- */
+.muted { color: var(--text-secondary); }
+.pad { padding: var(--sp-3) 14px; }
+.pad-x { padding: var(--sp-1_5) 14px; }
+.grow { flex: 1; min-width: 0; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.push-right { margin-left: auto; }
+
+/* ---------- scrollbars: thin and themed ---------- */
+:root { scrollbar-color: var(--border-control) transparent; }
+* { scrollbar-width: thin; }
+
+/* ---------- reduced motion (AX-19) ---------- */
+/* Token durations already collapse to --dur-1; this stops keyframe motion (spinners may opt back in with a class and !important). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- forced colors (AX-15, AX-19) ---------- */
+/* Backgrounds are replaced by system colours, so selected and active states get outlines instead. */
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+  /* Not [data-state="active"]: Radix sets it on the open tab panel as well as on its trigger. */
+  [aria-selected="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"], .ui-row.is-selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  [aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+}

@@ -1,0 +1,134 @@
+/*
+ * RefField (plan section 2.5). The box also carries the legacy `selbox`/`chip`
+ * classes for e2e, which partstudio.css still styles; selectors here are
+ * scoped under .ui-ref with enough classes to win in any load order.
+ */
+.ui-ref {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.ui-ref-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.ui-ref-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+  cursor: default;
+}
+.ui-ref-required { margin-left: var(--sp-0_5); color: var(--text-tertiary); }
+.ui-ref-count {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+}
+
+/* ---------- the box ---------- */
+.ui-ref .ui-ref-box.selbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--control-lg);
+  padding: var(--sp-1);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.ui-ref .ui-ref-box.selbox:hover { border-color: var(--text-tertiary); }
+/* Active: where picks go. Accent tint and a 2 px accent edge, distinct from the focus ring. */
+.ui-ref .ui-ref-box.selbox.active {
+  border-color: var(--accent-solid);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-solid);
+  cursor: default;
+}
+.ui-ref.is-error .ui-ref-box.selbox { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+.ui-ref.is-disabled .ui-ref-box.selbox { cursor: default; border-color: var(--border); background: transparent; }
+
+.ui-ref-prompt {
+  padding: 0 var(--sp-1);
+  color: var(--text-tertiary);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+}
+.ui-ref.is-active .ui-ref-prompt { color: var(--accent-text); }
+
+/* ---------- chips ---------- */
+.ui-ref .ui-ref-chip.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-0_5);
+  max-width: 100%;
+  height: 22px;
+  padding: 0 var(--sp-0_5) 0 var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+  cursor: default;
+}
+.ui-ref.is-disabled .ui-ref-chip.chip { padding-right: var(--sp-2); }
+.ui-ref .ui-ref-chip.chip:hover { border-color: var(--border-control); }
+.ui-ref-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-ref .ui-ref-chip .ui-ref-chip-remove {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+/* 24 px hit area around the 18 px button (WCAG 2.5.8). */
+.ui-ref .ui-ref-chip .ui-ref-chip-remove::after { content: ""; position: absolute; inset: -3px; }
+.ui-ref .ui-ref-chip .ui-ref-chip-remove:hover { background: var(--bg-active); color: var(--text); }
+
+.ui-ref-error {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-ref-error svg { flex: none; }
+
+@media (forced-colors: active) {
+  .ui-ref .ui-ref-box.selbox.active { outline: 2px solid Highlight; outline-offset: -2px; }
+  .ui-ref.is-error .ui-ref-box.selbox { border-style: dashed; }
+}
+
+/* The list button sits at the end of the box, after the chips (keyboard: ↓ on the box). */
+.ui-ref .ui-ref-box .ui-ref-more { margin-left: auto; flex: none; }
+/* A long list (every edge of a part) stays a scannable height and scrolls. */
+/* Rows say which region, edge or line they are (size, place): room for that before the ellipsis. */
+.ui-menu.ui-ref-list { max-height: min(360px, var(--radix-popper-available-height, 70vh)); max-width: min(520px, calc(100vw - 32px)); }

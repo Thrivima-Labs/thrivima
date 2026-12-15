@@ -1,0 +1,34 @@
+/*
+ * The dark stage of the public pages: sign-in (.sh-auth) and the site pages
+ * (.sh-site: pricing, contact, terms, refunds). Whatever the app theme, these
+ * pages re-point the shared tokens here, so Field, Input and Button keep their
+ * own CSS and still match. The accent colours come from the logo (--brand-*):
+ * blue for the one action, cyan only for construction lines, the scan and focus.
+ */
+.sh-auth,
+.sh-site {
+  --stage: var(--auth-stage);
+  --stage-panel: rgba(10, 17, 32, 0.72);
+  --stage-line: var(--auth-stage-line);
+  --cyan: var(--auth-cyan);
+  --bg-input: rgba(3, 7, 15, 0.72);
+  --bg-raised: var(--auth-bg-raised);
+  --bg-hover: var(--auth-bg-hover);
+  --border: var(--auth-stage-line);
+  --border-control: var(--auth-border-control);
+  --text: var(--auth-text);
+  --text-secondary: var(--auth-text-secondary);
+  --text-tertiary: var(--auth-text-tertiary);
+  --accent-solid: var(--auth-accent-solid);
+  --accent-solid-hover: var(--auth-accent-solid-hover);
+  --accent-text: var(--auth-accent-text);
+  --focus-ring: var(--auth-focus-ring);
+  --danger: var(--auth-danger);
+  --text-on-solid: var(--auth-text-on-solid);
+  /* Version colours: the visual diff's added and removed, and the two collaborators. */
+  --diff-add: var(--auth-diff-add);
+  --diff-remove: var(--auth-danger);
+  --person-a: var(--auth-person-a);
+  --person-b: var(--auth-person-b);
+  --gutter: clamp(24px, 4vw, 64px);
+}

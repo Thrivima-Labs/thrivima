@@ -1,0 +1,53 @@
+/* Feature dialog layout beyond one column of fields (fieldLayout.ts). */
+
+/* A direction's standard choices on the left, its Opposite toggle on the right. */
+.ps-quick-row { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--control-sm); }
+.ps-quick-row > .ps-quick { flex: 1 1 auto; min-width: 0; }
+.ps-quick-row > .ps-flip { flex: none; margin-left: auto; }
+
+/* A folded group ("Second direction"): flush with the fields, a hairline above it. */
+.ps-dialog-section { border-top: 1px solid var(--border-subtle); margin: 0 calc(-1 * var(--sp-1_5)); padding-top: var(--sp-1); }
+.ps-dialog-section .ui-collapsible-content { padding: var(--sp-1) var(--sp-1_5) 0; }
+.ps-dialog-section-fields { display: flex; flex-direction: column; gap: var(--sp-3); }
+
+/* The pattern's result line keeps its place, so nothing moves while the count updates. */
+.ps-pattern-note { min-height: var(--text-sm-lh); }
+.ps-pattern-note > svg { color: var(--text-secondary); }
+.ps-pattern-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A value label that is a handle (CanvasIslands DragChip): it takes the pointer, unlike the other labels. */
+.ps-value-chip.is-handle { pointer-events: auto; cursor: grab; touch-action: none; }
+.ps-value-chip.is-handle:active { cursor: grabbing; background: var(--accent-soft); }
+.hole-preview-reserve { min-height: calc(5 * var(--text-sm-lh) + var(--sp-2) + var(--sp-1)); }
+
+/* A pattern's instances: pressed ones are made, the rest left out (Skip instances). */
+.ps-instances {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.ps-instance {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border-control);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-decoration: line-through;
+  cursor: pointer;
+}
+.ps-instance[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--text);
+  border-color: var(--accent-border);
+  text-decoration: none;
+}
+.ps-instance:disabled {
+  cursor: default;
+  opacity: 0.8;
+}

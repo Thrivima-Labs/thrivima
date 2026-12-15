@@ -1,0 +1,15 @@
+[package]
+name = "gc-scad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustybuzz = "0.20.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+ttf-parser = "0.25.1"
+
+[lints]
+workspace = true

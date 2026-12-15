@@ -1,0 +1,982 @@
+/*
+ * App shell (S4): the header, the document layout, element tabs, splash and
+ * error pages, dashboards, sign-in and the command palette. New rules use the
+ * `sh-` prefix and tokens only. The e2e contract classes (`tab`, `conn`) stay
+ * on their elements; their old looks are scoped so they cannot leak in.
+ */
+
+/* ================= pages ================= */
+/* Every page fills the window and clips: the page never scrolls sideways (plan section 2.2, hard rules). */
+.sh-doc, .sh-page, .dashboard {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+.sh-page-center { display: flex; flex: 1; min-height: 0; overflow: auto; }
+
+/* ================= header (W1, W4) ================= */
+/*
+ * The start keeps its content's width and is the only part that gives way
+ * (the name truncates); the end never shrinks; the search sits centred in
+ * the space between, so a long name moves it rather than cutting the name.
+ */
+/*
+ * The header never clips: a popover, a field's error or a panel that opens
+ * from it shows in full below it. Its regions shrink and truncate instead, so
+ * nothing wraps; it stacks above the page, so a panel that is not portalled
+ * also paints over the canvas, the docks and floating dialogs.
+ */
+.sh-header {
+  position: relative;
+  /* Above an overlaid dock (--z-dock-overlay), below portalled popovers, toasts and modals. */
+  z-index: calc(var(--z-dock-overlay) + 1);
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--header-h);
+  min-width: 0;
+  padding: 0 var(--sp-2);
+  white-space: nowrap;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+.sh-header-start, .sh-header-end { display: flex; align-items: center; gap: var(--sp-1); }
+.sh-header-start { flex: 0 1 auto; min-width: 0; }
+.sh-header-end { flex: none; }
+/* A floor for the search field (160 px) and 24 px either side, so a long name truncates instead of crowding it. */
+.sh-header-center { display: flex; justify-content: center; flex: 1 1 0; min-width: 208px; padding: 0 var(--sp-6); }
+/* AppHeader measures how far the search may move towards the window's centre. */
+.sh-header-center > * { transform: translateX(var(--sh-center-shift, 0px)); }
+
+.sh-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  height: var(--control-md);
+  min-width: var(--control-md);
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: var(--text-lg);
+  line-height: var(--text-lg-lh);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+.sh-brand:hover { background: var(--bg-hover); }
+.sh-brand > svg { width: 20px; height: 20px; flex: none; }
+
+/* Document identity: project (quiet, gives way first) / name (14/600, rename in place). */
+.sh-doc-title {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: var(--sp-1);
+  font-size: var(--text-lg);
+  line-height: var(--text-lg-lh);
+}
+.sh-doc-project {
+  /* Gives way before the name, but stays readable ("My desi…") rather than a stray letter. */
+  flex: 0 4 auto;
+  min-width: 48px;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+}
+.sh-doc-sep { flex: none; padding: 0 var(--sp-1); color: var(--text-tertiary); }
+/* Two classes: InlineEdit's own rule (`font: inherit`, `min-width: 0`) loads later and would win a tie. */
+.sh-doc-title .sh-doc-name { flex: 0 1 auto; min-width: 56px; font-weight: var(--weight-semibold); }
+
+.sh-branch { flex: 0 1 auto; min-width: 0; max-width: 180px; }
+.sh-role { flex: none; }
+
+/* Save and connection state: a quiet mark and word; the class keeps `conn <state>` for e2e. */
+.sh-conn {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: var(--control-sm);
+  padding: 0 var(--sp-1_5);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.sh-conn.offline { color: var(--warning); }
+.sh-undo-redo { display: inline-flex; align-items: center; flex: none; }
+
+/* The palette opener: a field-shaped button in the centre (an icon below 1280 px). */
+.sh-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 360px;
+  min-width: 160px;
+  max-width: 100%;
+  height: var(--control-md);
+  margin: 0;
+  padding: 0 var(--sp-1) 0 var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-input);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  cursor: pointer;
+}
+button.sh-search:hover:not(:disabled) { border-color: var(--border-control); background: var(--bg-input); color: var(--text-secondary); }
+.sh-search-icon { flex: none; }
+.sh-search-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.sh-search-kbd { flex: none; }
+
+/* Dashboard and Learn: page links with a marked current page. */
+.sh-nav { display: flex; align-items: center; gap: var(--sp-0_5); min-width: 0; margin-left: var(--sp-3); }
+.sh-nav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: var(--control-md);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-md);
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+.sh-nav-link:hover { background: var(--bg-hover); color: var(--text); }
+.sh-nav-link[aria-current="page"] { color: var(--text); }
+/* Under the current page, on the header's bottom edge: the state is a mark, not only a colour. */
+.sh-nav-link[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  right: var(--sp-2);
+  bottom: calc((var(--header-h) - var(--control-md)) / -2);
+  left: var(--sp-2);
+  height: 2px;
+  border-radius: var(--r-full);
+  background: var(--accent-text);
+}
+
+/* Narrower windows (plan section 2.2, responsive rules): the project and the status words give way first. */
+@media (max-width: 1279px) {
+  /* The search is an icon here. */
+  .sh-header-center { min-width: 44px; padding: 0 var(--sp-2); }
+  .sh-doc-project, .sh-doc-sep { display: none; }
+  .sh-branch { max-width: 110px; }
+  .sh-doc-element { min-width: 104px; }
+}
+@media (max-width: 1120px) {
+  .sh-header .sh-mode { display: none; }
+  .sh-header .sh-conn .ui-status-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 1023px) {
+  .sh-header { padding: 0 var(--sp-1); }
+  .sh-header-center { padding: 0 var(--sp-2); }
+  .sh-branch { max-width: 96px; }
+  .sh-nav { margin-left: var(--sp-1); }
+}
+
+/* ================= document layout (W1) ================= */
+/* The open tab's content, then the right dock and its rail (C5). The content shrinks when a docked panel pushes it, and clips. */
+.sh-doc-body { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.sh-doc-main { position: relative; display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
+.sh-doc-main > * { min-width: 0; }
+
+/* ================= element tabs (W1, D-8) ================= */
+.sh-etabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: var(--element-tabs-h);
+  min-width: 0;
+  padding-right: var(--sp-1);
+  background: var(--bg-app);
+  border-top: 1px solid var(--border);
+}
+.sh-etabs-list {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Scrolls with the wheel, the arrows and its buttons; the bar itself would not fit in 32 px. */
+  scrollbar-width: none;
+}
+.sh-etabs-list::-webkit-scrollbar { display: none; }
+/* Tabs scrolled out of view fade at that edge (24 px, EDGE_FADE in ElementTabs), so a cut name reads as "more this way". */
+.sh-etabs-list[data-fade="right"] { mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
+.sh-etabs-list[data-fade="left"] { mask-image: linear-gradient(to left, black calc(100% - 24px), transparent); }
+.sh-etabs-list[data-fade="both"] { mask-image: linear-gradient(to right, transparent, black 24px, black calc(100% - 24px), transparent); }
+/* Two classes: the old `.tab` chip rules and the legacy `button` rules must not reach these. */
+.tab.sh-etab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  flex: none;
+  max-width: 220px;
+  height: 100%;
+  margin: 0;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-right: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+button.tab.sh-etab:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+/* The open tab joins the content above it: the panel surface, its text in full colour and a bar in the accent. */
+.tab.sh-etab.is-active,
+button.tab.sh-etab.is-active:hover:not(:disabled) { background: var(--bg-panel); color: var(--text); }
+.tab.sh-etab.is-active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--accent-text);
+}
+/* Inside a scrolling strip the ring is drawn inside the tab, so it is never clipped. */
+.tab.sh-etab:focus-visible { outline-offset: -2px; }
+.tab.sh-etab.is-dragging { opacity: 0.5; }
+.sh-etab-glyph { flex: none; color: var(--text-tertiary); }
+.tab.sh-etab:hover .sh-etab-glyph, .tab.sh-etab.is-active .sh-etab-glyph { color: var(--text-secondary); }
+.sh-etab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tab.sh-etab.is-renaming { padding-right: var(--sp-1); }
+/*
+ * The strip as a map (IA.md section 4). The open tab: an ink bar, a lifted fill and a heavier name. Marks after the
+ * name: trouble in its verdict colour with its own glyph, links and "empty" quiet. A mark's number is drawn here, so
+ * a tab's text stays its name.
+ */
+.tab.sh-etab { max-width: 300px; }
+.tab.sh-etab.is-active .sh-etab-name { font-weight: var(--weight-semibold); }
+.sh-etab-chip { display: inline-flex; align-items: center; gap: 2px; flex: none; height: 16px; font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-variant-numeric: tabular-nums; }
+.sh-etab-chip[data-n]::after { content: attr(data-n); }
+.sh-etab-chip.is-bad { color: var(--danger); }
+.sh-etab-chip.is-warn { color: var(--warning); }
+.sh-etab-chip.is-quiet { color: var(--text-tertiary); }
+/* The Assistant works on this tab, maybe while another is open: a slow pulse, none when motion is reduced. */
+.sh-etab-chip.is-ai { color: var(--accent-text); animation: sh-ai-pulse 1.4s ease-in-out infinite; }
+@keyframes sh-ai-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .sh-etab-chip.is-ai { animation: none; } }
+.tab.sh-etab[data-busy] .sh-etab-glyph { opacity: 0.5; }
+/* Names that do not fit: the other tabs keep 12 characters and lose the quiet marks; the open tab keeps everything. */
+.sh-etabs-list[data-names="short"] .tab.sh-etab:not(.is-active):not(.is-renaming) { padding-left: var(--sp-2); padding-right: var(--sp-2); }
+.sh-etabs-list[data-names="short"] .tab.sh-etab:not(.is-active) .sh-etab-name { max-width: 12ch; }
+.sh-etabs-list[data-names="short"] .tab.sh-etab:not(.is-active) .sh-etab-chip.is-quiet { display: none; }
+/* All tabs: the list of every element, with a search field. */
+.ui-popover.sh-tabnav { width: 400px; max-width: min(400px, calc(100vw - 16px)); padding: var(--sp-2); }
+.sh-tabnav-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; max-height: min(420px, 60vh); overflow: auto; }
+.sh-tabnav-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); border-radius: var(--r-md); cursor: pointer; }
+.sh-tabnav-row.is-active { background: var(--bg-hover); }
+.sh-tabnav-row.is-open::before { content: ""; position: absolute; left: 2px; top: 6px; bottom: 6px; width: 2px; background: var(--on-solid); }
+.sh-tabnav-glyph { flex: none; color: var(--text-secondary); }
+.sh-tabnav-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.sh-tabnav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium); }
+.sh-tabnav-row.is-open .sh-tabnav-name { font-weight: var(--weight-semibold); }
+.sh-tabnav-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.sh-tabnav-chips { display: inline-flex; align-items: center; gap: var(--sp-1_5); flex: none; }
+.sh-tabnav-row > :last-child { flex: none; }
+.sh-tabnav-open { flex: none; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.sh-tabnav-foot { display: flex; margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border-subtle); }
+.sh-tabnav-none { padding: var(--sp-2) var(--sp-3); color: var(--text-secondary); font-size: var(--text-sm); }
+/* A tab group (Standard parts): wider, so "Standard parts › <open tab>" fits, with its member count. */
+.tab.sh-etab.sh-etab-group { max-width: 300px; }
+.sh-etab-count {
+  flex: none;
+  min-width: 16px;
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-md);
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.sh-etab-edit { min-width: 96px; }
+.sh-etabs-drop {
+  position: absolute;
+  top: var(--sp-1);
+  bottom: var(--sp-1);
+  left: 0;
+  z-index: 1;
+  width: 2px;
+  border-radius: var(--r-full);
+  background: var(--accent-solid);
+  pointer-events: none;
+}
+.sh-etabs-add { flex: none; align-self: center; margin: 0 var(--sp-1); }
+.sh-etabs-end { display: flex; align-items: center; gap: var(--sp-0_5); flex: none; margin-left: auto; padding-left: var(--sp-2); }
+
+/* "Add tab": two-line rows, a 20 px glyph, the kind and one line about it. */
+.ui-menu.sh-addtab { min-width: 280px; }
+.ui-menu-item.sh-addtab-item { height: auto; min-height: 44px; padding-top: var(--sp-1_5); padding-bottom: var(--sp-1_5); gap: var(--sp-3); white-space: normal; }
+.sh-addtab-glyph { flex: none; color: var(--text-secondary); }
+.sh-addtab-text { display: flex; flex-direction: column; min-width: 0; }
+.sh-addtab-name { color: var(--text); font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-medium); }
+.sh-addtab-desc { color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+/* Opened with the pointer: the hover fill marks the row; keys bring the ring back (data-modality). */
+.ui-menu.sh-addtab[data-modality="pointer"] .ui-menu-item.sh-addtab-item:focus-visible { outline: none; }
+.ui-menu-item.sh-addtab-item[data-inactive] .sh-addtab-name,
+.ui-menu-item.sh-addtab-item[data-inactive] .sh-addtab-glyph { color: var(--text-disabled); }
+
+/* ================= splash and error pages (SH-7) ================= */
+/* The same geometry as the inline splash in index.html, so React taking over moves nothing. */
+.sh-splash {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: var(--sp-4);
+  background: var(--bg-app);
+  color: var(--text-secondary);
+}
+.sh-splash-mark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: var(--text-xl);
+  line-height: var(--text-xl-lh);
+  font-weight: var(--weight-semibold);
+}
+.sh-splash-mark > svg { width: 32px; height: 32px; flex: none; }
+.sh-splash-stage { margin: 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-notfound { max-width: 440px; margin: auto; }
+
+/* Older in-tab loading text (BOM, Drawing, Team): centred in whatever it fills. */
+.splash { display: grid; flex: 1; place-items: center; gap: var(--sp-3); grid-auto-flow: column; width: 100%; height: 100%; min-height: 0; color: var(--text-secondary); }
+
+/* ================= shortcuts sheet ================= */
+.sh-shortcuts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-4) var(--sp-6); }
+.sh-shortcuts:focus { outline: none; }
+.sh-shortcuts-title { margin: 0 0 var(--sp-1); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); color: var(--text-secondary); }
+.sh-shortcuts-list { margin: 0; }
+.sh-shortcuts-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--row-h); }
+.sh-shortcuts-row dt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-shortcuts-row dd { flex: none; margin: 0; }
+
+.sh-popover-form { display: flex; flex-direction: column; gap: var(--sp-3); width: 240px; }
+
+/* ================= command palette (M2, cmdk) ================= */
+/* A modal on the scrim, near the top so the list grows downwards; --r-xl and --shadow-xl like a dialog. */
+.sh-palette-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: var(--scrim);
+  animation: sh-fade-in var(--dur-3) var(--ease-out);
+}
+.sh-palette {
+  position: fixed;
+  top: min(12vh, 120px);
+  left: 50%;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(640px, calc(100vw - 2 * var(--sp-4)));
+  max-height: calc(100dvh - min(12vh, 120px) - var(--sp-6));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-xl);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  transform: translateX(-50%);
+  outline: none;
+  animation: sh-palette-in var(--dur-3) var(--ease-out);
+}
+@keyframes sh-fade-in { from { opacity: 0; } }
+@keyframes sh-palette-in { from { opacity: 0; transform: translate(-50%, calc(var(--motion-shift) * -1)) scale(var(--motion-scale)); } }
+.sh-palette-cmdk { display: flex; flex-direction: column; min-height: 0; }
+/*
+ * The search row: a borderless field over a hairline. The field always has
+ * focus while the palette is open, so instead of a ring around it the
+ * divider turns into a 2 px focus-coloured line (3:1 or more, plan 2.3).
+ */
+.sh-palette-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  height: 48px;
+  padding: 0 var(--sp-4);
+  border-bottom: 1px solid var(--border);
+}
+.sh-palette-search:focus-within { border-bottom-color: transparent; box-shadow: inset 0 -2px 0 var(--focus-ring); }
+.sh-palette-search-icon { flex: none; color: var(--text-tertiary); }
+.sh-palette .sh-palette-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-xl);
+  line-height: var(--text-xl-lh);
+  outline: none;
+}
+.sh-palette .sh-palette-input::placeholder { color: var(--text-tertiary); }
+.sh-palette-list { flex: 1 1 auto; min-height: 0; max-height: min(440px, 60vh); overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-1) var(--sp-1_5) var(--sp-1_5); scroll-padding: var(--sp-6) 0 var(--sp-1); }
+.sh-palette-group [cmdk-group-heading] {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: 28px;
+  padding: var(--sp-2) var(--sp-2) 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-semibold);
+}
+.sh-palette-suggested { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--accent-text); }
+.sh-palette-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 36px;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-md);
+  color: var(--text);
+  cursor: default;
+  user-select: none;
+}
+.sh-palette-item[data-selected="true"] { background: var(--bg-raised-hover); box-shadow: inset 2px 0 0 var(--accent-text); }
+.sh-palette-item[data-disabled="true"] { color: var(--text-disabled); }
+.sh-palette-item-icon { flex: none; color: var(--text-secondary); }
+.sh-palette-item[data-selected="true"] .sh-palette-item-icon { color: var(--text); }
+.sh-palette-item[data-disabled="true"] .sh-palette-item-icon { color: var(--text-disabled); }
+/* The label, then what it does: one line, the description gives way first. */
+.sh-palette-item-text { display: flex; align-items: baseline; gap: var(--sp-2); flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+.sh-palette-item-label { flex: 0 0 auto; max-width: 70%; overflow: hidden; text-overflow: ellipsis; font-weight: var(--weight-medium); }
+.sh-palette-item-desc { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-palette-item[data-disabled="true"] .sh-palette-item-desc { color: var(--text-tertiary); }
+.sh-palette-item-kbd { flex: none; }
+.sh-palette-empty { padding: var(--sp-6) var(--sp-4); text-align: center; }
+.sh-palette-empty-title { margin: 0; color: var(--text); font-weight: var(--weight-medium); }
+.sh-palette-empty-hint { margin: var(--sp-1) 0 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-palette-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex: none;
+  height: 32px;
+  padding: 0 var(--sp-4);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+}
+.sh-palette-footer > span { display: inline-flex; align-items: center; gap: var(--sp-1_5); }
+@media (max-width: 599px) {
+  .sh-palette-item-desc { display: none; }
+}
+
+/* ================= Preferences (M2) ================= */
+.sh-prefs-section { display: flex; flex-direction: column; gap: var(--sp-3); }
+.sh-prefs-section + .sh-prefs-section { margin-top: var(--sp-5); padding-top: var(--sp-5); border-top: 1px solid var(--border-subtle); }
+.sh-prefs-title { margin: 0; color: var(--text); font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-semibold); }
+/* Theme picker: each card shows its theme's background with an accent dot, whatever theme is on. */
+.sh-theme-swatch { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-full); background: var(--swatch-bg); box-shadow: inset 0 0 0 1px var(--border-control); }
+.sh-theme-swatch::after { content: ""; width: 8px; height: 8px; border-radius: inherit; background: var(--swatch-accent); }
+/* Preferences → Layout: tiny drawings of each template (toolbar, features, model, panels). */
+.sh-layout-thumb { display: grid; width: 56px; height: 36px; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--bg-app); box-shadow: inset 0 0 0 1px var(--border-control);
+  grid-template-columns: 10px 1fr 12px; grid-template-rows: 6px 1fr; grid-template-areas: "bar bar bar" "tree view dock"; }
+.sh-layout-thumb > span { border-radius: 1px; background: var(--border-control); }
+.sh-layout-thumb > .t-bar { grid-area: bar; background: var(--accent-solid); }
+.sh-layout-thumb > .t-tree { grid-area: tree; }
+.sh-layout-thumb > .t-view { grid-area: view; background: var(--bg-raised); }
+.sh-layout-thumb > .t-dock { grid-area: dock; }
+.sh-layout-thumb[data-t="focus"] { grid-template-rows: 3px 1fr; }
+.sh-layout-thumb[data-t="bottom"] { grid-template-rows: 1fr 6px; grid-template-areas: "tree view dock" "bar bar bar"; }
+.sh-layout-thumb[data-t="side"] { grid-template-columns: 5px 10px 1fr 12px; grid-template-rows: 1fr; grid-template-areas: "bar tree view dock"; }
+.sh-layout-thumb[data-t="lefthanded"] { grid-template-columns: 12px 1fr 10px 5px; grid-template-rows: 1fr; grid-template-areas: "dock view tree bar"; }
+.sh-prefs-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-mytools { display: flex; flex-direction: column; gap: var(--sp-2); }
+.sh-mytools-list, .sh-mytools-found { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.sh-mytools-row { display: flex; align-items: center; gap: var(--sp-1_5); padding: 2px var(--sp-1); border-radius: var(--r-md); background: var(--bg-raised); cursor: grab; }
+.sh-mytools-row.is-dragging { opacity: 0.6; }
+.sh-mytools-grip { color: var(--text-tertiary); flex: none; }
+.sh-mytools-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-mytools-away { color: var(--text-tertiary); font-size: var(--text-xs, 12px); }
+.sh-mytools-noicon { width: 16px; }
+.sh-mytools-add { display: flex; align-items: center; gap: var(--sp-1_5); width: 100%; padding: var(--sp-1) var(--sp-1_5); border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.sh-mytools-add:hover, .sh-mytools-add:focus-visible { background: var(--bg-hover); }
+.sh-mytools-add > span { flex: 1 1 auto; }
+.sh-mytools-plus { color: var(--text-tertiary); }
+.sh-theme-swatch[data-swatch="dark"] { --swatch-bg: var(--swatch-dark-bg); --swatch-accent: var(--swatch-dark-accent); }
+.sh-theme-swatch[data-swatch="light"] { --swatch-bg: var(--swatch-light-bg); --swatch-accent: var(--swatch-light-accent); }
+.sh-theme-swatch[data-swatch="google"] { --swatch-bg: var(--swatch-google-bg); --swatch-accent: var(--swatch-google-accent); }
+.sh-theme-swatch[data-swatch="pink"] { --swatch-bg: var(--swatch-pink-bg); --swatch-accent: var(--swatch-pink-accent); }
+.sh-theme-swatch[data-swatch="blue"] { --swatch-bg: var(--swatch-blue-bg); --swatch-accent: var(--swatch-blue-accent); }
+.sh-theme-swatch[data-swatch="yellow"] { --swatch-bg: var(--swatch-yellow-bg); --swatch-accent: var(--swatch-yellow-accent); }
+.sh-theme-swatch[data-swatch="purple"] { --swatch-bg: var(--swatch-purple-bg); --swatch-accent: var(--swatch-purple-accent); }
+.sh-theme-swatch[data-swatch="orange"] { --swatch-bg: var(--swatch-orange-bg); --swatch-accent: var(--swatch-orange-accent); }
+
+/* ================= skip link and rail wrapper ================= */
+/* The first Tab stop on a document page; shown only while it has focus. */
+.sh-skip {
+  position: fixed;
+  top: var(--sp-1);
+  left: var(--sp-1);
+  z-index: var(--z-tooltip);
+  padding: var(--sp-1_5) var(--sp-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  box-shadow: var(--shadow-md);
+  transform: translateY(calc(-100% - var(--sp-2)));
+}
+.sh-skip:focus-visible { transform: none; }
+/* Wraps the kit's rail only to hear right-clicks; it takes no box of its own. */
+.sh-dock-rail { display: contents; }
+/* The open tab's content takes focus after navigation; the canvas inside shows the work, not a ring around it. */
+.sh-doc-main:focus { outline: none; }
+.sh-doc-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* ================= legacy ================= */
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: 0.2px; }
+
+/* ================= home page (W4, M2) ================= */
+/* Team (S6) still lays out its page with these two. */
+.dash-main { padding: var(--sp-6) var(--sp-8); overflow: auto; }
+
+.sh-home { display: grid; grid-template-columns: 232px minmax(0, 1fr); flex: 1; min-height: 0; }
+.sh-home-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-0_5);
+  min-height: 0;
+  padding: var(--sp-3) var(--sp-2);
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.sh-home-navitem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  height: var(--control-lg);
+  margin: 0;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+.sh-home-navitem:hover { background: var(--bg-hover); color: var(--text); }
+/* The open view: the selected fill with its 2 px accent bar (plan 2.3: never the fill alone). */
+.sh-home-navitem[aria-current="page"] { background: var(--bg-selected); color: var(--text); box-shadow: inset 2px 0 0 var(--accent-text); }
+.sh-home-navitem[aria-disabled="true"] { color: var(--text-disabled); background: transparent; }
+.sh-home-navitem:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sh-home-navicon { flex: none; color: var(--text-tertiary); }
+.sh-home-navitem[aria-current="page"] .sh-home-navicon { color: var(--accent-text); }
+.sh-home-navitem[aria-disabled="true"] .sh-home-navicon { color: var(--text-disabled); }
+.sh-home-navlabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sh-home-navcount { flex: none; color: var(--text-tertiary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-home-navhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  margin-top: var(--sp-4);
+  padding: 0 var(--sp-1) 0 var(--sp-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-semibold);
+}
+.sh-home-navnote { margin: var(--sp-1) var(--sp-2) 0; color: var(--text-tertiary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-home-navend { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-3); border-top: 1px solid var(--border-subtle); }
+a.sh-home-navitem { text-decoration: none; cursor: pointer; }
+.sh-home-discord {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.sh-home-discord:hover { border-color: var(--accent-border); background: var(--bg-hover); box-shadow: var(--shadow-sm); }
+.sh-home-discord:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sh-home-discord-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.sh-home-discord-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.sh-home-discord-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-semibold);
+}
+.sh-home-discord-ext { flex: none; color: var(--text-tertiary); transition: transform var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.sh-home-discord:hover .sh-home-discord-ext { color: var(--accent-text); transform: translate(1px, -1px); }
+.sh-home-discord-desc {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-home-navinfo {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  padding: var(--sp-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.sh-home-navinfo > svg { flex: none; margin-top: 1px; color: var(--text-tertiary); }
+
+.sh-home-main { min-width: 0; min-height: 0; overflow-y: auto; padding: var(--sp-6) var(--sp-8) var(--sp-12); }
+.sh-home-main:focus { outline: none; }
+.sh-home-head { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--control-xl); }
+.sh-home-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--text); font-size: var(--text-3xl); line-height: var(--text-3xl-lh); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.sh-home-tools { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
+.sh-home-tools > * { flex: none; }
+/* Two classes: the kit Select (loaded later) makes its trigger full width. */
+.sh-home-tools > .sh-home-sort { width: 168px; }
+.sh-home-subtitle { margin: var(--sp-8) 0 var(--sp-3); color: var(--text); font-size: var(--text-xl); line-height: var(--text-xl-lh); font-weight: var(--weight-semibold); }
+.sh-home-error { margin: var(--sp-4) 0 0; color: var(--danger); }
+
+/* The Start row: what to make, each with its glyph and one line about it. */
+.sh-home-start { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); margin-top: var(--sp-5); }
+.sh-start {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: default;
+  transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+button.sh-start:hover:not(:disabled) { border-color: var(--border-control); background: var(--bg-raised); box-shadow: var(--shadow-sm); }
+.sh-start:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sh-start:disabled { opacity: 0.6; }
+.sh-start-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); }
+.sh-start-text { display: flex; flex-direction: column; min-width: 0; }
+.sh-start-label { overflow: hidden; font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.sh-start-desc { overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); text-overflow: ellipsis; white-space: nowrap; }
+
+/* Cards: the model's picture, the name, one line of detail; star and "…" over the picture. */
+.sh-home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-4); margin: var(--sp-4) 0 0; padding: 0; list-style: none; }
+.sh-card { overflow: hidden; }
+.sh-card-media { aspect-ratio: 16 / 10; background: linear-gradient(180deg, var(--viewport-top), var(--viewport-bottom)); }
+/* DocCover: the picture, or a flat illustration in the accent until there is one, and a chip of the tab kinds. */
+.sh-card-media, .sh-row-thumb {
+  --cover-top: color-mix(in srgb, var(--accent-text) 28%, transparent);
+  --cover-side: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text-secondary);
+}
+.doc-thumb-sentinel { position: absolute; inset: 0; pointer-events: none; }
+.doc-thumb-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.doc-cover-art { width: 68%; height: auto; max-height: 78%; }
+.sh-row-thumb .doc-cover-art { width: 100%; max-height: 100%; }
+.doc-kind-row {
+  position: absolute;
+  left: var(--sp-2);
+  bottom: var(--sp-2);
+  /* Above the card's stretched link, so its tooltip can be read. */
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 3px 6px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.doc-kind-row svg { width: 14px; height: 14px; display: block; }
+.sh-card-body { gap: var(--sp-0_5); }
+.sh-card-meta, .sh-row .sh-card-meta { gap: var(--sp-1_5); }
+.sh-card-meta-text { display: flex; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* Separators belong to the parts, so a cut line never ends in a dangling "·". */
+.sh-card-meta-text > span { flex: none; }
+.sh-card-meta-text > span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sh-card-meta-text > span + span::before { content: "·"; padding: 0 var(--sp-1); color: var(--text-tertiary); }
+/*
+ * The star and "…" sit over the picture. They are buttons, not a menu: they
+ * show on hover and keyboard focus, while a menu from them is open, and
+ * always on touch screens. The card sets --sh-reveal, so the rule styles the
+ * hovered element itself.
+ */
+.sh-card, .sh-row { --sh-reveal: 0; }
+.sh-card:hover, .sh-card:focus-within, .sh-row:hover, .sh-row:focus-within, .sh-card:has([aria-expanded="true"]), .sh-row:has([aria-expanded="true"]) { --sh-reveal: 1; }
+@media (hover: none) { .sh-card, .sh-row { --sh-reveal: 1; } }
+.sh-card-actions {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-2);
+  z-index: 1;
+  display: flex;
+  gap: var(--sp-0_5);
+  padding: var(--sp-0_5);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  opacity: var(--sh-reveal);
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+/* A starred document shows its strip at rest, so the star is always seen. */
+.sh-card-actions[data-starred] { opacity: 1; }
+.sh-card.is-trashed .sh-card-media { filter: grayscale(1); opacity: 0.7; }
+.sh-card-rename { position: relative; z-index: 1; }
+.sh-card-skeleton { list-style: none; }
+
+/* List layout: a 48 px picture, the name and detail, the same actions. */
+.sh-home-list { display: flex; flex-direction: column; margin: var(--sp-4) 0 0; padding: 0; list-style: none; border-top: 1px solid var(--border-subtle); }
+.sh-row { position: relative; display: flex; align-items: center; gap: var(--sp-3); min-height: 52px; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border-subtle); }
+.sh-row:hover { background: var(--bg-hover); }
+.sh-row-thumb { display: grid; flex: none; place-items: center; width: 64px; height: 40px; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--r-sm); background: linear-gradient(180deg, var(--viewport-top), var(--viewport-bottom)); }
+.sh-row-thumb > img { width: 100%; height: 100%; object-fit: cover; }
+.sh-row-main { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.sh-row-link { overflow: hidden; color: var(--text); font-weight: var(--weight-semibold); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; outline: none; }
+/* The whole row opens the document; its buttons stay separate targets. */
+.sh-row-link::after { content: ""; position: absolute; inset: 0; }
+.sh-row:has(.sh-row-link:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sh-row .sh-card-actions { position: relative; top: auto; right: auto; background: transparent; box-shadow: none; }
+.sh-row.is-trashed .sh-row-thumb { filter: grayscale(1); opacity: 0.7; }
+
+.sh-home-empty { margin-top: var(--sp-10); }
+
+/* Below 900 px (tablet): the navigation is one row across the top, projects in a menu. */
+@media (max-width: 900px) {
+  .sh-home { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .sh-home-nav { flex-direction: row; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-4); overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border); }
+  .sh-home-navitem { flex: none; }
+  .sh-home-navitem[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--accent-text); }
+  .sh-home-navmenu.is-current { background: var(--bg-selected); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-text); }
+  .sh-home-main { padding: var(--sp-5) var(--sp-4) var(--sp-10); }
+}
+@media (max-width: 599px) {
+  .sh-home-head { flex-wrap: wrap; row-gap: var(--sp-2); }
+  .sh-home-title { flex-basis: 100%; }
+}
+
+/* ================= welcome dialog (M3 task 8) ================= */
+/* Persona tiles: the radio and the glyph on top, the words under them, wrapping instead of cut short. */
+.sh-welcome .sh-personas { margin-bottom: var(--sp-4); }
+.sh-personas .ui-radio-card { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; align-content: start; align-items: center; row-gap: var(--sp-2); min-height: 112px; padding: var(--sp-3); }
+.sh-personas .ui-radio-card-icon { justify-self: end; }
+.sh-personas .ui-radio-card-icon > svg { width: 24px; height: 24px; }
+.sh-personas .ui-radio-card-text { grid-column: 1 / -1; align-self: start; gap: var(--sp-0_5); }
+.sh-personas .ui-radio-card-label { white-space: normal; font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-semibold); }
+.sh-personas .ui-radio-card-note { font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+/* The recommendation always holds its place, so choosing a persona moves nothing below it. */
+.sh-welcome-rec { display: flex; flex-direction: column; justify-content: center; gap: var(--sp-2); min-height: 156px; margin-top: var(--sp-4); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); }
+.sh-welcome-placeholder { margin: 0; color: var(--text-secondary); text-align: center; }
+.sh-welcome-pick { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.sh-welcome-pick-icon { flex: none; margin-top: 2px; color: var(--accent-text); }
+.sh-welcome-pick-text { display: flex; flex-direction: column; gap: var(--sp-0_5); min-width: 0; color: var(--text-secondary); }
+.sh-welcome-pick-text strong { color: var(--text); font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-semibold); }
+.sh-welcome-pick-kicker { color: var(--accent-text); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-semibold); }
+.sh-welcome-alt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  align-self: flex-start;
+  margin: 0 0 0 calc(20px + var(--sp-3));
+  padding: var(--sp-0_5) var(--sp-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  text-align: left;
+  cursor: pointer;
+}
+.sh-welcome-alt strong { font-weight: var(--weight-medium); }
+.sh-welcome-alt:hover { text-decoration: underline; }
+.sh-welcome-alt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sh-welcome-tip { margin: var(--sp-4) 0 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+@media (max-width: 599px) {
+  .sh-personas .ui-radio-cards-list { grid-template-columns: minmax(0, 1fr); }
+  .sh-personas .ui-radio-card { min-height: 0; }
+}
+
+/* ================= follow mode (M3 task 11, SH-23) ================= */
+/* A frame in the leader's colour round the open tab, and a chip saying whose view it is. Neither moves the layout. */
+.sh-follow { position: absolute; inset: 0; z-index: var(--z-island); pointer-events: none; }
+.sh-follow-frame { position: absolute; inset: 0; border: 3px solid var(--sh-follow-color, var(--accent-text)); }
+/* Below a tab's toolbar, so it never covers a tool. */
+.sh-follow-chip {
+  position: absolute;
+  top: calc(var(--control-lg) + var(--sp-5));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: calc(100% - var(--sp-8));
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-1_5);
+  border: 2px solid var(--sh-follow-color, var(--accent-text));
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+.sh-follow-text { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sh-follow-text strong { font-weight: var(--weight-semibold); }
+.sh-follow-sep { color: var(--text-tertiary); }
+
+/* Learn loads on its first visit: a spinner in the middle meanwhile. */
+.sh-learn-loading { align-items: center; justify-content: center; }
+
+/* ================= the Document navigator (DocumentNavigator.tsx) ================= */
+.sh-docnav { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; background: var(--bg-panel); }
+.sh-docnav-head { display: flex; align-items: center; gap: var(--sp-1); flex: none; height: 36px; padding: 0 20px 0 var(--sp-1); } /* 20 px: the dock's width grip reaches that far in (ResizableDock.css). */
+.sh-docnav-title {
+  display: flex; align-items: center; gap: var(--sp-1); flex: 1 1 auto; min-width: 0; height: 28px;
+  padding: 0 var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-secondary);
+  font: inherit; font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-semibold);
+  text-align: left; cursor: default;
+}
+.sh-docnav-title:hover { background: var(--bg-hover); color: var(--text); }
+.sh-docnav-title-text { flex: none; }
+.sh-docnav-count, .sh-docnav-group-count { flex: none; color: var(--text-tertiary); font-variant-numeric: tabular-nums; font-weight: var(--weight-medium); letter-spacing: 0; }
+/* Folded, the heading names the open element, so the dock still says where you are. */
+.sh-docnav-current { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; margin-left: var(--sp-1); color: var(--text); text-transform: none; letter-spacing: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.sh-docnav-current-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-docnav-add { flex: none; }
+.sh-docnav.is-collapsed { flex: none; border-bottom: 0; }
+.sh-docnav-filter { flex: none; margin: 0 var(--sp-2) var(--sp-1); }
+.sh-docnav-tree { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--sp-1) var(--sp-2); }
+.sh-docnav-group { outline: none; }
+.sh-docnav-group-head {
+  display: flex; align-items: center; gap: var(--sp-1); height: 28px; padding: 0 var(--sp-1); border-radius: var(--r-md);
+  color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); cursor: default; user-select: none;
+}
+.sh-docnav-group-head:hover { background: var(--bg-hover); color: var(--text); }
+/* The group's ring goes on its heading, not around its rows. */
+.sh-docnav-group:focus-visible > .sh-docnav-group-head { outline: 2px solid var(--focus-ring, var(--accent-solid)); outline-offset: -2px; }
+.sh-docnav-group-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab.sh-docnav-row {
+  position: relative; display: flex; align-items: center; gap: var(--sp-1_5); height: 28px; margin: 0; padding: 0 var(--sp-2) 0 calc(var(--sp-1) + 18px);
+  border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-secondary);
+  font-family: var(--font-ui); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium);
+  white-space: nowrap; cursor: default; user-select: none;
+}
+.tab.sh-docnav-row:hover { background: var(--bg-hover); color: var(--text); }
+/* The open element: the selected-row mark, its name in full colour and heavier, and a bar at its left edge. */
+.tab.sh-docnav-row.is-active { background: var(--bg-selected); color: var(--text); }
+.tab.sh-docnav-row.is-active .sh-docnav-name { font-weight: var(--weight-semibold); }
+.tab.sh-docnav-row.is-active::before { content: ""; position: absolute; left: 2px; top: 5px; bottom: 5px; width: 2px; border-radius: var(--r-full); background: var(--select-mark); }
+.tab.sh-docnav-row:focus-visible { outline-offset: -2px; }
+.tab.sh-docnav-row.is-dragging { opacity: 0.5; }
+.tab.sh-docnav-row.is-drop-before { box-shadow: inset 0 2px 0 var(--accent-solid); }
+.tab.sh-docnav-row.is-drop-after { box-shadow: inset 0 -2px 0 var(--accent-solid); }
+.tab.sh-docnav-row[data-busy] .sh-docnav-glyph { opacity: 0.5; }
+.sh-docnav-glyph { flex: none; color: var(--text-tertiary); }
+.tab.sh-docnav-row:hover .sh-docnav-glyph, .tab.sh-docnav-row.is-active .sh-docnav-glyph { color: var(--text-secondary); }
+.sh-docnav-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sh-docnav-chips { display: inline-flex; align-items: center; gap: var(--sp-1_5); flex: none; margin-left: auto; }
+.sh-docnav-edit { flex: 1 1 auto; min-width: 0; }
+.sh-docnav-none { margin: var(--sp-2); color: var(--text-secondary); font-size: var(--text-sm); }
+/* Search: the field, the marked words, and the matches inside an element, one level in under its row. */
+.sh-docnav-search-btn { flex: none; }
+.sh-docnav-search { flex: none; padding: 0 20px var(--sp-1) var(--sp-2); } /* 20 px: clear of the dock's width grip, as the heading is. */
+.sh-docnav-search .sh-docnav-filter { margin: 0; width: 100%; }
+.sh-docnav-clear { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-tertiary); cursor: pointer; }
+.sh-docnav-clear:hover { background: var(--bg-hover); color: var(--text); }
+.sh-docnav-mark { padding: 0 1px; border-radius: 2px; background: var(--accent-soft); color: inherit; font-weight: var(--weight-semibold); }
+.sh-docnav-hit {
+  display: flex; align-items: center; gap: var(--sp-1); height: 24px; padding: 0 var(--sp-2) 0 calc(var(--sp-1) + 30px);
+  border-radius: var(--r-md); color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); white-space: nowrap; cursor: default; user-select: none;
+}
+.sh-docnav-hit:hover { background: var(--bg-hover); color: var(--text); }
+.sh-docnav-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--accent-solid)); outline-offset: -2px; }
+.sh-docnav-hit-glyph { flex: none; color: var(--text-tertiary); }
+.sh-docnav-hit-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sh-docnav-hit-what { flex: none; margin-left: auto; color: var(--text-tertiary); }
+.sh-docnav-hit-more { color: var(--text-tertiary); }
+/* Touch: 44 px rows (WCAG 2.5.5). */
+@media (pointer: coarse) {
+  .tab.sh-docnav-row, .sh-docnav-group-head, .sh-docnav-hit { height: 44px; }
+}
+
+/* The element switcher in the header: the open element's glyph, name and a chevron, after the document's name. */
+.sh-doc-element {
+  display: inline-flex; align-items: center; gap: var(--sp-1); flex: 0 2 auto; min-width: 48px; max-width: 240px; height: 28px;
+  padding: 0 var(--sp-1_5); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text);
+  font: inherit; font-weight: var(--weight-medium); cursor: default;
+}
+.sh-doc-element:hover, .sh-doc-element[data-state="open"] { background: var(--bg-hover); }
+.sh-doc-element-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-doc-element > svg:last-child { flex: none; color: var(--text-tertiary); }
+/* Without the bottom strip its height is free; the phone sheets measured from it come down too. */
+:root:not([data-layout-etabs="strip"]) { --element-tabs-h: 0px; }

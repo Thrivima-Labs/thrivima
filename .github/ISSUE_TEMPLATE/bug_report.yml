@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Thrivima does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. **Security problems go to SECURITY.md, never here.**
+        Please remove anything private (passwords, API keys, customer designs) from what you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a new Part Studio
+        2. Sketch a rectangle and extrude it 10 mm
+        3. Add a 2 mm fillet to the top edges
+        4. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - thrivima.com
+        - Desktop app
+        - Self-hosted server
+        - Local mode (pnpm dev, no server)
+        - Python SDK, REST API or MCP
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The desktop app's version, the server's commit, or the date you saw it on thrivima.com.
+  - type: input
+    id: system
+    attributes:
+      label: Browser and operating system
+      placeholder: Chrome 131 on Windows 11
+  - type: textarea
+    id: extra
+    attributes:
+      label: Files, screenshots, logs
+      description: A small document or .scad file that shows the problem helps most. Drag files here.

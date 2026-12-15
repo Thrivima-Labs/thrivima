@@ -1,0 +1,6 @@
+/* Status bar gallery section (dev only). */
+.ui-lgx-statusframe {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}

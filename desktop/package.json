@@ -1,0 +1,37 @@
+{
+  "name": "thrivima-desktop",
+  "productName": "Thrivima",
+  "desktopName": "thrivima.desktop",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "author": "Thrivima <hello@thrivima.com>",
+  "homepage": "https://thrivima.com",
+  "description": "Thrivima Desktop Application — full local CAD workstation with optional Cloud collaboration and bidirectional document sync.",
+  "main": "src/main.mjs",
+  "scripts": {
+    "icons": "node scripts/generate-icons.mjs",
+    "build:server": "node scripts/build-server.mjs",
+    "bundle:native": "node scripts/bundle-native.mjs",
+    "prepare:dist": "node scripts/build-server.mjs && node scripts/bundle-native.mjs",
+    "start": "electron .",
+    "launch": "node scripts/build-server.mjs && electron .",
+    "package": "node scripts/package.mjs",
+    "package:dir": "node scripts/package.mjs --dir",
+    "pack": "npm run prepare:dist && electron-builder --dir --config electron-builder.json",
+    "dist": "node scripts/package.mjs",
+    "dist:linux": "npm run prepare:dist && electron-builder --linux AppImage deb --config electron-builder.json --publish never",
+    "dist:win": "npm run prepare:dist && electron-builder --win nsis zip --config electron-builder.json --publish never",
+    "dist:mac": "npm run prepare:dist && electron-builder --mac dmg zip --config electron-builder.json --publish never",
+    "test": "node --test test/sync.test.mjs"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  }
+}

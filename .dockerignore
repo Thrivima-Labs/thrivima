@@ -1,0 +1,9 @@
+target
+**/target
+node_modules
+**/node_modules
+dist
+.claude
+.git
+testdata/out
+packages/wasm/pkg

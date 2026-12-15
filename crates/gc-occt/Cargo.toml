@@ -1,0 +1,31 @@
+[package]
+name = "gc-occt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Exact B-rep kernel bindings (OpenCASCADE via cxx). Server-only: never a dependency of gc-wasm."
+links = "gc_occt_shim"
+
+[features]
+default = ["scad"]
+# Convert `gc_scad::csg::Node` trees into exact OCCT shapes.
+scad = ["dep:gc-scad"]
+
+[dependencies]
+gc-scad = { version = "0.1.0", path = "../gc-scad", optional = true }
+thiserror = "2.0.21"
+
+# OCCT (and the cxx runtime, which compiles C++) only exists on native targets.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cxx = "1.0.205"
+
+[build-dependencies]
+cxx-build = "1.0.205"
+
+[dev-dependencies]
+# Only to check profile areas against the sketch region math.
+gc-sketch = { path = "../gc-sketch" }
+
+[lints]
+workspace = true

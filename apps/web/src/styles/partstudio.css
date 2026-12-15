@@ -1,0 +1,547 @@
+/* Component: canvas area, feature list and rollback bar, parts, variables, feature dialog, toolbar, status bar and canvas islands. Owner S2. */
+
+/* ---------- canvas area ---------- */
+/* The floating dialog lives in here: it covers the canvas, never the status bar, and never resizes it (D-9). */
+.ps-canvas { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+/* The selection's measurement, parked just above the edge or face. It must not take clicks. */
+.ps-measure {
+  position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none;
+  padding: 2px 8px; border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+  color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+
+/* Measure (MeasurePanel.tsx): two picks' minimum, maximum and centre distance, in the canvas' top-left corner. */
+.ps-measure-panel {
+  position: absolute; left: 12px; top: 12px; z-index: 5; width: 272px; max-width: calc(100% - 24px);
+  padding: 6px; border-radius: var(--r-lg);
+  background: var(--bg-raised); border: 1px solid var(--border); box-shadow: var(--shadow-md);
+  color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh);
+  font-variant-numeric: tabular-nums;
+}
+/* In a sketch the plane chip (.sk-chip) holds that corner: the card sits under it, so its header and Close stay in reach. */
+.ps-canvas:has(.sk-chip) .ps-measure-panel { top: calc(var(--sp-3) + 28px + var(--sp-2)); }
+.ps-measure-head { display: flex; align-items: center; gap: 6px; padding: 0 0 4px 6px; min-width: 0; }
+.ps-measure-title { font-weight: 600; flex: none; }
+.ps-measure-what { flex: 1; min-width: 0; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-measure-row { display: flex; align-items: center; gap: 2px; border-radius: var(--r-md); }
+.ps-measure-row.is-active { background: var(--bg-hover); }
+.ps-measure-pick {
+  flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; column-gap: 8px; text-align: left;
+  padding: 4px 6px; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.ps-measure-pick:hover { background: var(--bg-raised-hover); }
+.ps-measure-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ps-measure-label { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-measure-row.is-active .ps-measure-label { color: var(--text); }
+.ps-measure-note { margin: 2px 6px 0; color: var(--text-secondary); }
+.ps-measure-value { font-weight: 600; white-space: nowrap; }
+.ps-measure-deltas { grid-column: 1 / -1; display: flex; gap: 10px; color: var(--text-secondary); white-space: nowrap; }
+.ps-measure-ax { font-weight: 600; }
+.ps-measure-d--x .ps-measure-ax { color: var(--axis-x); }
+.ps-measure-d--y .ps-measure-ax { color: var(--axis-y); }
+.ps-measure-d--z .ps-measure-ax { color: var(--axis-z); }
+.ps-measure-angle { justify-content: space-between; padding: 4px 34px 4px 6px; }
+/* The ends of the measured distance on the model. */
+.ps-measure-dot {
+  width: 8px; height: 8px; border-radius: 50%; pointer-events: none;
+  background: var(--accent-solid); border: 2px solid var(--bg-raised);
+}
+
+/* ---------- feature list ---------- */
+.ps-tree .ui-row { user-select: none; }
+/* Origin is shown, not picked: no hover. */
+.ps-tree .ps-origin:hover { background: transparent; }
+.ps-feat-icon { flex: none; color: var(--text-secondary); }
+.ps-plane .ps-feat-icon { color: var(--text-tertiary); }
+.ps-tree .ps-plane.is-hidden { color: var(--text-secondary); }
+.ps-feat-name { color: var(--text); }
+.tree .feat.suppressed .ps-feat-name { text-decoration: line-through; color: var(--text-secondary); }
+/* R7-C: suppressed by the shown configuration only: the mark keeps the name readable and says so on hover. */
+.ps-feat-mark.ps-feat-cfgoff, .ps-feat-mark.ps-feat-vars { display: inline-flex; vertical-align: -2px; color: var(--text-secondary); }
+/*
+ * Feature classes (ui/icons/featureClass.ts): the glyph and the type word wear
+ * the class hue at rest and when selected (selection is the row's fill and
+ * bar). Errors, suppression and rollback below override it: state beats type.
+ */
+.ps-tree .ps-feat.fc > .fc-glyph { color: var(--fc); --icon-accent: var(--fc); }
+.ps-feat-line { display: flex; align-items: baseline; gap: var(--sp-1_5); min-width: 0; }
+.ps-feat-line > .ps-feat-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-feat-type {
+  flex: 0 1 auto; min-width: 2.5em; max-width: 9em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; line-height: 1.3; font-weight: var(--weight-medium);
+}
+.tree .feat.suppressed > .fc-glyph,
+.tree .feat.suppressed .ps-feat-type { color: var(--text-secondary); --icon-accent: currentColor; }
+.tree .feat.rolled-back .ps-feat-type { color: var(--text-disabled); }
+/* The hover and focus card (FeatureTree FeatureTip, treeTip.ts): fixed beside the list, never in the way of a click. */
+.ps-tree-tip { position: fixed; animation: ui-tooltip-in var(--dur-1) var(--ease-out); }
+.ps-tree-tip-name { font-weight: var(--weight-semibold); }
+.ps-tree-tip-class { display: block; margin-top: var(--sp-0_5); color: var(--text-secondary); font-weight: var(--weight-regular); }
+.ps-tree-tip-class .fc-label { font-weight: var(--weight-medium); }
+.ps-tree-tip-facts { display: block; color: var(--text); font-weight: var(--weight-regular); }
+.tree .feat.has-error .ps-feat-icon,
+.ps-feat-error { flex: none; color: var(--danger); }
+/* Below the rollback bar: the model stops before these, so they read as inactive. */
+.tree .feat.rolled-back .ps-feat-icon,
+.tree .feat.rolled-back .ps-feat-name { color: var(--text-disabled); }
+/* Glyphs draw what a tool adds in the accent colour; rolled back, that fades with the rest. */
+.tree .feat.rolled-back .ps-feat-icon { opacity: 0.6; }
+.tree .feat.rolled-back .ps-feat-name { font-style: italic; }
+.ps-feat-rename { display: flex; flex: 1; min-width: 0; }
+.ps-feat-menu { display: inline-flex; flex: none; }
+/* Row actions stay quiet until the row is hovered or focused; touch screens always show them. */
+.ps-tree .ps-feat .ps-feat-menu { opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+/* check-ui-allow hover-menu: hover reveals the row's actions button; its menu opens on click */
+.ps-tree .ps-feat:hover .ps-feat-menu,
+.ps-tree .ps-feat:focus-within .ps-feat-menu,
+.ps-tree .ps-feat-menu:has([aria-expanded="true"]) { opacity: 1; }
+@media (hover: none) { .ps-tree .ps-feat .ps-feat-menu { opacity: 1; } }
+.ps-eye { flex: none; }
+/* A shown sketch or part shows its eye on hover or focus; a hidden one always does, so it can be found again. */
+.ps-tree .ps-feat .ps-eye.is-shown,
+.ps-tree .ps-group-row .ps-eye.is-shown,
+.ps-tree .ps-plane .ps-eye.is-shown,
+.ps-part .ps-eye.is-shown { opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+/* check-ui-allow hover-menu: hover reveals the eye button; nothing opens */
+.ps-tree .ps-feat:hover .ps-eye.is-shown,
+.ps-tree .ps-feat:focus-within .ps-eye.is-shown,
+.ps-tree .ps-group-row:hover .ps-eye.is-shown,
+.ps-tree .ps-group:focus-within > .ps-group-row .ps-eye.is-shown,
+.ps-tree .ps-plane:hover .ps-eye.is-shown,
+.ps-tree .ps-plane:focus-within .ps-eye.is-shown,
+.ps-part:hover .ps-eye.is-shown,
+.ps-part:focus-within .ps-eye.is-shown { opacity: 1; }
+@media (hover: none) {
+  .ps-tree .ps-feat .ps-eye.is-shown,
+  .ps-tree .ps-group-row .ps-eye.is-shown,
+  .ps-tree .ps-plane .ps-eye.is-shown,
+  .ps-part .ps-eye.is-shown { opacity: 1; }
+}
+
+/* ---------- design replay (partstudio/replay.ts): the step strip above the tree ---------- */
+.ps-replay {
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  margin: 0 var(--sp-2) var(--sp-1); padding: var(--sp-1_5) var(--sp-1) var(--sp-1_5) var(--sp-2);
+  border: 1px solid color-mix(in srgb, var(--accent-text) 30%, var(--border)); border-radius: var(--r-md);
+  background: var(--accent-soft);
+}
+.ps-replay-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ps-replay-step { flex: none; color: var(--accent-text); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ps-replay-what { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.ps-replay-name { overflow: hidden; color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+.ps-replay-kind { overflow: hidden; color: var(--text-secondary); font-size: var(--text-xs, 11px); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.ps-replay-paused { flex: none; color: var(--text-secondary); font-size: var(--text-xs, 11px); line-height: 16px; font-weight: var(--weight-medium); }
+
+/* ---------- rollback bar (W2) ---------- */
+.ps-tree .ps-rollback { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-min); padding: 0 var(--sp-1) 0 var(--sp-2); }
+.ps-rollback-handle {
+  display: flex; align-items: center; gap: var(--sp-1_5); flex: 1 1 auto; min-width: 0; min-height: var(--hit-min);
+  border-radius: var(--r-sm); color: var(--text-tertiary); cursor: grab; touch-action: none; user-select: none;
+}
+.ps-rollback-line { flex: 1 1 auto; height: 2px; border-radius: 1px; background: var(--border); }
+.ps-rollback-grip { flex: none; }
+.ps-rollback-label { flex: none; font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium); white-space: nowrap; }
+.ps-rollback-handle:hover .ps-rollback-line,
+.ps-rollback-handle:focus-visible .ps-rollback-line { background: var(--text-tertiary); }
+.ps-rollback-handle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Rolled back: an accent bar that reads at a glance, labelled beside the grip. */
+.ps-rollback.is-rolled-back .ps-rollback-handle { color: var(--accent-text); }
+.ps-rollback.is-rolled-back .ps-rollback-line,
+.ps-rollback.is-dragging .ps-rollback-line { background: var(--accent-solid); }
+.ps-tree.is-dragging, .ps-tree.is-dragging .ps-rollback-handle { cursor: grabbing; }
+.ps-rollback-end { flex: none; }
+@media (forced-colors: active) { .ps-rollback-line { background: CanvasText; } }
+
+/* ---------- variables and configurations ---------- */
+.vars { padding: 0 12px 8px; }
+.vars table { width: 100%; border-collapse: collapse; }
+.vars td { padding: 2px 4px; white-space: nowrap; }
+.ps-vars { padding: var(--sp-2) var(--sp-3); }
+.ps-vars td.ps-var-value { color: var(--text-secondary); }
+.ps-vars td.ps-var-value.is-error { color: var(--danger); white-space: normal; }
+.vars td > input { width: 100%; background: var(--bg-input); border: 1px solid var(--border-control); border-radius: var(--r-sm); padding: 2px 6px; color: var(--text); font: inherit; }
+.var-add { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.var-add .ui-input { flex: 1; min-width: 0; }
+.configs th { font-size: var(--text-xs); font-weight: var(--weight-semibold); cursor: pointer; padding: 2px 4px; white-space: nowrap; }
+.configs th.on { color: var(--accent-text); }
+
+/* ---------- feature dialog (a FloatingPanel, D-9) ---------- */
+.ps-dialog-summary { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-dialog-fields { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* What the rebuild says about this feature: an icon and words, never colour alone. */
+.ps-dialog-issue {
+  display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; padding: var(--sp-2);
+  border-radius: var(--r-sm); font-size: var(--text-sm); line-height: var(--text-sm-lh);
+}
+.ps-dialog-issue > svg { flex: none; }
+/* A long word (a path, a ref) wraps instead of widening the card past the dialog (QA THR-005). */
+.ps-dialog-issue > span { min-width: 0; overflow-wrap: anywhere; }
+.ps-dialog-issue.is-error { background: var(--danger-soft); color: var(--danger); }
+.ps-dialog-issue.is-warning { background: var(--warning-soft); color: var(--warning); }
+/* One-click fixes beside a warning (Flip side, Make symmetric, Remove it): the words wrap, the buttons keep their size. */
+.ps-dialog-issue:has(.ui-btn) { flex-wrap: wrap; }
+.ps-dialog-issue:has(.ui-btn) > span { flex: 1 1 160px; }
+.ps-dialog-issue > .ui-btn { flex: none; margin-left: calc(16px + var(--sp-2)); }
+.ps-dialog-note { display: flex; align-items: center; gap: var(--sp-1_5); margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-dialog-note > svg { flex: none; color: var(--warning); }
+/* The footer under every control: warnings come and go here without moving a field (usability run). */
+.ps-dialog-foot { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; min-width: 0; }
+.ps-dialog-keys { color: var(--text-tertiary); }
+/* A selection field that takes several keeps two rows of chips and scrolls past them: picks never push the fields below. */
+.ps-dialog .ps-ref-many .ui-ref-box.selbox { height: calc(2 * 22px + 3 * var(--sp-1) + 2px); overflow-y: auto; align-content: flex-start; }
+.ps-color-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ps-color-row input[type="color"] {
+  width: 28px; height: 28px; padding: 0; flex: none;
+  border: 1px solid var(--border-control); border-radius: var(--r-sm);
+  background: transparent; cursor: pointer;
+}
+.ps-color-row .ui-input { flex: 1; min-width: 0; }
+.ps-mass { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; }
+.ps-mass > div { display: flex; justify-content: space-between; gap: var(--sp-3); align-items: baseline; }
+.ps-mass dt { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+.ps-mass dd { margin: 0; font-variant-numeric: tabular-nums; }
+.ps-ref { display: flex; flex-direction: column; gap: var(--sp-1); }
+.ps-quick { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ps-script-params { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.ps-script-params legend { padding: 0 var(--sp-1); color: var(--text-secondary); font-size: var(--text-sm); }
+textarea.ps-code, .ps-code textarea { font-family: var(--font-mono); font-size: var(--text-sm); }
+
+
+/* ---------- left dock: features over parts (W2) ---------- */
+.ps-left { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ps-left > .ps-features { flex: 1 1 auto; min-height: 120px; }
+.ps-left > .ps-parts { flex: 0 1 auto; max-height: 45%; border-top: 1px solid var(--border); }
+.ps-features-body, .ps-parts .ui-panel-body { overflow: auto; min-height: 0; }
+.ps-config { padding: var(--sp-1) var(--sp-2); }
+.ps-config .ui-select { width: 100%; }
+.ps-tree { list-style: none; margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-2); }
+.ps-tree ul { list-style: none; margin: 0; padding: 0; }
+.ps-tree [role="treeitem"] { outline-offset: -2px; }
+.ps-tree .ps-group { padding: 0; }
+.ps-group-row { cursor: default; }
+.ps-chevron { flex: none; color: var(--text-tertiary); transition: transform var(--dur-2) var(--ease-out); }
+.ps-chevron.is-open { transform: rotate(90deg); }
+.ps-group-items > li { padding-left: calc(var(--sp-2) + 16px + var(--sp-1_5)); }
+.ps-feat-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.ps-feat-main > .ps-feat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-feat-mark { margin-left: var(--sp-1); color: var(--sk-under, var(--accent-text)); font-weight: var(--weight-semibold); }
+.ps-feat-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.ps-feat.has-error { padding-top: 2px; padding-bottom: 2px; }
+.ps-feat-slot { display: inline-flex; flex: none; }
+.ps-feat-warn { flex: none; color: var(--warning); }
+/* A slow feature's rebuild time (regenTiming SLOW_FEATURE_MS): quiet, so it reads as information, not a warning. */
+.ps-feat-time { flex: none; font-size: var(--text-xs); line-height: var(--text-xs-lh); color: var(--text-tertiary); }
+.ps-tree .ps-feat[draggable="true"] { cursor: default; }
+.ps-tree .ps-feat.drop-before { box-shadow: inset 0 2px 0 var(--accent-text); }
+.ps-tree .ps-feat.drop-after { box-shadow: inset 0 -2px 0 var(--accent-text); }
+/* Feature folders (FeatureTree, folderLayout.ts): rows grouped without changing the rebuild order. */
+/* The left dock's resize splitter takes the last 20 px of the panel; the Folders button stays clear of it. */
+.ps-features .ui-panel-actions { margin-right: var(--sp-3); }
+.ps-folder-row .ps-chevron-hit { display: inline-flex; flex: none; cursor: pointer; }
+.ps-chevron.is-empty { opacity: 0.35; }
+.ps-folder-row .ui-badge { flex: none; }
+.ps-tree .ps-folder-row.suppressed .ps-feat-name { text-decoration: line-through; color: var(--text-secondary); }
+.ps-tree .ps-folder-row.rolled-back .ps-feat-name { color: var(--text-disabled); font-style: italic; }
+.ps-tree .ps-folder-row.is-drop-target { box-shadow: inset 0 0 0 2px var(--accent-text); }
+.ps-tree .ps-folder-row .ps-feat-menu { opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+/* check-ui-allow hover-menu: hover reveals the folder's actions button; its menu opens on click */
+.ps-tree .ps-folder-row:hover .ps-feat-menu,
+.ps-tree .ps-folder-row:focus-within .ps-feat-menu,
+.ps-tree .ps-folder-row .ps-feat-menu:has([aria-expanded="true"]) { opacity: 1; }
+@media (hover: none) { .ps-tree .ps-folder-row .ps-feat-menu { opacity: 1; } }
+/* A member's place in the rebuild: folders gather features from all over the history. */
+/*
+ * Progress view (IA.md section 3). A stage header is a ruled caption, not a row among rows: a hairline above it
+ * and the count at the right. Rows under it are indented by their step number, so the rebuild order stays readable
+ * where the rows are not in it.
+ */
+.ps-tree-view { padding: var(--sp-1) var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--border-subtle); }
+.ps-tree .ps-stage { margin-top: var(--sp-1); border-top: 1px solid var(--border-subtle); }
+.ps-tree .ps-stage-row { min-height: var(--row-h); }
+.ps-stage-name { font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); color: var(--text); }
+.ps-stage-count { flex: none; margin-right: var(--sp-2); font-size: var(--text-xs); line-height: var(--text-xs-lh); color: var(--text-tertiary); }
+.ps-stage-state { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; font-size: var(--text-xs); line-height: var(--text-xs-lh); color: var(--text-secondary); white-space: nowrap; }
+.ps-stage-state.is-bad { color: var(--danger); }
+.ps-stage-state.is-held { color: var(--warning); }
+.ps-tree .ps-stage-row.rolled-back .ps-stage-name { color: var(--text-disabled); font-style: italic; }
+.ps-stage-row .ps-chevron-hit, .ps-bundle-row .ps-chevron-hit { display: inline-flex; flex: none; cursor: pointer; }
+.ps-tree .ps-stage-items > li { padding-left: var(--sp-2); }
+.ps-tree .ps-stage-items > li.ps-group { padding-left: 0; }
+.ps-tree .ps-stage-items > li.ps-group > .ps-group-row { padding-left: var(--sp-2); }
+.ps-tree .ps-bundle-items > li { padding-left: calc(var(--sp-2) + 16px + var(--sp-1_5)); }
+.ps-bundle-count { color: var(--text-tertiary); font-size: var(--text-xs); line-height: var(--text-xs-lh); white-space: nowrap; }
+.ps-tree .ps-bundle-row.fc > .fc-glyph { color: var(--fc); --icon-accent: var(--fc); }
+/* What a row builds on and what builds on it: one line of words, or one hairline where the two rows touch. */
+.ps-feat-rel, .ps-feat-blocks { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-tertiary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.ps-feat-blocks { color: var(--danger); }
+.ps-feat-rel { white-space: normal; }
+/* The row above feeds this one: a hairline from its glyph to this row's. */
+.ps-tree.is-progress .ps-feat.is-fed > .ps-feat-step { position: relative; }
+.ps-tree.is-progress .ps-feat.is-fed > .ps-feat-step::after {
+  content: ""; position: absolute; left: calc(100% + var(--sp-1_5) + 7.5px); top: -11px; width: 1px; height: 10px; background: var(--border-control);
+}
+/* The part a feature starts. */
+.ps-feat-part { display: inline-flex; align-items: center; gap: var(--sp-1); flex: 0 1 auto; min-width: 0; padding: 0 var(--sp-1_5); border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-sm-lh); }
+.ps-feat-part > svg { flex: none; }
+.ps-feat-part-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A failure: the reason and the fix on a line of their own, so the name keeps its width; a consequence is amber. */
+.ps-feat-why { display: flex; flex-direction: column; min-width: 0; }
+.ps-feat-why > .ps-feat-msg { white-space: normal; overflow: visible; }
+.ps-feat-foot { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.ps-feat-foot > .ps-feat-blocks { flex: 1 1 auto; min-width: 0; white-space: normal; }
+.ps-feat-foot > .ps-feat-slot { margin-left: auto; }
+.ps-feat.has-error { align-items: flex-start; }
+.ps-feat.has-error > .ps-feat-icon, .ps-feat.has-error > .ps-feat-error, .ps-feat.has-error > .ps-feat-step { margin-top: 5px; }
+.ps-feat.has-error > .ps-feat-menu, .ps-feat.has-error > .ps-eye { margin-top: 1px; }
+.ps-feat.is-held-up .ps-feat-msg, .ps-feat-heldup.ps-feat-error { color: var(--warning); }
+.tree .feat.has-error.is-held-up .ps-feat-icon { color: var(--warning); }
+.ps-feat-stale { flex: none; color: var(--text-tertiary); }
+.ps-tree .ps-feat.is-stale .ps-feat-name { color: var(--text-secondary); }
+.ps-tree[aria-busy="true"] .ps-feat-part, .ps-tree[aria-busy="true"] .ps-stage-count { opacity: 0.6; }
+.ps-feat-step { flex: none; min-width: 2ch; text-align: right; font-size: var(--text-xs); line-height: var(--text-xs-lh); color: var(--text-tertiary); }
+.ps-tree-empty { padding: var(--sp-2) var(--sp-3); color: var(--text-tertiary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+/* A failing row keeps its glyph in the danger colour even when selected. */
+.ps-tree .ps-feat.has-error > .ps-feat-icon { color: var(--danger); }
+
+/* ---------- parts list (W2: swatch, name, material and size, eye) ---------- */
+.ps-parts-list { list-style: none; margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-2); }
+.ps-part { cursor: default; outline-offset: -2px; }
+.ps-part.is-hidden .ps-part-name, .ps-part.is-hidden .ps-swatch { opacity: 0.5; }
+/* A face, edge or vertex of this part is picked: half the selected fill, and a thin bar. */
+.ps-part.has-pick { background: color-mix(in srgb, var(--bg-selected) 55%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent-text) 45%, transparent); }
+.ps-part-fixed { flex: none; display: inline-flex; color: var(--text-secondary); }
+@media (forced-colors: active) { .ps-part.has-pick { outline: 1px dashed Highlight; outline-offset: -2px; } }
+.ps-swatch { flex: none; width: 12px; height: 12px; border-radius: var(--r-xs); background: var(--part-default); box-shadow: inset 0 0 0 1px var(--border-control); }
+/* A feature with its own colour: the swatch after its name in the tree. */
+.ps-feat-swatch { display: inline-block; width: 10px; height: 10px; margin-left: var(--sp-1); vertical-align: -1px; }
+@media (forced-colors: active) { .ps-feat-swatch { forced-color-adjust: none; } }
+.ps-part-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; padding: 3px 0; }
+.ps-part-name { color: var(--text); }
+.ps-part-meta { color: var(--text-tertiary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.ps-parts-empty { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-3); color: var(--text-tertiary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-parts .ps-feat-menu { opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+/* check-ui-allow hover-menu: hover reveals the row's actions button; its menu opens on click */
+.ps-part:hover .ps-feat-menu, .ps-part:focus-within .ps-feat-menu, .ps-parts .ps-feat-menu:has([aria-expanded="true"]) { opacity: 1; }
+@media (hover: none) { .ps-parts .ps-feat-menu { opacity: 1; } }
+
+/* ---------- toolbar (W2) ---------- */
+.ps-studio > .studio-toolbar > .ui-toolbar { flex: 1 1 auto; min-width: 0; }
+/* Kernel tools in a local document: dimmed, still focusable and openable; the tooltip says why. */
+/*
+ * Feature-class colour on toolbar glyphs (featureClass.ts), at rest and on
+ * hover; a split button carries the class on its wrapper. Disabled tools keep
+ * the one disabled colour, so a hue never reads as "available".
+ */
+.ps-toolbar .ui-tb-btn.fc:not([aria-disabled="true"]) .ui-tb-icon,
+.ps-toolbar .ui-tb-split.fc .ui-tb-btn:not([aria-disabled="true"]) .ui-tb-icon { color: var(--fc); --icon-accent: var(--fc); }
+.ps-tool-server .ui-tb-icon { opacity: 0.55; }
+.ps-tool-server .ui-tb-label { color: var(--text-secondary); }
+/*
+ * The next step (IA.md 2.4). A bar under the tool the hint names, in the one colour kept for the thing that will
+ * respond (an ink box on Sheet, where volt has no edge), and the hint in words at the end of the strip.
+ */
+.ps-toolbar .ui-tb-btn.is-next,
+.ps-toolbar .ui-tb-split.is-next { box-shadow: inset 0 -2px 0 var(--accent-border); }
+.ps-toolbar .ui-tb-split.is-next:hover { box-shadow: inset 0 0 0 1px var(--border), inset 0 -2px 0 var(--accent-border); }
+/*
+ * Over the free end of the tool row, not in the trailing slot: the slot's width comes out of the tools' (StudioToolbar
+ * useRoomAtEnd). Down the side of the window it stays in the flow.
+ */
+.ps-next { display: inline-flex; align-items: center; margin-right: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-md); }
+.ps-toolbar .ui-tb-trailing { position: relative; }
+.ps-toolbar .ps-next { position: absolute; right: calc(100% + var(--sp-1)); top: 50%; transform: translateY(-50%); margin-right: 0; white-space: nowrap; }
+.ps-toolbar .ps-next[hidden] { display: none; }
+.ps-toolbar.is-vertical .ps-next { position: static; transform: none; margin-right: var(--sp-2); }
+.ps-next .ui-tb-btn:first-child { flex: 0 1 auto; min-width: 0; }
+.ps-next .ui-tb-btn { height: calc(var(--control-lg) - 4px); min-width: calc(var(--control-lg) - 4px); font-weight: var(--weight-regular); }
+.ps-next .ui-tb-btn:first-child { max-width: 320px; }
+.ps-next .ui-tb-btn:first-child .ui-tb-label { overflow: hidden; text-overflow: ellipsis; }
+.ps-next .ps-next-hide { width: var(--hit-min); min-width: var(--hit-min); color: var(--text-tertiary); border-radius: 0 var(--r-md) var(--r-md) 0; }
+.ps-next .ps-next-hide .ui-tb-icon { width: 14px; height: 14px; }
+.ps-chip { display: inline-flex; align-items: center; margin-right: var(--sp-1); border-radius: var(--r-full); }
+.ps-find { width: 320px; padding: var(--sp-2); }
+.ps-find-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; max-height: 320px; overflow: auto; }
+.ps-find-row {
+  display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row-h); padding: 0 var(--sp-2);
+  border-radius: var(--r-md); color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); cursor: pointer;
+}
+.ps-find-row > svg { flex: none; color: var(--text-secondary); }
+.ps-find-row.is-active { background: var(--bg-hover); }
+.ps-find-row[aria-disabled="true"] { color: var(--text-secondary); }
+.ps-find-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-find-why { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-tertiary); font-size: var(--text-xs); }
+.ps-find-none { padding: var(--sp-2); color: var(--text-tertiary); font-size: var(--text-sm); }
+/* In a sketch the toolbar row hosts the Sketcher's own bar (C3 toolbarHost). */
+.ps-sketch-bar { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; height: 100%; }
+.ps-sketch-bar > .sketch-toolbar { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; background: none; }
+.ps-sketch-statusbar { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; padding: 0 var(--sp-2); }
+.ps-sketch-statusbar > .sketch-status { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+
+/* ---------- status bar (W2) ---------- */
+.ps-status-slot { display: inline-flex; align-items: center; min-width: 0; }
+.ps-status-subject { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--text); }
+.ps-status-subject.is-hover { color: var(--text-secondary); }
+.ps-status-what { min-width: 0; }
+.ps-status-readout { display: inline-flex; align-items: center; gap: var(--sp-1_5); flex: none; }
+.ps-status-key { color: var(--text-tertiary); }
+.ps-next .ui-status-icon { color: var(--warning); }
+
+/* ---------- canvas islands (W2) ---------- */
+.ps-island {
+  position: absolute; z-index: var(--z-island);
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--bg-raised); box-shadow: var(--shadow-md); color: var(--text);
+  --ui-badge-ring: var(--bg-raised);
+}
+.ps-filter { left: 50%; bottom: var(--sp-3); display: flex; align-items: center; gap: 2px; padding: var(--sp-1); transform: translateX(-50%); }
+.ps-filter.is-picking { gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); font-size: var(--text-sm); line-height: var(--text-sm-lh); color: var(--text-secondary); white-space: nowrap; }
+.ps-filter.is-picking > svg { flex: none; color: var(--accent-text); }
+.ps-mini { left: 0; top: 0; display: flex; align-items: center; gap: 2px; padding: var(--sp-1); animation: ps-island-in var(--dur-3) var(--ease-out); }
+.ps-mini-sep { width: 1px; align-self: stretch; margin: var(--sp-1) 2px; background: var(--border); }
+.ps-hint {
+  left: 0; top: 0; display: flex; align-items: center; gap: var(--sp-2); max-width: min(380px, calc(100% - 16px));
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); font-size: var(--text-sm); line-height: var(--text-sm-lh);
+  animation: ps-island-in var(--dur-3) var(--ease-out);
+}
+.ps-hint-text { min-width: 0; }
+@keyframes ps-island-in { from { opacity: 0; } }
+
+/* Values on the model while a dialog previews (UX-E). */
+.ps-labels { position: absolute; inset: 0; z-index: var(--z-canvas-overlay); pointer-events: none; overflow: hidden; }
+.ps-labels-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ps-arrow-line { stroke: var(--accent-text); stroke-width: 1.5; }
+.ps-arrow-head { fill: var(--accent-text); }
+.ps-value-chip {
+  position: absolute; left: 0; top: 0; padding: 1px var(--sp-1_5);
+  border: 1px solid var(--accent-text); border-radius: var(--r-sm); background: var(--bg-raised);
+  color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium); white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+}
+
+/* The empty Component (plan §4.6 item 11). */
+.ps-start { position: absolute; inset: 0; z-index: var(--z-island); display: flex; align-items: center; justify-content: center; padding: var(--sp-6); pointer-events: none; }
+.ps-start-card {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); max-width: 420px; padding: var(--sp-6);
+  border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--bg-raised); box-shadow: var(--shadow-md);
+  text-align: center; pointer-events: auto;
+}
+/* In the feature list (IA.md 5.3): a ruled block under the planes, not a card over them. */
+.ps-start.is-docked { position: static; display: block; padding: var(--sp-2) var(--sp-2) var(--sp-3); pointer-events: auto; }
+.ps-start.is-docked .ps-start-card { align-items: flex-start; gap: var(--sp-1_5); max-width: none; padding: var(--sp-3) var(--sp-3) var(--sp-3); border-radius: var(--r-lg); background: transparent; box-shadow: none; text-align: left; }
+.ps-start.is-docked .ps-start-icon { display: none; }
+.ps-start.is-docked .ps-start-title { font-size: var(--text-lg); line-height: var(--text-lg-lh); padding-right: var(--sp-6); }
+.ps-start.is-docked .ps-start-text { font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-start.is-docked .ps-start-actions { justify-content: flex-start; }
+.ps-start-close { position: absolute; top: var(--sp-2); right: var(--sp-2); }
+.ps-start-icon { color: var(--accent-text); }
+.ps-start-title { margin: 0; font-size: var(--text-xl); line-height: var(--text-xl-lh); font-weight: var(--weight-semibold); }
+.ps-start-text { margin: 0; color: var(--text-secondary); font-size: var(--text-md); line-height: var(--text-md-lh); }
+.ps-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+.ps-start-note { margin: var(--sp-2) 0 0; color: var(--text-tertiary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+
+/* ---------- tablet (D-23: 600 to 1023 px): the feature dialog becomes a bottom sheet ---------- */
+@media (max-width: 1023px) {
+  .ps-canvas > .ps-dialog.ui-floating {
+    top: auto; bottom: 0; left: 0; right: 0;
+    width: 100% !important; max-width: none; max-height: 60vh;
+    transform: none !important;
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+  }
+  .ps-filter { bottom: calc(var(--sp-3) + 0px); }
+}
+@media (prefers-reduced-motion: reduce) { .ps-mini, .ps-hint { animation: none; } }
+@media (forced-colors: active) { .ps-value-chip { border-color: CanvasText; } }
+
+/* Features and Parts each scroll; a splitter sets the Parts pane's height (persisted). */
+.ps-left > .ps-parts.has-split {
+  flex: none;
+  height: var(--ps-bodies-h, 168px);
+  max-height: calc(100% - 7.5rem);
+  min-height: 88px;
+}
+.ps-tree-split {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: 8px;
+  margin: -4px 0;
+  cursor: row-resize;
+  touch-action: none;
+}
+.ps-tree-split::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 2px;
+  background: transparent;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+.ps-tree-split:hover::after,
+.ps-left.is-splitting .ps-tree-split::after { background: var(--accent-solid); }
+.ps-tree-split:focus-visible { outline: none; }
+.ps-tree-split:focus-visible::after { top: 2px; height: 4px; background: var(--focus-ring); }
+.ps-left.is-splitting { user-select: none; cursor: row-resize; }
+@media (forced-colors: active) {
+  .ps-tree-split:hover::after,
+  .ps-tree-split:focus-visible::after,
+  .ps-left.is-splitting .ps-tree-split::after { background: Highlight; }
+}
+
+/*
+ * On a tablet an open dock floats over the right of the canvas (DockHost); the filter island, centred on the
+ * whole canvas, would sit half under it. It moves to the left of the canvas, clear of the axis triad.
+ */
+.sh-doc-body:has(.ui-dock.is-overlay.is-right:not(.is-collapsed) .ui-dock-frame) .ps-filter {
+  left: calc(var(--sp-3) + 56px);
+  transform: none;
+}
+
+/* "Select other": what a click takes under the pointer, and how to step to the next (PickLabel.tsx). */
+.ps-pick-label {
+  position: absolute; left: 0; top: 0; z-index: var(--z-canvas-overlay); pointer-events: none;
+  display: flex; flex-direction: column; gap: 1px; max-width: 360px;
+  padding: var(--sp-1) var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--bg-raised); box-shadow: var(--shadow-sm);
+  font-size: var(--text-sm); line-height: var(--text-sm-lh); white-space: nowrap;
+}
+.ps-pick-label[hidden] { display: none; }
+.ps-pick-label-title { color: var(--text); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; }
+.ps-pick-label-detail { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
+@media (forced-colors: active) { .ps-pick-label { border-color: CanvasText; } }
+
+/* Rebuild time popover (StudioStatus RebuildTime): where the time from request to drawn went. */
+.ps-timing { min-width: 260px; }
+.ps-timing-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ps-timing-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-timing-table th { padding: var(--sp-0_5) 0; font-weight: var(--weight-regular); text-align: left; color: var(--text-secondary); }
+.ps-timing-table td { padding: var(--sp-0_5) 0 var(--sp-0_5) var(--sp-3); text-align: right; white-space: nowrap; color: var(--text); }
+.ps-timing-table tr.is-sub th { padding-left: var(--sp-3); color: var(--text-tertiary); }
+.ps-timing-table tr.is-sub td { color: var(--text-secondary); }
+.ps-timing-table tr.is-total th,
+.ps-timing-table tr.is-total td { padding-top: var(--sp-1_5); border-top: 1px solid var(--border); font-weight: var(--weight-semibold); color: var(--text); }
+.ps-timing-notes { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); line-height: var(--text-sm-lh); color: var(--text-secondary); }
+
+/* The colour key above the feature list (FeatureLegend.tsx). */
+.ps-legend {
+  margin: var(--sp-1) var(--sp-2) var(--sp-2);
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+}
+.ps-legend-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ps-legend-title { margin: 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); color: var(--text); }
+.ps-legend-list { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: grid; gap: var(--sp-1); }
+.ps-legend-item { display: flex; align-items: flex-start; gap: var(--sp-1_5); }
+.ps-legend-item > svg { flex: none; margin-top: 1px; }
+.ps-legend-text { display: flex; flex-direction: column; min-width: 0; }
+.ps-legend-label { font-size: 12px; line-height: 1.3; font-weight: var(--weight-medium); }
+.ps-legend-examples { font-size: 11px; line-height: 1.3; color: var(--text-secondary); }
+.ps-legend-foot { margin: var(--sp-1_5) 0 0; font-size: 11px; line-height: 1.3; color: var(--text-secondary); }

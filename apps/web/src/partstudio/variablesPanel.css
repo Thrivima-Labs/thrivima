@@ -1,0 +1,24 @@
+/* The Variables dock panel (VariablesPanel.tsx). */
+.ps-vars-panel { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+.ps-vars-table th, .ps-vars-table td { padding-left: var(--sp-1); padding-right: var(--sp-1); }
+.ps-vars-table thead th { font-size: var(--text-xs); color: var(--text-secondary); font-weight: var(--weight-medium); }
+.ps-var-name { font-weight: var(--weight-medium); text-align: left; white-space: nowrap; }
+.ps-var-expr { width: 100%; min-width: 72px; }
+.ps-var-expr .ui-input, .ps-var-expr input { min-width: 0; }
+.ps-var-expr .ui-input { width: 100%; }
+.ps-var-unit { color: var(--text-secondary); }
+.ps-var-error { color: var(--danger); font-size: var(--text-sm); }
+.ps-var-error > svg { vertical-align: -2px; margin-right: var(--sp-1); }
+.ps-var-used { border-radius: var(--r-sm); padding: 0 var(--sp-1); }
+.ps-var-unused { color: var(--text-tertiary); }
+.ps-var-actions { width: 1px; }
+
+.ps-var-add { display: flex; flex-direction: column; gap: var(--sp-1); }
+.ps-var-add-row { display: flex; align-items: center; gap: var(--sp-1); }
+.ps-var-add-row > .ui-input { flex: 1 1 0; min-width: 0; }
+.ps-var-eq { color: var(--text-secondary); }
+.ps-var-add-note { display: flex; align-items: center; gap: var(--sp-1); margin: 0; min-height: var(--text-sm-lh); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-var-add-note.is-issue { color: var(--danger); }
+button.ps-var-used.is-link { border: 0; background: none; font: inherit; color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; min-width: 24px; min-height: 24px; }
+button.ps-var-used.is-link:hover { background: var(--bg-hover); }
+button.ps-var-used.is-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

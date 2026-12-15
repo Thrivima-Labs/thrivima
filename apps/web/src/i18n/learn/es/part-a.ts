@@ -1,0 +1,11 @@
+import p01 from "./part-a-01";
+import p02 from "./part-a-02";
+import p03 from "./part-a-03";
+import p04 from "./part-a-04";
+import p05 from "./part-a-05";
+import p06 from "./part-a-06";
+import p07 from "./part-a-07";
+import p08 from "./part-a-08";
+import p09 from "./part-a-09";
+const part: Record<string, string> = { ...p01, ...p02, ...p03, ...p04, ...p05, ...p06, ...p07, ...p08, ...p09 };
+export default part;

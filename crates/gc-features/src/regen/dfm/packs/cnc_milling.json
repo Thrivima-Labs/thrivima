@@ -1,0 +1,25 @@
+{
+  "id": "cnc_milling",
+  "version": 1,
+  "label": "CNC milling",
+  "default_material": "metal",
+  "material_aliases": { "steel": "metal", "stainless steel 304": "metal", "aluminium 6061": "metal", "brass": "metal", "copper": "metal", "titanium ti-6al-4v": "metal", "abs": "plastic", "pla": "plastic", "petg": "plastic", "nylon pa12": "plastic", "polycarbonate": "plastic", "acetal (pom)": "plastic", "wood (oak)": "plastic" },
+  "materials": {
+    "metal": { "wall_min": 0.8 },
+    "plastic": { "wall_min": 1.5 }
+  },
+  "rules": {
+    "cutter_diameter": { "value": 6.0, "unit": "mm", "severity": "info", "label": "Smallest end mill (no CAM tool library)", "source": "typical", "guideline": "The smallest flat end mill in the document's CAM tool library is used when there is one" },
+    "corner_radius_vs_tool": { "value": 1.0, "unit": "ratio", "severity": "error", "label": "Inside corner radius / cutter radius", "source": "physical", "guideline": "Inside vertical corners need a radius at least the cutter's (a little more cuts cleaner)" },
+    "corner_radius_depth_ratio": { "value": 0.333333, "unit": "ratio", "severity": "warning", "label": "Inside corner radius / cavity depth", "source": "hubs_cnc", "guideline": "Inside corner radius 1/3 of the cavity depth or larger" },
+    "reach_ratio_max": { "value": 4.0, "unit": "ratio", "severity": "warning", "label": "Cavity depth / tool diameter", "source": "hubs_cnc", "guideline": "End mills cut about 3–4× their diameter deep; deeper needs long-reach tools" },
+    "hole_depth_ratio_rec": { "value": 4.0, "unit": "ratio", "severity": "warning", "label": "Hole depth / Ø (recommended)", "source": "hubs_cnc", "guideline": "Holes up to 4× their diameter deep; 10× is typical, more needs special drills" },
+    "hole_depth_ratio_max": { "value": 10.0, "unit": "ratio", "severity": "error", "label": "Hole depth / Ø (typical maximum)", "source": "hubs_cnc", "guideline": "Past 10× the diameter needs special drills" },
+    "wall_min": { "per_material": true, "unit": "mm", "severity": "error", "label": "Minimum wall", "source": "hubs_cnc", "guideline": "Walls at least 0.8 mm in metal, 1.5 mm in plastic" },
+    "inaccessible_area_max": { "value": 0.0, "unit": "mm²", "severity": "error", "label": "Area the tool cannot reach", "source": "typical", "guideline": "Every face must be reachable from a setup direction (3-axis)" },
+    "tap_wall_ratio": {"value": 0.5, "unit": "ratio", "severity": "warning", "label": "Wall around a tapped hole / thread Ø", "source": "typical", "guideline": "Leave at least half the thread's diameter of material around a tapped hole (R8, typical)"},
+    "thread_engagement_steel": {"value": 1.0, "unit": "ratio", "severity": "warning", "label": "Thread engagement / Ø in steel", "source": "typical", "guideline": "Engage at least 1× d in steel (1–1.5× d is the usual rule of thumb)"},
+    "thread_engagement_soft": {"value": 2.0, "unit": "ratio", "severity": "warning", "label": "Thread engagement / Ø in aluminium, brass, plastic", "source": "typical", "guideline": "Engage about 2× d in aluminium, brass, copper and plastics, which strip before the screw breaks"},
+    "tap_runout_pitches": {"value": 2.0, "unit": "pitches", "severity": "warning", "label": "Drill below a blind thread (pitches)", "source": "typical", "guideline": "A tap's lead chamfer needs about 2 pitches of drilled hole below the full thread, unless the thread has a relief"}
+  }
+}

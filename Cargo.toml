@@ -1,0 +1,71 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "services/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Small, fast WASM: used by `crates/gc-wasm` builds.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+panic = "abort"
+strip = "debuginfo"
+
+# Drawings are not hot code; favour size.
+[profile.wasm.package.gc-drawing]
+opt-level = "z"
+
+# CAM toolpath tests run whole programs (adaptive clearing, simulation):
+# optimise gc-cam and its polygon engine even in dev builds.
+[profile.dev.package.gc-cam]
+opt-level = 3
+[profile.dev.package.i_overlay]
+opt-level = 3
+# FEA tests solve real meshes (tens of thousands of tetrahedra): optimise
+# gc-fea in dev builds too, so the analytic tests and the timing test mean something.
+[profile.dev.package.gc-fea]
+opt-level = 3
+
+# The CAM module is lazy but counts against the lazy budget; favour size.
+[profile.wasm.package.gc-cam]
+opt-level = "z"
+[profile.wasm.package.i_overlay]
+opt-level = "z"
+[profile.wasm.package.serde_json]
+opt-level = "z"
+# The feature catalogue (every kind's parameters, labels and help) is built
+# once at start; it is cold code that grows with each feature, so favour size.
+# The hot paths (gc-sketch solver, gc-scad, Manifold) keep opt-level "s".
+[profile.wasm.package.gc-core]
+opt-level = "z"
+# BOM views and formula columns, and the facade's JS marshalling: cold.
+[profile.wasm.package.gc-bom]
+opt-level = "z"
+[profile.wasm.package.gc-wasm]
+opt-level = "z"
+# The OpenSCAD interpreter runs in the worker, never during a drag: "z" saves
+# 51 KiB of gc_wasm for ~3-9 % slower evaluation (merge train 2026-11-17).
+# gc-assembly stays "s": at "z" a 16-link drag went from 6 to 13.5 ms.
+[profile.wasm.package.gc-scad]
+opt-level = "z"
+# OpenSCAD text(): font parsing and shaping run once per text() call, never
+# during a drag.
+[profile.wasm.package.rustybuzz]
+opt-level = "z"
+[profile.wasm.package.ttf-parser]
+opt-level = "z"

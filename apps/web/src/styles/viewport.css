@@ -1,0 +1,224 @@
+/* 3D viewport chrome. */
+/* The background gradient is drawn in the scene (plan section 3.3); the colour here only shows before the first frame. */
+.viewport-frame { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.viewport { flex: 1; min-height: 0; position: relative; background: var(--viewport-bottom); touch-action: none; }
+.viewport canvas { display: block; }
+/* The canvas is a keyboard control (plan §3.9): its ring sits inside, so the panels around it never clip it. */
+.viewport canvas:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Focused by a click or a touch: no ring until a key is used on it. */
+.viewport canvas:focus:not(:focus-visible), .viewport canvas[data-pointer-focus]:focus-visible { outline: none; }
+
+/* The point an orbit turns about (plan §3.9): an 8 px accent dot with a ring that reads on any part colour. */
+.vp-pivot {
+  position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none;
+  width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
+  background: var(--accent-solid);
+  box-shadow: 0 0 0 1.5px var(--viewport-top), 0 0 0 2.5px color-mix(in srgb, var(--accent-solid) 35%, transparent);
+}
+@media (forced-colors: active) {
+  .vp-pivot { background: Highlight; box-shadow: 0 0 0 1.5px Canvas; }
+}
+
+/*
+ * The orientation block's frame and the row under it (DESIGN-SYSTEM.md section 3).
+ * The block and the plate behind it are drawn in the canvas; this places the
+ * bezel round them, the four frame controls on its corners and the readout.
+ */
+.vp-controls {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-1);
+  padding: 12px;
+  pointer-events: none;
+}
+.vp-ob { position: relative; width: 144px; height: 144px; }
+.vp-ob-bezel { position: absolute; inset: 0; width: 144px; height: 144px; overflow: visible; }
+/* The ring is the handle: its 10 px band takes the press, the middle stays the canvas's (the block is drawn there). */
+.vp-ob-band { fill: none; stroke: color-mix(in srgb, var(--bg-raised) 94%, transparent); stroke-width: 10; pointer-events: stroke; cursor: grab; touch-action: none; }
+.vp-ob-band:active { cursor: grabbing; }
+.vp-ob-rim { fill: none; stroke: var(--border-control); stroke-width: 1; pointer-events: none; }
+.vp-ob-card { pointer-events: none; }
+.vp-ob-tick { stroke: var(--text-tertiary); stroke-width: 1; }
+.vp-ob-tick.is-mid { stroke: var(--text-secondary); }
+.vp-ob-tick.is-major { stroke: var(--text); stroke-width: 1.5; }
+.vp-ob-front { fill: var(--text); }
+/* The fixed index the card turns under: ink, with a line of the stage round it so it reads on the ring and off it. */
+.vp-ob-index { fill: var(--text); stroke: var(--bg-app); stroke-width: 1; paint-order: stroke; pointer-events: none; }
+/* Where a click on the hovered facet would turn to: volt, and a diamond, so it is not the index by colour alone. */
+.vp-ob-mark { pointer-events: none; }
+.vp-ob-mark > path { fill: var(--accent-solid); stroke: var(--accent-ink); stroke-width: 1; }
+/* The block as a tab stop: the canvas keeps the pointer, a key user gets a ring inside the bezel. */
+.vp-ob-block.vp-cube-slot {
+  position: absolute; inset: 15px; width: auto; height: auto; padding: 0; border: 0; border-radius: var(--r-full);
+  background: none; pointer-events: none;
+}
+.vp-ob-block:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; }
+.vp-ob-btn, .vp-roll, .vp-view-row, .vp-view-row > * { pointer-events: auto; }
+.vp-ob-btn, .vp-roll {
+  position: absolute;
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  border: 1px solid var(--border-control);
+}
+.vp-home { top: 0; left: 0; }
+.vp-fit { top: 0; right: 0; }
+.vp-section { bottom: 0; left: 0; }
+.vp-grid { bottom: 0; right: 0; }
+/* The view as a value, under the bezel; at a pole the two roll arrows sit either side of it. */
+.vp-ob-read { display: flex; align-items: center; justify-content: center; gap: var(--sp-1); width: 144px; min-height: 24px; }
+.vp-ob-read > .vp-roll { position: static; }
+.vp-ob-readout {
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  color: var(--text);
+  font-size: var(--text-xs);
+  line-height: 20px;
+  white-space: nowrap;
+}
+/* Hovering a facet: the readout names where a click would go, boxed in volt, the destination mark's colour. */
+.vp-ob-readout.is-preview { border-color: var(--accent-border); background: var(--accent-solid); color: var(--accent-ink); }
+.vp-view-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  box-shadow: var(--shadow-md);
+}
+/* Phones (docs/design/mobile-chat.md §4.5): one View button instead of the block, top right, with the islands. */
+.vp-phone-view { position: absolute; top: var(--sp-2); right: var(--sp-2); z-index: var(--z-island); }
+.vp-phone-view > .ui-btn {
+  border-color: var(--border-control);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--bg-raised) 90%, transparent);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-md);
+}
+.viewing-badge { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); background: var(--warning); color: var(--bg-panel); padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+.viewport-labels { position: absolute; inset: 0; pointer-events: none; }
+
+/* Section view on (viewport/SectionBadge.tsx): what is drawn is not the whole model, and one click shows it again. */
+.vp-section-badge {
+  position: absolute; left: 50%; transform: translateX(-50%); z-index: 3;
+  display: flex; align-items: center; gap: var(--sp-1);
+  max-width: calc(100% - 2 * var(--sp-3));
+  padding: 2px 4px 2px var(--sp-3); min-height: 28px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-md);
+  color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); white-space: nowrap;
+}
+.vp-section-badge.is-picking { border-color: var(--accent-solid); }
+.vp-section-badge > svg { color: var(--accent-text); flex: none; margin-right: var(--sp-1); }
+.vp-section-text { margin-right: var(--sp-1); }
+
+/* Floating live distance pill beside the 3D section drag arrow (viewport/sectionGizmo.ts). */
+.vp-section-arrow-tip {
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+.vp-section-arrow-tip.is-dragging {
+  border-color: var(--select);
+  background: var(--select);
+  color: var(--cube-hover-ink);
+}
+/* Coordinate top-center canvas pills using margin-top (SectionBadge sets inline top: 12 + insets.top). */
+.studio-view:has(> .ui-studio-pull) .vp-section-badge { margin-top: 48px; }
+.ps-canvas:has(> .ps-r6-ctx.is-off) .vp-section-badge { margin-top: calc(var(--control-sm, 24px) + var(--sp-3)); }
+.ps-canvas:has(> .ps-r6-ctx:not(.is-off)) .vp-section-badge { margin-top: 52px; }
+.studio-view:has(> .ui-studio-pull) .ps-canvas:has(> .ps-r6-ctx.is-off) .vp-section-badge { margin-top: calc(48px + var(--control-sm, 24px) + var(--sp-3)); }
+.studio-view:has(> .ui-studio-pull) .ps-canvas:has(> .ps-r6-ctx:not(.is-off)) .vp-section-badge { margin-top: 108px; }
+.viewport-frame:has(.sk-tool-options) .vp-section-badge { margin-top: 40px; }
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  .viewport-frame:has(.sk-chip) .vp-section-badge { margin-top: 48px; }
+  .viewport-frame:has(.sk-chip):has(.sk-tool-options) .vp-section-badge { margin-top: 96px; }
+}
+
+/* Corner axis triad: the axes are drawn in the canvas, the letters here. */
+.vp-triad { position: absolute; pointer-events: none; }
+.vp-triad-label {
+  position: absolute; left: 0; top: 0;
+  font: 600 11px/1 var(--font-ui); letter-spacing: 0;
+  text-shadow: 0 0 2px var(--viewport-bottom), 0 0 2px var(--viewport-bottom);
+}
+.vp-triad-x { color: var(--axis-x); }
+.vp-triad-y { color: var(--axis-y); }
+.vp-triad-z { color: var(--axis-z); }
+
+/* Box selection (C1 onBoxSelect): a solid window dragged rightwards, a dashed crossing leftwards. */
+.vp-box {
+  position: absolute; pointer-events: none; z-index: 1;
+  border: 1px solid var(--accent-text); background: var(--accent-soft); border-radius: 1px;
+}
+.vp-box.is-crossing { border-style: dashed; }
+
+/* Origin plane names and the origin dot (plan section 3.8). */
+.vp-plane-label {
+  pointer-events: none; padding: 4px 6px;
+  font: 600 11px/1 var(--font-ui); letter-spacing: 0; color: var(--accent-text);
+  text-shadow: 0 0 2px var(--viewport-bottom), 0 0 3px var(--viewport-bottom);
+  white-space: nowrap;
+}
+.vp-plane-label.is-highlighted { color: var(--text); }
+.vp-origin-dot {
+  pointer-events: none; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--text-secondary); box-shadow: 0 0 0 1px var(--viewport-bottom);
+}
+
+/* Labels on the connector triads (viewport/mateTriads.ts): the Assembly's mates and the Component's Mate dialog. pointer-events stay off so a name never steals a face click. */
+.mate-marker {
+  pointer-events: none;
+  font: var(--weight-medium) var(--text-xs) / var(--text-xs-lh) var(--font-ui);
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--bg-raised) 90%, transparent);
+  color: var(--text);
+  white-space: nowrap;
+}
+.mate-marker.is-a { color: var(--select); }
+.mate-marker.is-b { color: var(--select-2); }
+.mate-marker.is-error { color: var(--danger); }
+.mate-marker.is-pending { border: 1px dashed var(--border); }
+
+/* Snap points of a Component Mate pick (viewport/snapPoints.ts): a dot per place a click could take; the one it takes is larger and named. */
+.snap-point {
+  pointer-events: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  border: 1.5px solid var(--preselect);
+  box-sizing: border-box;
+}
+.snap-point.is-on { width: 11px; height: 11px; background: var(--preselect); border-color: var(--bg-raised); z-index: 1; }
+.snap-point-label {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  font: var(--weight-medium) var(--text-xs) / var(--text-xs-lh) var(--font-ui);
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--bg-raised) 90%, transparent);
+  color: var(--text);
+  white-space: nowrap;
+}
+@media (forced-colors: active) { .snap-point { border-color: CanvasText; } .snap-point.is-on { background: Highlight; } }

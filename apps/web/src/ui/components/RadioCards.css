@@ -1,0 +1,80 @@
+/* Radio cards (plan section 2.5 forms; requested by S6, used for mate types). */
+.ui-radio-cards {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ui-radio-cards-legend {
+  margin: 0 0 var(--sp-1_5);
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+}
+.ui-radio-cards-list { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.ui-radio-cards[data-layout="grid"] .ui-radio-cards-list {
+  display: grid;
+  grid-template-columns: repeat(var(--ui-radio-columns, 2), minmax(0, 1fr));
+  gap: var(--sp-1_5);
+}
+
+.ui-radio-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: var(--control-lg);
+  padding: var(--sp-1_5) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+.ui-radio-cards[data-layout="grid"] .ui-radio-card { align-items: flex-start; padding: var(--sp-2); }
+.ui-radio-card:hover:not([data-disabled]) { border-color: var(--border-control); background: var(--bg-hover); }
+.ui-radio-card[data-checked] { border-color: var(--on-solid); background: var(--bg-selected); }
+.ui-radio-card[data-checked]:hover { border-color: var(--on-solid); background: var(--bg-selected); }
+/* The whole card carries the keyboard ring; the mark inside does not repeat it. */
+.ui-radio-card:has(> .ui-radio-card-input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ui-radio-card[data-disabled] { color: var(--text-disabled); cursor: default; }
+
+/* A 16 px radio mark: a ring, and a ring around a dot when chosen (a shape, not only a colour). */
+.ui-radio-card-input {
+  appearance: none;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin: 0;
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-full);
+  background: var(--bg-input);
+  cursor: inherit;
+}
+.ui-radio-card-input:focus-visible { outline: none; }
+.ui-radio-card-input:checked { border: 5px solid var(--on-solid); background: var(--on-ink); }
+.ui-radio-card-input:disabled { border-color: var(--text-disabled); background: transparent; }
+.ui-radio-cards[data-layout="grid"] .ui-radio-card-input { margin-top: 2px; }
+
+.ui-radio-card-icon { display: inline-grid; flex: none; place-items: center; color: var(--text-secondary); }
+.ui-radio-card[data-checked] .ui-radio-card-icon { color: var(--text); }
+.ui-radio-card[data-disabled] .ui-radio-card-icon { color: var(--text-disabled); }
+.ui-radio-card-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.ui-radio-card-label { overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+.ui-radio-card-note { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.ui-radio-card[data-disabled] .ui-radio-card-note { color: var(--text-tertiary); }
+.ui-radio-card-meta { flex: none; margin-left: auto; padding-left: var(--sp-2); color: var(--text); }
+.ui-radio-card[data-disabled] .ui-radio-card-meta { color: var(--text-disabled); }
+
+@media (forced-colors: active) {
+  .ui-radio-card[data-checked] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .ui-radio-card-input { forced-color-adjust: none; border-color: CanvasText; background: Canvas; }
+  .ui-radio-card-input:checked { border-color: Highlight; background: Canvas; }
+}

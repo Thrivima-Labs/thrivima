@@ -1,0 +1,24 @@
+[package]
+name = "gc-assembly"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["interference"]
+# Mesh interference / clearance via parry3d-f64 (Apache-2.0).
+interference = ["dep:parry3d-f64"]
+
+[dependencies]
+nalgebra = "0.35.0"
+nalgebra-sparse = "0.12.0"
+parry3d-f64 = { version = "0.31.1", optional = true, default-features = false, features = ["required-features", "std", "alloc"] }
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+serde_json = "1.0.154"
+
+[lints]
+workspace = true

@@ -1,0 +1,8 @@
+@graphicad/mcp
+Copyright 2026 The GraphiCAD authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The published package bundles third-party software under their own licences
+(fflate and three.js under MIT, manifold-3d under Apache-2.0); their notices
+are in THIRD_PARTY_NOTICES.md.

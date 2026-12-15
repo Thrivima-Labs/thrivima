@@ -1,0 +1,58 @@
+/* Team › Webhooks (Webhooks.tsx). Layout comes from styles/admin.css (ad-*). */
+
+.wh-url {
+  display: inline-block;
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm, 13px);
+}
+
+.wh-last {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.wh-actions {
+  white-space: nowrap;
+}
+
+.wh-events {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.wh-events > legend {
+  margin-bottom: var(--sp-2);
+  font-weight: var(--weight-medium);
+}
+
+.wh-detail {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+
+.wh-detail-title {
+  margin: 0;
+  font-weight: var(--weight-medium);
+}
+
+.wh-pre {
+  max-height: 320px;
+  margin: 0;
+  padding: var(--sp-3);
+  overflow: auto;
+  border-radius: var(--r-md);
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

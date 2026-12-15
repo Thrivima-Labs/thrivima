@@ -1,0 +1,307 @@
+/*
+ * The mobile & tablet chat bar and Tools sheet (PhoneChatBar.tsx, ToolsSheet.tsx).
+ *
+ * Phone portrait: an in-flow 64 px bottom dock housing a Gemini/ChatGPT-style
+ * pill composer, so the canvas never resizes when the chat expands into a sheet.
+ * Phone landscape: a floating pill at bottom-right expanding to a right sheet.
+ * Tablet (600–1023 px): a floating centered pill over the lower canvas that
+ * expands into a right-side floating chat drawer beside the DockRail.
+ */
+.phone-chat {
+  --phone-chat-row: 64px;
+  --phone-chat-safe: env(safe-area-inset-bottom, 0px);
+  --phone-chat-room: calc(100dvh - var(--ui-sheet-top, 0px) - var(--phone-chat-safe));
+  position: relative;
+  /* Above the canvas islands, so what grows up from the bar covers them; under the sheets. */
+  z-index: var(--z-floating-dialog);
+  flex: none;
+  height: calc(var(--phone-chat-row) + var(--phone-chat-safe));
+  padding-bottom: var(--phone-chat-safe);
+  background: var(--bg-panel);
+  box-shadow: 0 -1px 0 var(--border-subtle);
+}
+.phone-chat-layer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: var(--phone-chat-row);
+  background: var(--bg-panel);
+  outline: none;
+}
+.phone-chat-layer > :last-child { flex: 1 1 auto; min-height: 0; }
+.phone-chat[data-state="expanded"] .phone-chat-layer {
+  position: fixed;
+  left: env(safe-area-inset-left, 0px);
+  right: env(safe-area-inset-right, 0px);
+  bottom: 0;
+  height: calc(max(300px, var(--phone-chat-room) * 0.62) + var(--phone-chat-safe));
+  max-height: calc(var(--phone-chat-room) + var(--phone-chat-safe));
+  padding-bottom: var(--phone-chat-safe);
+  border-top: 1px solid var(--border-control);
+  border-radius: 20px 20px 0 0;
+  background: color-mix(in srgb, var(--bg-panel) 97%, transparent);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--shadow-lg);
+  transition: height var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out);
+  will-change: transform;
+}
+.phone-chat[data-state="expanded"][data-snap="full"] .phone-chat-layer { height: calc(var(--phone-chat-room) + var(--phone-chat-safe)); }
+.phone-chat-layer.is-dragging { transition: none; }
+.phone-chat-handle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.phone-chat-layer.is-dragging .phone-chat-handle { cursor: grabbing; }
+.phone-chat-handle:active .ui-sheet-grip,
+.phone-chat-layer.is-dragging .ui-sheet-grip { background: var(--accent-solid); }
+.phone-chat-handle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* Rows the host draws itself: an element without an Assistant, the panel loading, or failed. */
+.phone-chat-row { display: flex; align-items: center; gap: var(--sp-1_5); height: var(--phone-chat-row); padding: 0 var(--sp-2); }
+.phone-chat-handle[hidden], .phone-chat-row[hidden] { display: none; }
+.phone-chat-tools {
+  flex: none;
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.phone-chat-tools:hover:not([aria-disabled="true"]),
+.phone-chat-tools[aria-expanded="true"] {
+  border-color: var(--border-control);
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.phone-chat-tools[aria-expanded="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.phone-chat-ask { flex: 1 1 auto; min-width: 0; border-radius: var(--r-full); }
+.phone-chat-wait { flex: 1 1 auto; height: 48px; border: 1px solid var(--border); border-radius: 24px; background: var(--bg-raised); }
+.phone-chat-note { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+
+/* With the classic element strip under the bar, the strip holds the safe area (it hides for the keyboard). */
+@media not all and (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  html:not([data-kb])[data-layout-etabs="strip"] .phone-chat[data-compact="phone"] {
+    --phone-chat-safe: 0px;
+    --phone-chat-room: calc(100dvh - var(--ui-sheet-top, 0px) - var(--element-tabs-h) - env(safe-area-inset-bottom, 0px));
+  }
+  html:not([data-kb])[data-layout-etabs="strip"] .phone-chat[data-compact="phone"][data-state="expanded"] .phone-chat-layer { bottom: calc(var(--element-tabs-h) + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* A sketch, a feature dialog or the keypad has the bottom of the screen: only the safe area stays (and a voice pill). */
+.phone-chat[data-suppressed] { height: var(--phone-chat-safe); box-shadow: none; }
+.phone-chat[data-suppressed] .phone-chat-layer { height: 0; background: none; }
+
+/* The phone's keyboard is up for the message box: .sh-doc already ends on it (mobile.css), and covers the safe area. */
+html[data-kb] .phone-chat[data-compact="phone"] {
+  --phone-chat-safe: 0px;
+  --phone-chat-room: calc(100dvh - var(--ui-sheet-top, 0px) - var(--ui-kb-h, 0px));
+}
+html[data-kb] .phone-chat[data-suppressed] { height: 0; }
+html[data-kb] .phone-chat[data-compact="phone"][data-state="expanded"] .phone-chat-layer { bottom: var(--ui-kb-h); }
+
+/* ================= Tablet (600–1023 px): floating Gemini/ChatGPT pill & right-side chat drawer ================= */
+.phone-chat[data-compact="tablet"] {
+  --phone-chat-row: 64px;
+  position: fixed;
+  left: 50%;
+  transform: translateX(calc(-50% - var(--rail-w, 52px) / 2));
+  bottom: calc(var(--statusbar-h, 44px) + var(--sp-3) + var(--phone-chat-safe));
+  width: min(560px, calc(100vw - var(--rail-w, 52px) - 2 * var(--sp-6)));
+  height: var(--phone-chat-row);
+  padding: 0;
+  border: 0;
+  border-radius: 32px;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.phone-chat[data-compact="tablet"] .phone-chat-layer {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+  transition: none;
+}
+.phone-chat[data-compact="tablet"] .phone-chat-handle { display: none; }
+.phone-chat[data-compact="tablet"][data-state="expanded"] {
+  left: auto;
+  transform: none;
+  right: calc(var(--rail-w, 52px) + var(--sp-2));
+  top: calc(var(--header-h, 52px) + var(--sp-2));
+  bottom: calc(var(--statusbar-h, 44px) + var(--sp-2));
+  width: clamp(340px, 46vw, 440px);
+  height: auto;
+  border-radius: 20px;
+}
+/* When the studio toolbar is open on a tablet, start the chat drawer cleanly underneath it. */
+.sh-doc:has(.ui-studio > .studio-toolbar:not(.is-collapsed)) .phone-chat[data-compact="tablet"][data-state="expanded"] {
+  top: calc(var(--header-h, 52px) + var(--toolbar-h, 52px) + var(--sp-2));
+}
+.phone-chat[data-compact="tablet"][data-state="expanded"] .phone-chat-layer {
+  border: 1px solid var(--border-control);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--bg-panel) 97%, transparent);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--shadow-lg);
+  transition: transform var(--dur-3) var(--ease-out);
+}
+.phone-chat[data-compact="tablet"][data-state="expanded"] .phone-chat-layer.is-dragging { transition: none; }
+.phone-chat[data-compact="tablet"][data-suppressed] { height: 0; pointer-events: none; }
+html:not([data-kb])[data-layout-etabs="strip"] .phone-chat[data-compact="tablet"] {
+  bottom: calc(var(--element-tabs-h, 45px) + var(--statusbar-h, 44px) + var(--sp-3));
+}
+html:not([data-kb])[data-layout-etabs="strip"] .phone-chat[data-compact="tablet"][data-state="expanded"] {
+  bottom: calc(var(--element-tabs-h, 45px) + var(--statusbar-h, 44px) + var(--sp-2));
+}
+
+/* ================= Phone landscape: floating pill at bottom-right; expanded, a sheet over the right ================= */
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  .phone-chat[data-compact="phone"] {
+    position: fixed;
+    right: calc(var(--sp-2) + env(safe-area-inset-right, 0px));
+    bottom: calc(var(--sp-2) + var(--phone-chat-safe));
+    width: min(50vw, 400px);
+    height: var(--phone-chat-row);
+    padding: 0;
+    border: 0;
+    border-radius: 32px;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .phone-chat[data-compact="phone"][data-state="expanded"] {
+    top: calc(var(--ui-sheet-top, 0px) + var(--sp-2));
+    height: auto;
+    border-radius: 18px;
+  }
+  .phone-chat[data-compact="phone"][data-suppressed] { height: 0; border: 0; box-shadow: none; }
+  .phone-chat[data-compact="phone"] .phone-chat-layer,
+  .phone-chat[data-compact="phone"][data-state="expanded"] .phone-chat-layer {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
+    transition: none;
+  }
+  .phone-chat[data-compact="phone"][data-state="expanded"] .phone-chat-layer {
+    border: 1px solid var(--border-control);
+    background: color-mix(in srgb, var(--bg-panel) 97%, transparent);
+    backdrop-filter: blur(20px);
+    box-shadow: var(--shadow-lg);
+  }
+  .phone-chat[data-compact="phone"] .phone-chat-handle { display: none; }
+  html[data-kb] .phone-chat[data-compact="phone"] { bottom: calc(var(--ui-kb-h) + var(--sp-2)); }
+  /* Studios that keep their status row (all but the Component's chip): the pill stands on it instead of hiding its end. */
+  .sh-doc:has(.ui-studio > .studio-status) .phone-chat[data-compact="phone"] { bottom: calc(var(--statusbar-h) + var(--sp-2) + var(--phone-chat-safe)); }
+  html[data-kb] .sh-doc:has(.ui-studio > .studio-status) .phone-chat[data-compact="phone"] { bottom: calc(var(--ui-kb-h) + var(--statusbar-h) + var(--sp-2)); }
+  /* The classic element strip, which holds the safe area: the pill stands on it, clear of Add element and All tabs at its end. */
+  html:not([data-kb])[data-layout-etabs="strip"] .phone-chat[data-compact="phone"] { bottom: calc(var(--element-tabs-h) + env(safe-area-inset-bottom, 0px) + var(--sp-2)); }
+  html:not([data-kb])[data-layout-etabs="strip"] .sh-doc:has(.ui-studio > .studio-status) .phone-chat[data-compact="phone"] { bottom: calc(var(--element-tabs-h) + var(--statusbar-h) + env(safe-area-inset-bottom, 0px) + var(--sp-2)); }
+  /* Short landscape viewport: hide suggestion chips while a setup/status pill is shown so the 3D canvas stays clear. */
+  .phone-chat[data-compact="phone"] .ai-phone-status:not(:empty) + .ai-phone-chips-row { display: none; }
+  /* Typing on a phone on its side: the header gives the chat its height. */
+  .sh-doc:has(.phone-chat textarea:focus) > .sh-header { display: none; }
+  .sh-doc:has(.phone-chat textarea:focus) { --ui-sheet-top: env(safe-area-inset-top, 0px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-chat-layer { transition: none !important; }
+}
+
+/* ---------- Tools Sheet ---------- */
+/* The dialog's box is the room the sheet moves in; only the sheet takes presses. */
+.phone-tools { position: fixed; inset: var(--ui-sheet-top, 0px) 0 var(--ui-sheet-bottom, 0px); z-index: var(--z-dock-overlay); pointer-events: none; }
+.phone-tools > .ui-sheet { pointer-events: auto; }
+.phone-tools-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--sp-3) var(--sp-1) var(--sp-4); touch-action: none; user-select: none; cursor: grab; }
+.phone-tools-head button { touch-action: manipulation; cursor: pointer; }
+.phone-tools-head h2 { margin: 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); outline: none; }
+.phone-tools-find { padding: 0 var(--sp-4) var(--sp-2); }
+.phone-tools-find .ui-input { border-radius: var(--r-full); background: var(--bg-raised); }
+.phone-tools-why { margin: 0 var(--sp-4); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.phone-tools-why:not(:empty) { margin-bottom: var(--sp-2); }
+.phone-tools-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 var(--sp-3) var(--sp-5); }
+.phone-tools-body h3 { margin: var(--sp-3) var(--sp-1) var(--sp-1_5); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); }
+.phone-tools-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-1_5); }
+@media (min-width: 600px) {
+  .phone-tools-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-2); }
+}
+.phone-tools-cell, .phone-tools-more { border: 0; border-radius: var(--r-lg); background: transparent; color: var(--text); font: inherit; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+.phone-tools-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--sp-1_5);
+  min-width: 44px;
+  min-height: 74px;
+  padding: var(--sp-1_5) var(--sp-1);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  text-align: center;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.phone-tools-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  color: var(--fc-ink, var(--text));
+  transition: transform var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+}
+.phone-tools-cell:active:not([aria-disabled]) .phone-tools-icon { transform: scale(0.95); background: var(--bg-hover); border-color: var(--border-control); }
+.phone-tools-cell > span:last-child { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; color: var(--text); font-weight: var(--weight-medium); }
+.phone-tools-cell[aria-disabled] { opacity: 0.48; }
+.phone-tools-cell[aria-disabled] .phone-tools-icon { color: var(--text-tertiary); }
+.phone-tools-cell:hover:not([aria-disabled]), .phone-tools-more:hover { background: var(--bg-hover); }
+.phone-tools-cell:active, .phone-tools-more:active { background: var(--bg-active); }
+.phone-tools-cell:focus-visible, .phone-tools-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.phone-tools-caption { grid-column: 1 / -1; margin: var(--sp-2) var(--sp-1) 0; color: var(--text-tertiary); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-medium); }
+.phone-tools-list { grid-column: 1 / -1; }
+.phone-tools-more {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-raised);
+  text-align: left;
+  font-weight: var(--weight-medium);
+}
+.phone-tools-more > span { flex: 1 1 auto; }
+.phone-tools-more[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.phone-tools-more + .phone-tools-grid { margin-top: var(--sp-1_5); }
+.phone-tools-note { margin: 0 var(--sp-2); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }

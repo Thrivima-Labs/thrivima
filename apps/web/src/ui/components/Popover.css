@@ -1,0 +1,40 @@
+/* Popover (plan section 2.5): the menu surface (--bg-raised, --r-lg, --shadow-lg) with room for a small form. */
+.ui-popover {
+  z-index: var(--z-popover);
+  box-sizing: border-box;
+  min-width: 240px;
+  max-width: min(360px, var(--radix-popover-content-available-width, 360px));
+  max-height: var(--radix-popover-content-available-height, 70vh);
+  overflow: auto;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  /* Count badges on icon buttons inside cut their ring out of this surface. */
+  --ui-badge-ring: var(--bg-raised);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  outline: none;
+  transform-origin: var(--radix-popover-content-transform-origin);
+  animation: ui-popover-in var(--dur-3) var(--ease-out);
+}
+.ui-popover[data-state="closed"] { animation: ui-popover-out var(--dur-2) var(--ease-in-out) forwards; }
+/* Opened inside a modal: above it (see Menu.css). */
+.ui-dialog ~ [data-radix-popper-content-wrapper] > .ui-popover { z-index: calc(var(--z-modal) + 1); }
+.ui-popover[data-side="bottom"] { --ui-popover-dy: calc(var(--motion-shift) * -1); }
+.ui-popover[data-side="top"] { --ui-popover-dy: var(--motion-shift); }
+.ui-popover[data-side="right"] { --ui-popover-dx: calc(var(--motion-shift) * -1); }
+.ui-popover[data-side="left"] { --ui-popover-dx: var(--motion-shift); }
+@keyframes ui-popover-in {
+  from { opacity: 0; transform: translate(var(--ui-popover-dx, 0), var(--ui-popover-dy, 0)) scale(var(--motion-scale)); }
+}
+@keyframes ui-popover-out {
+  to { opacity: 0; }
+}
+
+@media (forced-colors: active) {
+  .ui-popover { border-color: CanvasText; }
+}

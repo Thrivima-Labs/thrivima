@@ -1,0 +1,34 @@
+/* Gallery layout for the Buttons and Overlays sections (inlined by the section modules). */
+.gx { display: flex; flex-direction: column; gap: var(--sp-2); }
+.gx-h { margin: var(--sp-4) 0 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); }
+.gx-h:first-of-type { margin-top: 0; }
+.gx-note { margin: 0 0 var(--sp-2); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.gx-grid {
+  display: grid;
+  align-items: center;
+  justify-items: start;
+  gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+}
+.gx-col { color: var(--text-tertiary); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium); }
+.gx-rowhead { display: flex; flex-direction: column; min-width: 0; }
+.gx-name { font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); }
+.gx-use { color: var(--text-tertiary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.gx-inline { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.gx-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  overflow: hidden;
+}
+.gx-table th { padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--border); color: var(--text-secondary); font-weight: var(--weight-semibold); text-align: left; }
+.gx-table td { height: var(--row-h-table); padding: 0 var(--sp-4); border-bottom: 1px solid var(--border-subtle); }
+.gx-table tr:last-child td { border-bottom: 0; }
+.gx-table code { color: var(--text-secondary); }

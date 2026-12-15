@@ -1,0 +1,38 @@
+/* Shared chrome for the layout gallery sections (dev only; inlined so production never ships it). */
+.ui-lgx { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.ui-lgx-lead { margin: 0; max-width: 90ch; color: var(--text-secondary); }
+.ui-lgx-h { margin: var(--sp-4) 0 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); }
+.ui-lgx-caption {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-1_5);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-lgx-caption strong { color: var(--text); font-weight: var(--weight-semibold); }
+.ui-lgx-figure { margin: 0; min-width: 0; }
+.ui-lgx-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.ui-lgx-log {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.ui-lgx-log strong { color: var(--text); font-weight: var(--weight-medium); }
+/* A stand-in canvas: the viewport gradient tokens, so islands are seen over something real. */
+.ui-lgx-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: linear-gradient(var(--viewport-top), var(--viewport-bottom));
+}
+.ui-lgx-canvas-note {
+  position: absolute;
+  right: var(--sp-3);
+  bottom: var(--sp-3);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}

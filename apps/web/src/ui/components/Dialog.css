@@ -1,0 +1,87 @@
+/* Dialog (plan sections 2.3 and 2.5): --bg-raised on --scrim, --r-xl, --shadow-xl, --z-modal. */
+.ui-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: var(--scrim);
+  animation: ui-dialog-fade-in var(--dur-3) var(--ease-out);
+}
+.ui-dialog-overlay[data-state="closed"] { animation: ui-dialog-fade-out var(--dur-2) var(--ease-in-out) forwards; }
+
+.ui-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 2 * var(--sp-4)));
+  height: fit-content;
+  max-height: calc(100dvh - 2 * var(--sp-12));
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-xl);
+  /* Count badges on icon buttons inside cut their ring out of this surface. */
+  --ui-badge-ring: var(--bg-raised);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  /* Focus lands on a field or button inside; the panel itself only holds it while nothing else can. */
+  outline: none;
+  animation: ui-dialog-in var(--dur-3) var(--ease-out);
+}
+.ui-dialog[data-size="400"] { width: min(400px, calc(100vw - 2 * var(--sp-4))); }
+.ui-dialog[data-size="800"] { width: min(800px, calc(100vw - 2 * var(--sp-4))); }
+.ui-dialog[data-state="closed"] { animation: ui-dialog-out var(--dur-2) var(--ease-in-out) forwards; }
+
+@keyframes ui-dialog-fade-in { from { opacity: 0; } }
+@keyframes ui-dialog-fade-out { to { opacity: 0; } }
+@keyframes ui-dialog-in {
+  from { opacity: 0; transform: translateY(var(--motion-shift)) scale(var(--motion-scale)); }
+}
+@keyframes ui-dialog-out {
+  to { opacity: 0; transform: scale(var(--motion-scale)); }
+}
+
+.ui-dialog-header { flex: none; padding: var(--sp-5) var(--sp-5) 0; }
+/* Room for the corner close button and a gap before it. */
+.ui-dialog:has(> .ui-dialog-close) .ui-dialog-header { padding-right: calc(var(--sp-4) + var(--control-md) + var(--sp-2)); }
+.ui-dialog-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-lg);
+  line-height: var(--text-lg-lh);
+  font-weight: var(--weight-semibold);
+}
+.ui-dialog-description { margin-top: var(--sp-1); color: var(--text-secondary); }
+.ui-dialog-description p { margin: 0; }
+.ui-dialog-description p + p { margin-top: var(--sp-2); }
+
+.ui-dialog-form { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 0; }
+.ui-dialog-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: var(--sp-4) var(--sp-5) var(--sp-1); }
+.ui-dialog-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  padding: var(--sp-5);
+}
+/*
+ * The body scrolls, so it clips: its 4 px bottom padding keeps a last field's
+ * focus ring (2 px at a 2 px offset) whole, and the footer gives that back.
+ */
+.ui-dialog-body + .ui-dialog-footer { padding-top: var(--sp-4); }
+/* Header straight into the buttons (most confirmations): a little more air. */
+.ui-dialog-header + .ui-dialog-footer,
+.ui-dialog-header + .ui-dialog-form > .ui-dialog-footer:first-child { padding-top: var(--sp-6); }
+
+/* 16 px in: the 28 px button centres on the title's 20 px line, which starts 20 px down. */
+.ui-dialog-close { position: absolute; top: var(--sp-4); right: var(--sp-4); }
+
+@media (forced-colors: active) {
+  .ui-dialog { border-color: CanvasText; }
+}

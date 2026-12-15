@@ -1,0 +1,64 @@
+/* Field: label 12/500 secondary, hint 12/16 tertiary, error 12/16 danger with an icon (never colour alone). */
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.ui-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.ui-field-label {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+  min-width: 0;
+}
+.ui-field-required {
+  margin-left: var(--sp-0_5);
+  color: var(--text-tertiary);
+}
+.ui-field-aside {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-field-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.ui-field-hint,
+.ui-field-error {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-field-hint { color: var(--text-tertiary); }
+.ui-field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  color: var(--danger);
+}
+.ui-field-error svg { flex: none; margin-top: 1px; }
+.ui-field.is-disabled .ui-field-label { color: var(--text-tertiary); }
+
+/* Horizontal: a fixed label column, label centred on the first control row. */
+.ui-field--horizontal {
+  display: grid;
+  grid-template-columns: var(--ui-field-label-w, 96px) minmax(0, 1fr);
+  column-gap: var(--sp-2);
+  align-items: start;
+}
+.ui-field--horizontal .ui-field-head {
+  min-height: var(--ui-field-row-h, var(--control-md));
+  align-items: center;
+}

@@ -1,0 +1,96 @@
+/*
+ * Checkbox: a 16 px box (--border-control outline, 3:1) in a 24 px row.
+ * Checked and mixed fill with --on-solid (ink: a state, never volt) and draw the mark in --on-ink, so the
+ * state shows as a shape, not only a colour.
+ */
+.ui-checkbox {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: var(--hit-min);
+  color: var(--text);
+  cursor: pointer;
+}
+.ui-checkbox-box {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--hit-min);
+}
+.ui-checkbox-input {
+  appearance: none;
+  display: block;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin: 0;
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-xs);
+  background: var(--bg-input);
+  cursor: inherit;
+  transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+.ui-checkbox:hover .ui-checkbox-input:not(:disabled) { border-color: var(--text-tertiary); }
+.ui-checkbox-input:checked,
+.ui-checkbox-input:indeterminate,
+.ui-checkbox:hover .ui-checkbox-input:checked:not(:disabled),
+.ui-checkbox:hover .ui-checkbox-input:indeterminate:not(:disabled) {
+  background: var(--on-solid);
+  border-color: var(--on-solid);
+}
+.ui-checkbox:hover .ui-checkbox-input:checked:not(:disabled),
+.ui-checkbox:hover .ui-checkbox-input:indeterminate:not(:disabled) {
+  background: var(--on-solid-hover);
+  border-color: var(--on-solid-hover);
+}
+.ui-checkbox:active .ui-checkbox-input:not(:disabled, :checked, :indeterminate) { background: var(--bg-active); }
+.ui-checkbox.is-invalid .ui-checkbox-input:not(:checked) { border-color: var(--danger); }
+
+.ui-checkbox-mark {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--on-ink);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-1) linear;
+}
+.ui-checkbox-input:checked ~ .ui-checkbox-mark,
+.ui-checkbox-input:indeterminate ~ .ui-checkbox-mark { opacity: 1; }
+
+.ui-checkbox-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: var(--sp-0_5);
+}
+.ui-checkbox-label {
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+}
+.ui-checkbox-desc {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+
+.ui-checkbox.is-disabled { color: var(--text-disabled); cursor: not-allowed; }
+.ui-checkbox.is-disabled .ui-checkbox-desc { color: var(--text-disabled); }
+.ui-checkbox-input:disabled {
+  border-color: var(--border);
+  background: transparent;
+}
+.ui-checkbox-input:disabled:checked,
+.ui-checkbox-input:disabled:indeterminate {
+  background: var(--bg-active);
+  border-color: var(--bg-active);
+}
+.ui-checkbox-input:disabled ~ .ui-checkbox-mark { color: var(--text-disabled); }
+
+@media (forced-colors: active) {
+  .ui-checkbox-input { border-color: CanvasText; }
+  .ui-checkbox-input:checked, .ui-checkbox-input:indeterminate { background: Highlight; border-color: Highlight; forced-color-adjust: none; }
+  .ui-checkbox-mark { color: HighlightText; forced-color-adjust: none; }
+}

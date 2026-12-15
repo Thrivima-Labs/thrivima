@@ -1,0 +1,86 @@
+/* R7-I: the Manufacturability panel, its fix preview, and the badges on the toolbar and the Parts list. */
+.ps-dfm { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); font-size: var(--text-sm); line-height: var(--text-sm-lh); min-width: 0; }
+.ps-dfm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.ps-dfm-bar-end { margin-left: auto; display: flex; gap: var(--sp-1); }
+.ps-dfm-scope { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--text-secondary); }
+.ps-dfm-summary { margin: 0; color: var(--text); font-weight: var(--weight-medium); }
+.ps-dfm-wait { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--text-secondary); }
+.ps-dfm-note { display: block; margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+
+.ps-dfm-ic { flex: none; color: var(--text-secondary); }
+.ps-dfm-ic.is-error { color: var(--danger); }
+.ps-dfm-ic.is-warning { color: var(--warning); }
+.ps-dfm-ic.is-pass { color: var(--success); }
+
+/* Processes per part */
+.ps-dfm-parts { display: grid; gap: var(--sp-1); }
+.ps-dfm-part { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); align-items: center; gap: var(--sp-1) var(--sp-2); }
+.ps-dfm-part-name { min-width: 0; color: var(--text); }
+.ps-dfm-suggest { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+
+/* Comparison matrix */
+.ps-dfm-matrix { width: 100%; border-collapse: collapse; font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.ps-dfm-matrix th, .ps-dfm-matrix td { padding: var(--sp-1); border-bottom: 1px solid var(--border-subtle); text-align: left; white-space: nowrap; }
+.ps-dfm-matrix thead th { color: var(--text-secondary); font-weight: var(--weight-medium); }
+.ps-dfm-matrix tbody th { font-weight: var(--weight-medium); max-width: 7rem; overflow: hidden; text-overflow: ellipsis; }
+.ps-dfm-matrix td svg { vertical-align: -2px; }
+.ps-dfm-matrix td.is-error svg { color: var(--danger); }
+.ps-dfm-matrix td.is-warning svg { color: var(--warning); }
+.ps-dfm-matrix td.is-pass svg { color: var(--success); }
+
+/* Issue groups and rows */
+.ps-dfm-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ps-dfm-group-title { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-1); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text); }
+.ps-dfm-group-title .num { margin-left: auto; color: var(--text-secondary); font-weight: normal; }
+.ps-dfm-rows, .ps-dfm-checks, .ps-dfm-instances, .ps-dfm-plans { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.ps-dfm-row { border: 1px solid var(--border-subtle); border-left-width: 3px; border-radius: var(--r-md); background: var(--bg-panel); }
+.ps-dfm-row.is-error { border-left-color: var(--danger); }
+.ps-dfm-row.is-warning { border-left-color: var(--warning); }
+.ps-dfm-row.is-waived { border-left-color: var(--border); color: var(--text-secondary); }
+.ps-dfm-row.is-waived .ps-dfm-row-title { color: var(--text-secondary); text-decoration: line-through; text-decoration-color: var(--text-tertiary); }
+.ps-dfm-row.is-selected { border-color: var(--accent-solid); }
+.ps-dfm-row-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--sp-1); padding: var(--sp-1); }
+.ps-dfm-row-main { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; min-height: 24px; padding: var(--sp-0_5) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ps-dfm-row-main:hover { background: var(--bg-hover); }
+.ps-dfm-row-main:focus-visible, .ps-dfm-instance:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ps-dfm-row-main > svg { margin-top: 3px; }
+.ps-dfm-row-text { display: flex; flex-direction: column; min-width: 0; }
+.ps-dfm-row-title { color: var(--text); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.ps-dfm-row-meta { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.ps-dfm-row-src { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); overflow-wrap: anywhere; }
+.ps-dfm-row-src a { color: var(--accent-text); display: inline-flex; align-items: center; gap: var(--sp-0_5); }
+.ps-dfm-row-body { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-2) calc(24px + var(--sp-2)); }
+.ps-dfm-row-body > p { margin: 0; overflow-wrap: anywhere; }
+.ps-dfm-reason { color: var(--text); font-style: italic; }
+.ps-dfm-instance { display: flex; justify-content: space-between; gap: var(--sp-2); width: 100%; min-height: 24px; padding: var(--sp-0_5) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text); font: inherit; font-size: var(--text-xs); text-align: left; cursor: pointer; }
+.ps-dfm-instance:hover { background: var(--bg-hover); }
+.ps-dfm-instance[aria-pressed="true"] { background: var(--accent-soft); }
+.ps-dfm-instance .num { color: var(--text-secondary); white-space: nowrap; }
+.ps-dfm-row-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ps-dfm-checks li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); color: var(--text); }
+.ps-dfm-checks li .ps-dfm-note { flex-basis: 100%; padding-left: calc(12px + var(--sp-1)); }
+.ps-dfm-checks li.is-na { color: var(--text-secondary); }
+.ps-dfm-passed .ps-dfm-checks svg { color: var(--success); }
+
+.ps-dfm-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); padding-top: var(--sp-1); border-top: 1px solid var(--border-subtle); }
+.ps-dfm-gate { display: grid; grid-template-columns: auto minmax(0, 12rem); align-items: center; justify-content: end; gap: var(--sp-2); color: var(--text-secondary); }
+
+/* Local mode */
+.ps-dfm-offline { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: var(--bg-panel); }
+.ps-dfm-offline p { margin: 0; }
+.ps-dfm-offline-title { display: flex; align-items: center; gap: var(--sp-1); font-weight: var(--weight-medium); color: var(--text); }
+.ps-dfm-offline summary { cursor: pointer; color: var(--accent-text); min-height: 24px; display: flex; align-items: center; }
+.ps-dfm-offline summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+
+/* Accept… popover and the Fix preview */
+.ps-dfm-accept form { display: flex; flex-direction: column; gap: var(--sp-2); width: min(20rem, 80vw); }
+.ps-dfm-fix-body { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ps-dfm-plans > li { padding: var(--sp-2); border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+.ps-dfm-plans .ui-checkbox-desc { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-0_5); }
+.ps-dfm-plan-kind { color: var(--text); font-weight: var(--weight-medium); }
+.ps-dfm-plan-op { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text); }
+
+@media (forced-colors: active) {
+  .ps-dfm-row { border-color: CanvasText; }
+  .ps-dfm-row.is-selected { outline: 2px solid Highlight; }
+}

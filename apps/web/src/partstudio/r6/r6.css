@@ -1,0 +1,45 @@
+/* R6 modelling: 3D sketch and Derived dialog sections, the in-context island, the cut list. Tokens only. */
+
+.ps-r6-s3, .ps-r6-derived { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ps-r6-row { display: flex; align-items: center; gap: var(--sp-1_5); flex-wrap: wrap; min-height: var(--control-sm); }
+.ps-r6-hint { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-r6-hint.is-error { color: var(--danger); }
+.ps-r6-summary { margin-left: auto; color: var(--text-secondary); font-size: var(--text-sm); }
+.ps-r6-xyz { width: 5.25rem; }
+.ps-r6-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 14rem; overflow-y: auto; }
+.ps-r6-points > li { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--control-sm); border-radius: var(--r-md); padding: 0 var(--sp-1); }
+.ps-r6-points > li.is-last { background: var(--accent-soft); }
+.ps-r6-pname { flex: none; width: 2.25rem; font-variant-numeric: tabular-nums; color: var(--text-secondary); font-size: var(--text-sm); }
+.ps-r6-coords { display: flex; gap: var(--sp-1); min-width: 0; }
+.ps-r6-coords .ps-r6-xyz { width: 4.75rem; }
+.ps-r6-link { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+.ps-r6-list { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ps-r6-list > legend { font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: var(--sp-1); padding: 0; }
+
+/* In-context island: top centre of the canvas, over nothing the user works on. */
+.ps-r6-ctx {
+  position: absolute; top: var(--sp-3); left: 50%; transform: translateX(-50%); z-index: 4;
+  display: flex; align-items: center; gap: var(--sp-2); max-width: min(42rem, calc(100% - 2 * var(--sp-3)));
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2);
+  background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-md);
+  color: var(--text); font-size: var(--text-sm);
+}
+.studio-view:has(> .ui-studio-pull) .ps-r6-ctx { top: calc(var(--sp-2) * 2 + 44px); }
+.ps-r6-ctx > svg { flex: none; color: var(--accent-text); }
+.ps-r6-ctx.is-stale { border-color: var(--warning); }
+.ps-r6-ctx.is-off { padding: 0; background: var(--bg-raised); }
+.ps-r6-ctx-text { display: flex; flex-direction: column; min-width: 0; line-height: var(--text-sm-lh); }
+.ps-r6-ctx-text > b { font-weight: 600; }
+.ps-r6-ctx-sub { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Cut list (Component panel and BOM tab). */
+.ps-r6-cutlist { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.ps-r6-cutlist th, .ps-r6-cutlist td { text-align: left; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border-subtle); }
+.ps-r6-cutlist td.num, .ps-r6-cutlist th.num { text-align: right; white-space: nowrap; }
+.dt-bom-cutlist { flex: 0 0 auto; width: min(56rem, 100%); margin: var(--sp-3) auto; display: block; overflow-x: auto; }
+.dt-bom-cutlist .ui-btn { margin-top: var(--sp-2); }
+
+/* R7-C: plates and the weld table under the cut list, each with a small heading. */
+.ps-weld-plates, .ps-weld-table { margin-top: var(--sp-3); }
+.ps-weld-plates > caption, .ps-weld-table > caption { caption-side: top; text-align: left; padding: 0 var(--sp-2) var(--sp-1); font-weight: 600; color: var(--text); }
+.ps-r6-cutpanel-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }

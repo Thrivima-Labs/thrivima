@@ -1,0 +1,62 @@
+Thrivima Brand Licence
+
+Copyright 2026 The Thrivima authors.
+
+Thrivima's code is open source under the Apache License 2.0 (LICENSE). That
+licence covers the code, not the brand: it grants no right to use the Thrivima
+name, logo or app icon (Apache License 2.0, section 6). This licence says how
+they may be used. Its SPDX identifier is LicenseRef-Thrivima-Brand.
+
+1. What it covers ("the Brand")
+
+   a. The name "Thrivima", alone or in other names ("Thrivima Desktop",
+      "Thrivima Cloud").
+   b. The Thrivima logo: the three-faced cube mark, with or without the name,
+      and its colours (the --brand-* tokens in apps/web/src/styles/tokens.css).
+   c. The app icon and other brand artwork: apps/web/src/ui/Logo.tsx's mark,
+      the favicon in apps/web/index.html, desktop/build/icon.png, icon.ico and
+      icon.svg, and the images in apps/web/public/og and apps/web/public/media.
+
+   The code that draws the logo or uses the colours is under the Apache
+   License like the rest of the code; what it draws is the Brand. Anything not
+   listed here is not the Brand.
+
+2. What you may do without asking
+
+   a. Use Thrivima, unchanged or changed, inside your own organisation, with
+      the name and logo as they are, including on your own servers and for
+      people who work with you.
+   b. Redistribute official, unchanged Thrivima releases and builds of an
+      official release tag, with the name and logo as they are.
+   c. Refer to Thrivima by name, truthfully, for example "works with
+      Thrivima", "based on Thrivima", "a fork of Thrivima" or "Thrivima
+      plug-in for X", as long as nobody would take your work for an official
+      Thrivima product or think the Thrivima authors endorse it.
+   d. Show the logo in articles, talks, reviews, teaching material and
+      comparisons about Thrivima.
+   e. Contribute changes to Thrivima, including changes to the Brand files,
+      through its repository.
+
+3. What needs written permission
+
+   a. Distributing a changed version of Thrivima to others, or offering it to
+      others as a hosted service, under the Thrivima name or with the logo or
+      app icon. Give it a different name and replace the logo, app icon and
+      favicon first. "Based on Thrivima" (2c) is still fine.
+   b. Using the name or logo in the name, logo or domain of another product,
+      service, company or project.
+   c. Selling goods bearing the name or logo.
+   d. Changing the logo or app icon and using the result as a mark.
+
+4. Asking
+
+   Write to hello@thrivima.com. Permission is given in writing, may be
+   limited in scope and time, and may be withdrawn if the Brand is used in a
+   misleading way.
+
+5. No other rights
+
+   This licence grants no rights beyond those above, and gives none in the
+   code (which the Apache License covers). Nothing here limits what the law
+   allows anyway, such as fair or nominative use. The Brand is provided "as
+   is", without warranty of any kind.

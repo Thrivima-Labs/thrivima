@@ -1,0 +1,152 @@
+//! Other documents a Component's Derived features read (R6).
+//!
+//! Before regenerating, the server loads every document a Derived feature
+//! names, at its pinned version (or its main branch), but only the ones the
+//! requesting user may open: a document they cannot read is left out, and
+//! the feature then says its source is not available. Sources of sources are
+//! followed a few levels deep.
+
+use super::{load_doc, vc::resolve_ref};
+use crate::error::ApiResult;
+use crate::AppState;
+use gc_core::Document;
+use gc_features::regen::{derived_sources, source_key, Sources};
+use std::collections::HashSet;
+use std::future::Future;
+use std::sync::Arc;
+
+/// How many hops of document-to-document derivation are loaded.
+const DEPTH: usize = 4;
+
+async fn resolve_sources<F, Fut>(doc: &Document, mut fetch: F) -> ApiResult<Sources>
+where
+    F: FnMut(String, String) -> Fut,
+    Fut: Future<Output = Option<Document>>,
+{
+    let mut sources = Sources::new();
+    let mut seen = HashSet::new();
+    let mut frontier = derived_sources(doc);
+    for _ in 0..DEPTH {
+        let mut next = Vec::new();
+        for (id, version) in frontier {
+            let key = source_key(&id, &version);
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            let Some(resolved) = fetch(id, version).await else {
+                continue;
+            };
+            next.extend(derived_sources(&resolved));
+            sources.insert(key, Arc::new(resolved));
+        }
+        if next.is_empty() {
+            break;
+        }
+        frontier = next;
+    }
+    Ok(sources)
+}
+
+pub async fn sources_for(st: &AppState, user_id: &str, doc: &Document) -> ApiResult<Sources> {
+    resolve_sources(doc, |id, version| async move {
+        if load_doc(st, user_id, &id, false).await.is_err() {
+            return None;
+        }
+        let r = if version.is_empty() {
+            "branch:main".to_string()
+        } else {
+            format!("version:{version}")
+        };
+        resolve_ref(st, &id, &r).await.ok().map(|res| res.doc)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gc_core::{Feature, ParamValue, PartStudio, Tab, TabKind};
+    use std::collections::{BTreeMap, HashMap};
+
+    fn doc_with_derived(
+        id: &str,
+        tab: &str,
+        src_doc: &str,
+        src_tab: &str,
+        version: &str,
+    ) -> Document {
+        let mut doc = Document::new(id, id);
+        let mut ps = PartStudio::default();
+        let mut params = BTreeMap::new();
+        params.insert("document".into(), ParamValue::Text(src_doc.into()));
+        params.insert("tab".into(), ParamValue::Text(src_tab.into()));
+        if !version.is_empty() {
+            params.insert("version".into(), ParamValue::Text(version.into()));
+        }
+        ps.features.insert(
+            "f1".into(),
+            Feature {
+                id: "f1".into(),
+                kind: "derived".into(),
+                name: "Derived".into(),
+                order: "a0".into(),
+                suppressed: false,
+                params,
+            },
+        );
+        doc.tabs.insert(
+            tab.into(),
+            Tab {
+                id: tab.into(),
+                name: tab.into(),
+                order: "a0".into(),
+                kind: TabKind::PartStudio(ps),
+            },
+        );
+        doc
+    }
+
+    #[tokio::test]
+    async fn resolves_multi_hop_back_to_root_doc_and_pinned_version() {
+        // Doc A (tab2) -> Doc B (tab1) -> Doc A (tab1, live) and Doc A@v1 -> Doc C.
+        let doc_a = doc_with_derived("docA", "tab2", "docB", "tab1", "");
+        let doc_b = doc_with_derived("docB", "tab1", "docA", "tab1", "");
+        let doc_a_v1 = doc_with_derived("docA", "tab1", "docC", "tab1", "");
+        let doc_b_pinned = doc_with_derived("docB", "tab1", "docA", "tab1", "v1");
+        let doc_c = Document::new("docC", "docC");
+
+        // Case 1: A -> B -> A (live main)
+        let store1: HashMap<(String, String), Document> = [
+            (("docA".into(), "".into()), doc_a.clone()),
+            (("docB".into(), "".into()), doc_b),
+        ]
+        .into_iter()
+        .collect();
+        let s1 = resolve_sources(&doc_a, |id, ver| {
+            let d = store1.get(&(id, ver)).cloned();
+            async move { d }
+        })
+        .await
+        .unwrap();
+        assert!(s1.contains_key(&source_key("docB", "")));
+        assert!(s1.contains_key(&source_key("docA", "")));
+
+        // Case 2: A -> B -> A@v1 -> C
+        let store2: HashMap<(String, String), Document> = [
+            (("docB".into(), "".into()), doc_b_pinned),
+            (("docA".into(), "v1".into()), doc_a_v1),
+            (("docC".into(), "".into()), doc_c),
+        ]
+        .into_iter()
+        .collect();
+        let s2 = resolve_sources(&doc_a, |id, ver| {
+            let d = store2.get(&(id, ver)).cloned();
+            async move { d }
+        })
+        .await
+        .unwrap();
+        assert!(s2.contains_key(&source_key("docB", "")));
+        assert!(s2.contains_key(&source_key("docA", "v1")));
+        assert!(s2.contains_key(&source_key("docC", "")));
+    }
+}

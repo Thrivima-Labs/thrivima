@@ -1,0 +1,21 @@
+/target
+node_modules
+dist
+.vite
+*.tsbuildinfo
+/packages/wasm/pkg
+/testdata/out
+.DS_Store
+/.claude/
+apps/web/e2e-out
+# Local gc-server state (cargo run -p gc-server from the root): the SQLite
+# database, holding password hashes, and the secret key it generates.
+/graphicad.db*
+/gc-secret.key
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Output of the book e2e scripts (apps/web/e2e/book), written where they run
+/apps/web/3D-*/

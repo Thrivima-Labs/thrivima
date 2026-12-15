@@ -1,0 +1,44 @@
+/* R7-J: the Teleop dock tab and the labels over both arms. Tokens only. */
+.dt-teleop { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0 var(--sp-3); }
+.dt-teleop-head { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); }
+.dt-teleop-arms { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); }
+.dt-teleop-arm { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.dt-teleop-arm > .ui-caption { flex: none; width: 56px; color: var(--text-secondary); }
+.dt-teleop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-3); }
+.dt-teleop-status { display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0 var(--sp-3); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--warning-soft); color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-teleop-status > svg { flex: none; margin-top: 2px; color: var(--warning); }
+.dt-teleop-rows { display: flex; flex-direction: column; }
+.dt-teleop-row { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1_5) var(--sp-3); font-size: var(--text-sm); }
+.dt-teleop-row + .dt-teleop-row { border-top: 1px solid var(--border-subtle); }
+.dt-teleop-row.is-clamped { background: var(--warning-soft); }
+.dt-teleop-row.is-missing { color: var(--text-secondary); }
+.dt-teleop-joint { display: flex; align-items: center; gap: var(--sp-1_5); min-height: 24px; }
+.dt-teleop-name { flex: 1 1 auto; min-width: 0; font-weight: var(--weight-medium); }
+.dt-teleop-value { width: 80px; flex: none; }
+.dt-teleop-to { color: var(--text-secondary); font-weight: var(--weight-regular); }
+.dt-teleop-num { flex: 1 1 auto; min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.dt-teleop-clamp { flex: none; }
+.dt-teleop-map { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1_5); }
+.dt-teleop-cap { flex: none; color: var(--text-secondary); }
+.dt-teleop-field { width: 64px; flex: none; }
+.dt-teleop-prov { padding-top: 0; }
+.dt-teleop-empty { padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+.dt-teleop-pair { display: flex; gap: var(--sp-2); align-items: center; }
+.dt-teleop-pair > :first-child { flex: 1 1 auto; min-width: 0; }
+
+/* Calibration dialog. */
+.dt-teleop-cal .ui-radio-cards { margin-bottom: var(--sp-3); }
+.dt-teleop-poses { display: grid; grid-template-columns: 96px 1fr 1fr; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.dt-teleop-joints { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) 0; padding: 0; border: 0; }
+.dt-teleop-joints > legend { width: 100%; margin-bottom: var(--sp-1); color: var(--text-secondary); }
+.dt-teleop-preview { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.dt-teleop-preview th { text-align: left; color: var(--text-secondary); font-weight: var(--weight-semibold); font-size: var(--text-xs); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border); }
+.dt-teleop-preview td { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border-subtle); }
+
+/* Over the arms in the view: which is the leader, which the follower. */
+.dt-teleop-label {
+  position: absolute; z-index: 2; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap;
+  padding: 2px var(--sp-2); border-radius: var(--r-md); background: var(--bg-raised); color: var(--text); border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm); font-size: var(--text-xs); font-weight: var(--weight-semibold);
+}
+.dt-teleop-label.is-follower { border-color: var(--accent-solid); color: var(--accent-text); }

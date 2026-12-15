@@ -1,0 +1,38 @@
+/* The shortcut editor (ShortcutsEditor.tsx): one row per tool, keys and actions at the right. */
+.sh-keys-bar { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-3); }
+.sh-keys-search { flex: 1; min-width: 0; }
+.sh-keys-list { display: flex; flex-direction: column; gap: var(--sp-4); }
+.sh-keys-rows { margin: 0; padding: 0; list-style: none; }
+.sh-keys-row { border-radius: var(--r-md); }
+.sh-keys-row + .sh-keys-row { border-top: 1px solid var(--border-subtle); }
+.sh-keys-row.is-recording { background: var(--accent-soft); }
+.sh-keys-main { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--row-h); padding: var(--sp-1) var(--sp-2); }
+.sh-keys-icon { flex: none; display: inline-flex; width: 16px; color: var(--text-secondary); }
+.sh-keys-label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sh-keys-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-keys-note { font-size: var(--text-sm); line-height: var(--text-sm-lh); color: var(--text-secondary); }
+.sh-keys-note.is-conflict { color: var(--danger); }
+.sh-keys-keys { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
+.sh-keys-extra { opacity: 0.7; }
+.sh-keys-none { color: var(--text-tertiary); font-size: var(--text-sm); }
+.sh-keys-recording { color: var(--accent-text); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.sh-keys-actions { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
+.sh-keys-confirm,
+.sh-keys-message { margin: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-5)); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-keys-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--danger-soft); }
+.sh-keys-confirm p { margin: 0; }
+.sh-keys-confirm-actions { display: flex; gap: var(--sp-2); }
+.sh-keys-message { color: var(--text-secondary); }
+.sh-keys-message.is-error { color: var(--danger); }
+.sh-keys-empty { color: var(--text-secondary); }
+.sh-keys .ui-dialog-footer .sh-keys-reset { margin-right: auto; }
+
+/* Phones: keys and actions under the name. */
+@media (max-width: 560px) {
+  .sh-keys-main { flex-wrap: wrap; }
+  .sh-keys-label { flex-basis: calc(100% - 16px - var(--sp-3)); }
+  .sh-keys-keys { margin-left: calc(16px + var(--sp-3)); }
+  .sh-keys-actions { margin-left: auto; }
+  .sh-keys-confirm,
+  .sh-keys-message { margin-left: var(--sp-2); }
+}

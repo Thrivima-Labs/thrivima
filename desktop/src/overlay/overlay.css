@@ -1,0 +1,657 @@
+/*
+ * Thrivima Desktop Cloud Sync Overlay Styles.
+ * Uses Thrivima's native design-system CSS tokens (tokens.css) so it adapts
+ * automatically to Bench (dark), Sheet (light), every tinted palette, and compact density.
+ */
+
+.td-header-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.td-header-bar--floating {
+  position: fixed;
+  top: 8px;
+  right: 12px;
+  z-index: 9990;
+}
+
+.td-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-raised, #1c1e1a);
+  color: var(--text, #edece6);
+  font: 500 12px/1 InterVariable, Inter, system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+/* display: inline-flex above outranks the browser's own [hidden] rule, so restate it:
+   the update and manual-sync buttons are hidden with the attribute. */
+.td-chip[hidden] {
+  display: none;
+}
+
+.td-chip:hover {
+  background: var(--bg-raised-hover, var(--bg-hover, #2c2f28));
+  border-color: var(--border-control, #7d8075);
+}
+
+.td-chip:focus-visible {
+  outline: 2px solid var(--focus-ring, #cdf03a);
+  outline-offset: 1px;
+}
+
+.td-chip--floating {
+  position: fixed;
+  top: 8px;
+  right: 12px;
+  z-index: 9990;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+.td-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--text-tertiary, #9b9a90);
+}
+
+.td-dot--cloud {
+  background: #2fb36d;
+}
+
+.td-dot--offline {
+  background: #f0a020;
+}
+
+.td-dot--error {
+  background: #ff6e5a;
+}
+
+.td-dot--syncing {
+  background: var(--accent-solid, #cdf03a);
+  animation: td-pulse 1s ease-in-out infinite;
+}
+
+@keyframes td-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+.td-chip-sub {
+  color: var(--text-secondary, #b4b3a9);
+  font-weight: 400;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.td-chip-cta {
+  color: var(--accent-text, #cdf03a);
+  font-weight: 600;
+}
+
+.td-chip--sync {
+  background: var(--accent-solid, #cdf03a);
+  border-color: var(--accent-border, #cdf03a);
+  color: var(--accent-ink, #14170a);
+  font-weight: 600;
+}
+
+/* An update is available: the app's blue, so it reads apart from the sync controls. */
+.td-chip--update {
+  background: var(--brand-top-a, #1f6fe6);
+  border-color: var(--brand-top-a, #1f6fe6);
+  color: var(--text-on-solid, #ffffff);
+  font-weight: 600;
+}
+
+.td-chip--update:hover {
+  filter: brightness(1.1);
+}
+
+.td-chip--sync:hover:not(:disabled) {
+  background: var(--accent-solid-hover, #dbf96a);
+  border-color: var(--accent-solid-hover, #dbf96a);
+}
+
+.td-chip-mode {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-panel, #141512);
+  color: var(--text-secondary, #b4b3a9);
+}
+
+.td-chip-mode.is-manual {
+  border-color: rgba(240, 160, 32, 0.45);
+  color: #f0a020;
+}
+
+/* Proactive unsynced local documents prompt banner */
+.td-banner {
+  position: fixed;
+  top: 48px;
+  right: 14px;
+  z-index: 9985;
+  width: min(370px, calc(100vw - 28px));
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-panel, #141512);
+  color: var(--text, #edece6);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  font: 12.5px/1.45 InterVariable, Inter, system-ui, -apple-system, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.td-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.td-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text, #edece6);
+}
+
+.td-banner-docs {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text, #edece6);
+  background: var(--bg-raised, #1c1e1a);
+  border: 1px solid var(--border-subtle, #262823);
+  border-radius: 6px;
+  padding: 5px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.td-banner-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary, #b4b3a9);
+}
+
+.td-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+/* Modal Backdrop & Dialog */
+.td-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: var(--scrim, rgba(0, 0, 0, 0.58));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.td-modal {
+  width: 100%;
+  max-width: 440px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-panel, #141512);
+  color: var(--text, #edece6);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.48);
+  font: 13px/1.5 InterVariable, Inter, system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+}
+
+.td-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle, #262823);
+}
+
+.td-modal-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text, #edece6);
+}
+
+.td-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #b4b3a9);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.td-close:hover {
+  background: var(--bg-hover, #23251f);
+  color: var(--text, #edece6);
+}
+
+.td-modal-body {
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.td-lead {
+  margin: 0;
+  color: var(--text-secondary, #b4b3a9);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.td-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--bg-input, #0a0b09);
+  border: 1px solid var(--border-subtle, #262823);
+}
+
+.td-tab {
+  height: 28px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary, #b4b3a9);
+  font: 500 12px/1 InterVariable, Inter, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.td-tab[aria-selected="true"] {
+  background: var(--bg-raised, #1c1e1a);
+  color: var(--text, #edece6);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.td-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.td-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary, #b4b3a9);
+}
+
+.td-input {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-control, #7d8075);
+  background: var(--bg-input, #0a0b09);
+  color: var(--text, #edece6);
+  font: 13px/1 InterVariable, Inter, system-ui, sans-serif;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.td-input:focus {
+  outline: 2px solid var(--focus-ring, #cdf03a);
+  outline-offset: 0;
+  border-color: transparent;
+}
+
+.td-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary, #b4b3a9);
+  cursor: pointer;
+  user-select: none;
+}
+
+.td-check input {
+  accent-color: var(--on-solid, #edece6);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+
+.td-alert {
+  padding: 9px 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  border: 1px solid rgba(255, 110, 90, 0.4);
+  background: rgba(255, 90, 70, 0.1);
+  color: var(--text, #edece6);
+}
+
+.td-notice {
+  padding: 9px 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-raised, #1c1e1a);
+  color: var(--text-secondary, #b4b3a9);
+}
+
+.td-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-raised, #1c1e1a);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.td-card--pending {
+  border-color: rgba(240, 160, 32, 0.45);
+}
+
+.td-pending-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  max-height: 165px;
+  overflow-y: auto;
+}
+
+.td-pending-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-panel, #141512);
+  border: 1px solid var(--border-subtle, #262823);
+}
+
+.td-pending-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.td-pending-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text, #edece6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.td-pending-meta {
+  font-size: 11px;
+  color: var(--text-secondary, #b4b3a9);
+}
+
+.td-btn--sm {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.td-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.td-card-name {
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--text, #edece6);
+}
+
+.td-card-meta {
+  font-size: 12px;
+  color: var(--text-secondary, #b4b3a9);
+  word-break: break-all;
+}
+
+.td-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-panel, #141512);
+}
+
+.td-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.td-actions--split {
+  justify-content: space-between;
+}
+
+.td-btn {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-raised, #1c1e1a);
+  color: var(--text, #edece6);
+  font: 500 12.5px/1 InterVariable, Inter, system-ui, sans-serif;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.td-btn:hover:not(:disabled) {
+  background: var(--bg-raised-hover, var(--bg-hover, #2c2f28));
+  border-color: var(--border-control, #7d8075);
+}
+
+.td-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.td-btn--primary {
+  background: var(--accent-solid, #cdf03a);
+  border-color: var(--accent-border, #cdf03a);
+  color: var(--accent-ink, #14170a);
+  font-weight: 600;
+}
+
+.td-btn--primary:hover:not(:disabled) {
+  background: var(--accent-solid-hover, #dbf96a);
+  border-color: var(--accent-solid-hover, #dbf96a);
+}
+
+.td-btn--danger {
+  color: #ff8070;
+  border-color: rgba(255, 110, 90, 0.35);
+}
+
+.td-btn--danger:hover:not(:disabled) {
+  background: rgba(255, 90, 70, 0.14);
+  border-color: rgba(255, 110, 90, 0.6);
+}
+
+.td-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent-text, #cdf03a);
+  font: 500 12px/1.4 InterVariable, Inter, system-ui, sans-serif;
+  cursor: pointer;
+  text-align: left;
+}
+
+.td-link-btn:hover {
+  text-decoration: underline;
+}
+
+/* Live Sync Progress Bar (in-modal box & floating corner card) */
+.td-progress-box {
+  padding: 11px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-raised, #1c1e1a);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.td-progress-card {
+  position: fixed;
+  top: 48px;
+  right: 14px;
+  z-index: 9986;
+  width: min(360px, calc(100vw - 28px));
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #383b33);
+  background: var(--bg-panel, #141512);
+  color: var(--text, #edece6);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  font: 12.5px/1.45 InterVariable, Inter, system-ui, -apple-system, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.td-progress-card--error {
+  border-color: rgba(255, 110, 90, 0.5);
+}
+
+.td-progress-card--done {
+  border-color: rgba(47, 179, 109, 0.5);
+}
+
+.td-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.td-progress-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--text, #edece6);
+}
+
+.td-progress-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.td-progress-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.td-progress-pct {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, #b4b3a9);
+}
+
+.td-progress-track {
+  position: relative;
+  height: 6px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--bg-input, #0a0b09);
+  border: 1px solid var(--border-subtle, #262823);
+  overflow: hidden;
+}
+
+.td-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-solid, #cdf03a);
+  transition: width 240ms ease;
+}
+
+.td-progress-fill.is-done {
+  background: #2fb36d;
+}
+
+.td-progress-fill.is-error {
+  background: #ff6e5a;
+}
+
+.td-progress-fill.is-indeterminate {
+  width: 34% !important;
+  animation: td-indeterminate 1.25s ease-in-out infinite;
+}
+
+@keyframes td-indeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(320%); }
+}
+
+.td-progress-detail {
+  font-size: 11.5px;
+  color: var(--text-secondary, #b4b3a9);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.td-progress-detail--wrap {
+  white-space: normal;
+  word-break: break-word;
+}

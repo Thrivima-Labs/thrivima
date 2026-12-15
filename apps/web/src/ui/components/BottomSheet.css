@@ -1,0 +1,82 @@
+/*
+ * BottomSheet (mobile pass): fixed to the bottom of the screen, between
+ * --ui-sheet-top (under the header) and --ui-sheet-bottom (over the bottom
+ * bars); the document shell sets both on phones. Heights: peek 120 px
+ * (SHEET_PEEK_PX), half and full of the room between them.
+ */
+.ui-sheet {
+  --ui-sheet-room: calc(100vh - var(--ui-sheet-top, 0px) - var(--ui-sheet-bottom, 0px));
+  position: fixed;
+  left: var(--ui-sheet-left, 0px);
+  right: var(--ui-sheet-right, 0px);
+  bottom: var(--ui-sheet-bottom, 0px);
+  z-index: var(--z-dock-overlay);
+  display: flex;
+  flex-direction: column;
+  max-height: var(--ui-sheet-room);
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-lg);
+  transition: height var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out);
+  will-change: transform;
+  animation: ui-sheet-in var(--dur-4) var(--ease-out);
+  outline: none;
+}
+@supports (height: 100dvh) {
+  .ui-sheet { --ui-sheet-room: calc(100dvh - var(--ui-sheet-top, 0px) - var(--ui-sheet-bottom, 0px)); }
+}
+.ui-sheet[data-snap="peek"] { height: min(120px, var(--ui-sheet-room)); }
+.ui-sheet[data-snap="half"] { height: max(min(120px, var(--ui-sheet-room)), calc(var(--ui-sheet-room) * 0.5)); }
+.ui-sheet[data-snap="full"] { height: var(--ui-sheet-room); }
+.ui-sheet.is-dragging { transition: none; }
+@keyframes ui-sheet-in {
+  from { transform: translateY(var(--sp-12)); opacity: 0; }
+}
+
+/* A 40 px strip the whole width (the finger's target); the grip is the 36 × 4 pill in its middle. */
+.ui-sheet-handle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ui-sheet.is-dragging .ui-sheet-handle { cursor: grabbing; }
+.ui-sheet-grip {
+  width: 40px;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--border-control);
+  transition: background-color var(--dur-1) var(--ease-out), width var(--dur-1) var(--ease-out);
+}
+.ui-sheet-handle:hover .ui-sheet-grip { background: var(--text-tertiary); }
+.ui-sheet-handle:active .ui-sheet-grip,
+.ui-sheet.is-dragging .ui-sheet-grip { width: 48px; background: var(--accent-solid); }
+.ui-sheet-handle:focus-visible { outline-offset: -2px; }
+.ui-sheet-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-sheet { transition: none; animation: none; }
+}
+@media (forced-colors: active) {
+  .ui-sheet { border: 1px solid CanvasText; }
+  .ui-sheet-grip { background: CanvasText; }
+}

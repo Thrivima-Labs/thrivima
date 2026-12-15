@@ -1,0 +1,21 @@
+{
+  "name": "@graphicad/ai-core",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Pure TypeScript core shared by the in-app assistant and the MCP server: tool schemas and validation, catalog-generated feature tools, the sketch DSL, geometry descriptors and the tool engine.",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "sideEffects": false,
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@graphicad/wasm": "workspace:^",
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2",
+    "vitest": "5.1.0"
+  }
+}

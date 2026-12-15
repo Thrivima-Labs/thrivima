@@ -1,0 +1,6 @@
+/* R7-A surface dialogs: tokens only. */
+.ps-r7s-pieces { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1_5); }
+.ps-r7s-pieces > legend { font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: var(--sp-1); padding: 0; }
+.ps-r7s-hint { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-r7s-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 12rem; overflow-y: auto; }
+.ps-r7s-loop { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1_5); min-height: var(--control-sm); font-size: var(--text-sm); }

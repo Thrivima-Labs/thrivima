@@ -1,0 +1,34 @@
+/* Manufacturing hand-off dialog. Tokens only (tokens.css); the dialog's own scroll keeps the page still. */
+.mfg-dialog .ui-dialog-body { max-height: min(70vh, 720px); overflow: auto; }
+.mfg-section { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-3); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.mfg-lead { margin: 0; color: var(--text-secondary); }
+.mfg-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-4); align-items: center; }
+.mfg-bar { display: flex; align-items: center; gap: var(--sp-3); }
+.mfg-spacer { flex: 1; }
+.mfg-total { margin: 0; font-weight: var(--weight-medium); }
+.mfg-note { margin: 0; color: var(--text-secondary); }
+.mfg-empty { margin: 0; color: var(--text-tertiary); }
+.mfg-dim { color: var(--text-tertiary); }
+.mfg-warn { color: var(--warning); }
+.mfg-flag { font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.mfg-loading { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) 0; color: var(--text-secondary); }
+.mfg-table-wrap { overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+.mfg-table { width: 100%; border-collapse: collapse; }
+.mfg-table th, .mfg-table td { padding: var(--sp-1) var(--sp-2); text-align: left; vertical-align: top; border-bottom: 1px solid var(--border-subtle); }
+.mfg-table th { color: var(--text-secondary); font-weight: var(--weight-medium); background: var(--bg-raised); white-space: nowrap; }
+.mfg-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.mfg-table tr:last-child td { border-bottom: 0; }
+.mfg-notes { margin: 0; padding-left: var(--sp-4); color: var(--warning); }
+.mfg-skipped { color: var(--text-secondary); }
+.mfg-skipped ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); }
+.mfg-sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); }
+.mfg-sheet { margin: 0; border: 1px solid var(--border-subtle); border-radius: var(--r-md); padding: var(--sp-2); background: var(--bg-raised); }
+.mfg-sheet-pic svg { display: block; width: 100%; height: auto; max-height: 200px; }
+.mfg-sheet figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); color: var(--text-secondary); }
+.mfg-steps { margin: 0; padding-left: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-2); }
+.mfg-progress { flex: 1; }
+
+/* Cost (CostSection.tsx): material and cost drivers under each part. */
+.mfg-muted { font-size: var(--text-xs); line-height: var(--text-xs-lh); color: var(--text-secondary); }
+
+.mfg-preflight { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--border-subtle); }

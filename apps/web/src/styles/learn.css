@@ -1,0 +1,262 @@
+/* Learn centre, lessons and onboarding (S4). New rules use the sh- prefix and tokens only. */
+.learn { flex: 1; display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 0; }
+.learn-nav { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; overflow: auto; padding: var(--sp-3) var(--sp-2); border-right: 1px solid var(--border); background: var(--bg-panel); }
+.learn-main { min-width: 0; overflow: auto; padding: var(--sp-8) var(--sp-10) var(--sp-12); }
+.learn-main:focus { outline: none; }
+.learn-main h1 { margin: 0 0 var(--sp-1_5); font-size: var(--text-3xl); line-height: var(--text-3xl-lh); font-weight: var(--weight-semibold); }
+.learn-main h2 { margin: var(--sp-8) 0 var(--sp-3); font-size: var(--text-xl); line-height: var(--text-xl-lh); font-weight: var(--weight-semibold); }
+.lead { max-width: 70ch; color: var(--text-secondary); font-size: var(--text-lg); line-height: 22px; }
+.doc { max-width: 820px; line-height: 1.6; }
+.doc li { margin: var(--sp-1) 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-3); }
+
+/* The first navigation row: home, with its glyph, left-aligned like the rows under it. */
+.sh-learn-navrow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--control-lg);
+  margin: 0;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: default;
+}
+.sh-learn-navrow:hover { background: var(--bg-hover); color: var(--text); }
+.sh-learn-navrow[aria-current="page"] { background: var(--bg-selected); color: var(--text); box-shadow: inset 2px 0 0 var(--accent-text); }
+.sh-learn-navrow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sh-learn-navicon { flex: none; color: var(--text-tertiary); }
+.sh-learn-navrow[aria-current="page"] .sh-learn-navicon, .sh-learn-tool.is-selected .sh-learn-navicon { color: var(--accent-text); }
+/* Sentence case at 12/600 (plan 2.3: no more 11 px uppercase labels). */
+.sh-learn-navtitle { margin: var(--sp-3) var(--sp-2) 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); }
+.sh-learn-tool { min-height: var(--row-h); }
+
+/* Lesson cards: the meta and the button sit on the bottom edge, whatever the title's length. */
+.sh-lesson-card { justify-content: flex-start; }
+/* Learn home: a track per row of lesson cards, with its progress (Learn.tsx Tracks). */
+.sh-track { margin-top: var(--sp-6); }
+.sh-track-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-3); }
+.sh-track-head h2 { margin: 0; }
+.sh-track-titles { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.sh-track-guides { margin-top: var(--sp-3); }
+.sh-guide-sources { font-size: var(--text-sm); }
+.sh-track-progress { display: flex; flex-direction: column; gap: var(--sp-1); width: min(280px, 100%); }
+.sh-lesson-foot { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-2); }
+.sh-lesson-foot > p { margin: 0; }
+
+/* ---------- the lesson checklist over a document ---------- */
+/* It floats in the open tab's bottom-right corner, collapses to its header, and moves aside when it covers the control a step needs. */
+.lesson { position: absolute; right: var(--sp-4); bottom: var(--sp-4); z-index: var(--z-island); display: flex; flex-direction: column; gap: var(--sp-2); width: 320px; max-width: calc(100% - var(--sp-8)); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--bg-raised); box-shadow: var(--shadow-lg); }
+.lesson[data-side="left"] { right: auto; left: var(--sp-4); }
+/* Desktop: lift the lesson card above the 3D view's bottom-right Talk button (VoiceLauncher) when present. */
+.sh-doc-main:has(.ai-launcher) > .lesson:not([data-side="left"]) {
+  bottom: calc(var(--statusbar-h, 24px) + var(--sp-3) + var(--control-md, 28px) + var(--sp-4));
+  max-height: calc(100% - var(--statusbar-h, 24px) - var(--control-md, 28px) - 2 * var(--sp-6));
+  overflow: auto;
+}
+.sh-lesson-head { display: flex; align-items: center; gap: var(--sp-1); }
+.sh-lesson-titles { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.sh-lesson-title { overflow: hidden; font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.sh-lesson-count { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.sh-lesson-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.sh-lesson-body[hidden] { display: none; }
+.lesson ol { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.lesson li { display: flex; gap: var(--sp-2); align-items: flex-start; color: var(--text-secondary); }
+.lesson li.current, .lesson li.done { color: var(--text); }
+.lesson li.done strong { font-weight: var(--weight-medium); }
+.lesson .tick { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border-control); border-radius: var(--r-full); font-size: var(--text-xs); line-height: 1; }
+.lesson li.done .tick { border-color: var(--success-solid); background: var(--success-solid); color: var(--text-on-solid); }
+.lesson li.current .tick { border-color: var(--accent-text); color: var(--accent-text); font-weight: var(--weight-semibold); }
+.sh-lesson-hint { display: block; margin-top: var(--sp-0_5); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.lesson-done { margin: 0; color: var(--text); font-weight: var(--weight-medium); }
+.sh-lesson-ask { align-self: flex-start; }
+/* The three ways through a lesson (LessonOverlay): the first choice, then a switch above the steps. */
+.lesson { width: 340px; }
+.sh-lesson-choose { display: flex; flex-direction: column; gap: var(--sp-2); }
+.sh-lesson-summary { margin: 0; color: var(--text); }
+.sh-lesson-ask-how { margin: var(--sp-1) 0 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-lesson-way { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sh-lesson-way:hover { border-color: var(--border-control); background: var(--bg-hover); }
+.sh-lesson-way:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sh-lesson-way > svg { flex: none; margin-top: 2px; color: var(--accent-text); }
+.sh-lesson-way > span { display: flex; flex-direction: column; gap: var(--sp-0_5); }
+.sh-lesson-way > span > span { color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-lesson-why { display: block; margin-top: var(--sp-1); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-style: italic; }
+.sh-lesson-status, .sh-lesson-note, .sh-lesson-turn { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-lesson-note > svg { flex: none; margin-top: 2px; color: var(--accent-text); }
+.sh-lesson-turn { padding: var(--sp-2); border-radius: var(--r-md); background: var(--accent-soft); color: var(--text); }
+.sh-lesson-error { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-md); background: var(--danger-soft); }
+.sh-lesson-error > p { margin: 0; color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-lesson-actions-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.sh-lesson-finish { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.sh-lesson-finish .lesson-done { display: flex; gap: var(--sp-2); align-items: center; }
+.sh-lesson-finish .lesson-done > svg { color: var(--success); }
+/* The voice tutor's bar (learn/tutor/TutorStrip.tsx): status, captions, controls. */
+.sh-lesson-way--tutor > svg { color: var(--accent-text); }
+.sh-tutor { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--accent-soft); border-radius: var(--r-lg); background: var(--accent-soft); }
+.sh-tutor-head { display: flex; align-items: center; gap: var(--sp-1); }
+.sh-tutor-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-full); background: var(--text-tertiary); }
+.sh-tutor[data-status="listening"] .sh-tutor-dot { background: var(--success); }
+.sh-tutor[data-status="speaking"] .sh-tutor-dot { background: var(--accent-text); animation: sh-tutor-pulse 1s ease-in-out infinite; }
+.sh-tutor[data-status="thinking"] .sh-tutor-dot { background: var(--warning); }
+.sh-tutor[data-status="error"] .sh-tutor-dot { background: var(--danger); }
+.sh-tutor-status { display: flex; flex: 1; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-tutor-left { color: var(--text-tertiary); }
+.sh-tutor-caption { min-height: calc(var(--text-md-lh) * 2); margin: 0; color: var(--text); font-size: var(--text-md); line-height: var(--text-md-lh); }
+.sh-tutor-heard, .sh-tutor-detail { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-tutor-detail { color: var(--text); }
+.sh-tutor-row { display: flex; gap: var(--sp-1); align-items: center; }
+.sh-tutor-row > :first-child { flex: 1; min-width: 0; }
+.sh-tutor-lang { display: flex; align-items: center; gap: var(--sp-2); color: var(--text-secondary); font-size: var(--text-sm); }
+.sh-tutor-lang > :last-child { flex: 1; min-width: 0; }
+@keyframes sh-tutor-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .sh-tutor[data-status="speaking"] .sh-tutor-dot { animation: none; } }
+
+/* ---------- coach marks (task 9) ---------- */
+/* A ring round the real control and a callout beside it. Neither takes a click. */
+.sh-coach { position: fixed; inset: 0; z-index: var(--z-dock-overlay); pointer-events: none; }
+.sh-coach-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 2px solid var(--accent-text);
+  border-radius: var(--r-md);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+  transition: transform var(--dur-3) var(--ease-out), width var(--dur-3) var(--ease-out), height var(--dur-3) var(--ease-out);
+  animation: sh-coach-pulse 1.6s var(--ease-in-out) infinite;
+}
+@keyframes sh-coach-pulse {
+  0%, 100% { box-shadow: 0 0 0 4px var(--accent-soft); }
+  50% { box-shadow: 0 0 0 8px var(--accent-soft); }
+}
+.sh-coach-callout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-0_5);
+  width: max-content;
+  max-width: 280px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent-text);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  transition: transform var(--dur-3) var(--ease-out);
+}
+.sh-coach-step { color: var(--accent-text); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-semibold); }
+.sh-coach-title { color: var(--text); font-weight: var(--weight-semibold); }
+@media (prefers-reduced-motion: reduce) {
+  .sh-coach-ring { animation: none; transition: none; }
+  .sh-coach-callout { transition: none; }
+}
+@media (forced-colors: active) {
+  .sh-coach-ring { border-color: Highlight; }
+  .sh-coach-callout { border-color: Highlight; }
+}
+
+/* ---------- topic pages (Learn and the Help panel) ---------- */
+.sh-topic-kicker { display: flex; align-items: center; gap: var(--sp-1_5); margin: 0 0 var(--sp-1); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-topic-table { overflow-x: auto; }
+.sh-topic-note { display: flex; gap: var(--sp-2); align-items: flex-start; margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--warning-soft); color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-topic-note > svg { flex: none; margin-top: 2px; color: var(--warning); }
+.sh-topic-aside { display: flex; gap: var(--sp-2); align-items: center; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-lesson-actions { display: inline-flex; flex-wrap: wrap; gap: var(--sp-2); }
+.sh-lesson-progress { display: flex; flex-direction: column; gap: var(--sp-1); width: 100%; max-width: 240px; }
+.sh-lesson-progress-label { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.sh-lesson-badge { align-self: flex-start; }
+/* A link that runs a command (`cmd:` in guides): reads like a link, is a button. */
+.sh-cmd-link { margin: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.sh-cmd-link:hover { text-decoration-thickness: 2px; }
+.sh-cmd-link:focus-visible { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sh-cmd-link.is-off { color: var(--text-secondary); text-decoration-style: dotted; cursor: default; }
+.learn-main a.link, .sh-help a.link { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.learn-main a.link:focus-visible, .sh-help a.link:focus-visible { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* ---------- Learn's navigation ---------- */
+/* A long list scrolls; its rows and the search field keep their height instead of shrinking to fit. */
+.learn-nav > * { flex-shrink: 0; }
+a.sh-learn-navrow { text-decoration: none; }
+.sh-learn-list, .sh-learn-guides { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.learn-nav a.list-row, .sh-learn-guides a.list-row { color: var(--text); text-decoration: none; cursor: pointer; }
+.learn-nav a.list-row:focus-visible, .sh-learn-guides a.list-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sh-learn-navtitle { display: flex; align-items: center; gap: var(--sp-2); }
+.sh-learn-hit { flex-direction: column; align-items: flex-start; gap: 0; }
+.sh-learn-hit-title { font-weight: var(--weight-medium); }
+.sh-learn-hit-sub { overflow: hidden; max-width: 100%; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); text-overflow: ellipsis; white-space: nowrap; }
+.sh-learn-none { padding: var(--sp-2); color: var(--text-secondary); }
+.sh-card-link { color: inherit; text-decoration: none; }
+.sh-card-link:hover { color: var(--accent-text); text-decoration: underline; }
+.sh-card-link:focus-visible { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sh-learn-guides { max-width: 640px; }
+.sh-learn-ask { display: flex; gap: var(--sp-3); align-items: center; max-width: 640px; margin-top: var(--sp-8); padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); }
+.sh-learn-ask-icon { flex: none; color: var(--accent-text); }
+.sh-learn-ask-text { flex: 1; min-width: 0; }
+.learn-main .sh-learn-ask h2 { margin: 0 0 var(--sp-1); font-size: var(--text-lg); line-height: var(--text-lg-lh); }
+.sh-learn-ask p { margin: 0; }
+.sh-learn-ask-link { flex: none; color: var(--accent-text); font-weight: var(--weight-medium); }
+.sh-learn-foot { display: flex; gap: var(--sp-2); align-items: center; margin-top: var(--sp-6); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+
+/* ---------- the Help panel in a document's dock ---------- */
+.sh-help { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.sh-help-bar { display: flex; flex: none; gap: var(--sp-1); align-items: center; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border-subtle); }
+.sh-help-search { flex: 1; min-width: 0; }
+.sh-help-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3) var(--sp-4) var(--sp-8); }
+.sh-help-loading { display: grid; place-items: center; height: 100%; }
+.sh-help .doc { line-height: 1.55; }
+.sh-help .doc h1 { margin: 0 0 var(--sp-1); font-size: var(--text-xl); line-height: var(--text-xl-lh); font-weight: var(--weight-semibold); }
+.sh-help .doc h2, .sh-help-home h2 { margin: var(--sp-5) 0 var(--sp-2); font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-semibold); }
+.sh-help-home > section:first-child h2 { margin-top: 0; }
+.sh-help .lead { font-size: var(--text-md); line-height: var(--text-md-lh); }
+.sh-help .doc ol, .sh-help .doc ul { padding-left: var(--sp-5); }
+.sh-help .md-table { font-size: var(--text-sm); }
+.sh-help-list, .sh-help-lessons { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.sh-help-row { display: flex; flex-direction: column; gap: 0; padding: var(--sp-1_5) var(--sp-2); border-radius: var(--r-md); color: var(--text); text-decoration: none; }
+.sh-help-row--icon { flex-direction: row; align-items: center; gap: var(--sp-2); }
+.sh-help-row:hover { background: var(--bg-hover); }
+.sh-help-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sh-help-row-icon { flex: none; color: var(--text-secondary); }
+.sh-help-row-title { font-weight: var(--weight-medium); }
+.sh-help-row-sub { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.sh-help-none { padding: var(--sp-2); color: var(--text-secondary); }
+.sh-help-lessons { gap: var(--sp-2); }
+.sh-help-lesson { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-lg); }
+.sh-help-lesson-title { color: var(--text); font-weight: var(--weight-semibold); text-decoration: none; }
+.sh-help-lesson-title:hover { color: var(--accent-text); text-decoration: underline; }
+.sh-help-lesson-title:focus-visible { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sh-help-lesson .sh-lesson-actions { margin-top: var(--sp-1); }
+.sh-help-ask p { margin: 0 0 var(--sp-2); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sh-help-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+
+@media (max-width: 900px) {
+  .learn { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .learn-nav { max-height: 35vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .learn-main { padding: var(--sp-5) var(--sp-4) var(--sp-10); }
+}
+
+/*
+ * Phones: the width of the screen, on the chat bar and what grows up from it (--ui-chat-clear, styles/mobile.css),
+ * so the chat's status line and chips never cover the lesson's own buttons; beside its pill on a phone on its side.
+ */
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  /* Its top stays under the header however high the chat's overlays lift its bottom (an open @ list reaches 40vh). */
+  .lesson, .lesson[data-side] {
+    position: fixed; left: var(--sp-2); right: var(--sp-2); bottom: calc(var(--ui-chat-clear, 0px) + var(--sp-2)); width: auto; max-width: none;
+    max-height: min(45dvh, calc(100dvh - var(--ui-chat-clear, 0px) - var(--header-h) - env(safe-area-inset-top, 0px) - var(--sp-4)));
+    overflow: auto;
+  }
+}
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  .lesson, .lesson[data-side] { right: calc(min(50vw, 400px) + var(--sp-4)); }
+}

@@ -1,0 +1,312 @@
+/* Standard parts library browser (lazy). Prefix lib-. */
+
+.lib-dialog .lib-views {
+  margin-bottom: var(--sp-3);
+}
+
+.lib-parts,
+.lib-fast {
+  display: grid;
+  grid-template-columns: 188px minmax(0, 212px) minmax(0, 1fr);
+  grid-template-rows: min(440px, calc(100vh - 300px)) auto;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.lib-fast {
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+}
+
+.lib-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 0;
+}
+.lib-cats,
+.lib-families,
+.lib-holes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-0_5);
+}
+.lib-families,
+.lib-holes {
+  overflow-y: auto;
+  min-height: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  padding: var(--sp-1);
+}
+
+.lib-cat,
+.lib-family,
+.lib-hole {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 28px;
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  text-align: left;
+  cursor: pointer;
+}
+.lib-hole {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+.lib-cat:hover,
+.lib-family:hover,
+.lib-hole:hover {
+  background: var(--bg-hover);
+}
+.lib-cat[aria-pressed="true"],
+.lib-family[aria-pressed="true"],
+.lib-hole[aria-pressed="true"] {
+  background: var(--bg-selected);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent-solid);
+}
+.lib-cat:focus-visible,
+.lib-family:focus-visible,
+.lib-hole:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.lib-count {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.lib-family-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lib-family-name {
+  font-weight: var(--weight-medium);
+  min-width: 0;
+  max-width: 100%;
+}
+.lib-family-std {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lib-pic {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+.lib-pic img {
+  display: block;
+}
+.lib-pic-none {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  text-align: center;
+}
+
+.lib-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: var(--sp-1);
+}
+.lib-preview {
+  display: flex;
+  justify-content: center;
+  padding: var(--sp-2);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+}
+.lib-detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.lib-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--text-lg-lh);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+.lib-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+}
+.lib-summary p {
+  margin: 0;
+}
+.lib-designation {
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+.lib-desc {
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.lib-meta,
+.lib-note {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.lib-note {
+  padding: var(--sp-2);
+}
+.lib-warn {
+  color: var(--warning);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+
+.lib-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+.lib-target {
+  flex: 0 1 380px;
+  min-width: 0;
+}
+.lib-last {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .lib-parts {
+    grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* A belt between two pulleys (BeltView). */
+.lib-belt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.lib-belt-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+}
+.lib-belt-facts dt {
+  color: var(--text-secondary);
+}
+.lib-belt-facts dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* Insert from another document (LinkedParts). */
+.lib-linked {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 240px) minmax(0, 1fr);
+  grid-template-rows: min(420px, calc(100vh - 300px)) auto;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.lib-linked-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 0;
+}
+.lib-linked-uses {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.lib-linked-title {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+.lib-linked-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.lib-linked-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  min-width: 0;
+}
+.lib-linked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+@media (max-width: 860px) {
+  .lib-linked {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .lib-linked .lib-detail {
+    grid-column: 1 / -1;
+  }
+}
+/* Servo mount: what the mount is placed on, from the selection. */
+.lib-mount-picks {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--sp-1) var(--sp-3);
+  margin: var(--sp-2) 0;
+  font-size: var(--text-sm);
+}
+.lib-mount-picks dt { color: var(--text-secondary); }
+.lib-mount-picks dd { margin: 0; color: var(--text); }

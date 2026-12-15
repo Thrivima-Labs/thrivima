@@ -1,0 +1,100 @@
+/* Display gallery section layout only (forms.css carries the shared .ui-gx-* basics). */
+.ui-gx-rows { display: flex; flex-direction: column; gap: var(--sp-4); }
+.ui-gx-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; gap: var(--sp-4); }
+.ui-gx-row-items { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); min-width: 0; }
+.ui-gx-grow { flex: 1; }
+
+/* ---------- badges ---------- */
+.ui-gx-railbtn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-lg);
+  height: var(--control-lg);
+  border-radius: var(--r-md);
+  color: var(--text-secondary);
+}
+.ui-gx-railbadge { position: absolute; top: -2px; right: -4px; box-shadow: 0 0 0 2px var(--bg-panel); }
+
+/* ---------- status ---------- */
+.ui-gx-statusbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  height: var(--statusbar-h);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-gx-statusmeta { color: var(--text-tertiary); }
+.ui-gx-statussep { width: 1px; height: 12px; background: var(--border); }
+.ui-gx-listrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--row-h);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-md);
+  background: var(--bg-app);
+  font-size: var(--text-sm);
+}
+
+/* ---------- loading ---------- */
+.ui-gx-loading { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.ui-gx-toolbar-mock { width: 100%; max-width: 520px; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; background: var(--bg-panel); }
+.ui-gx-toolbar-mock-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--toolbar-h);
+  padding: 0 var(--sp-3);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.ui-gx-progress-list { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; max-width: 520px; }
+.ui-gx-progress-list > div { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--text-sm); color: var(--text-secondary); }
+.ui-gx-inline-status { display: inline-flex; align-items: center; gap: var(--sp-1_5); color: var(--text-secondary); font-size: var(--text-sm); }
+.ui-gx-skeleton-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+.ui-gx-skeleton-card { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); }
+.ui-gx-skeleton-meta { display: flex; align-items: center; gap: var(--sp-2); }
+.ui-gx-skeleton-list { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-4); }
+.ui-gx-skeleton-row { display: flex; align-items: center; gap: var(--sp-2); }
+
+/* ---------- empty states ---------- */
+.ui-gx-empties { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); }
+.ui-gx-canvas {
+  display: flex;
+  min-height: 340px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: linear-gradient(var(--viewport-top), var(--viewport-bottom));
+}
+.ui-gx-sidepanel { display: flex; flex-direction: column; min-height: 340px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); }
+.ui-gx-sidepanel-head {
+  display: flex;
+  align-items: center;
+  height: var(--toolbar-h);
+  padding: 0 var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-lg);
+  line-height: var(--text-lg-lh);
+  font-weight: var(--weight-semibold);
+}
+
+/* ---------- tabs ---------- */
+.ui-gx-tabs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--sp-4); align-items: start; }
+.ui-gx-tabpanel { padding: 0; overflow: hidden; }
+.ui-gx-tabcontent { padding: var(--sp-4); color: var(--text-secondary); font-size: var(--text-sm); }
+.ui-gx-pills { width: 320px; }
+
+/* ---------- cards ---------- */
+.ui-gx-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-4); align-items: start; }
+.ui-gx-cards > div { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+
+/* ---------- table ---------- */
+.ui-gx-table { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 860px; }

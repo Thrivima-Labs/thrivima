@@ -1,0 +1,25 @@
+/* Spinner: a quarter arc in the current text colour over a faint track. */
+.ui-spinner {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent-text);
+  vertical-align: middle;
+}
+.ui-spinner-svg { display: block; animation: ui-spin 0.8s linear infinite; }
+.ui-spinner-track { stroke: currentColor; opacity: 0.2; }
+.ui-spinner-arc { stroke: currentColor; stroke-dasharray: 28 100; }
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+/*
+ * base.css stops every animation under reduced motion. A frozen spinner looks
+ * like a hang, so it keeps turning, slower: rotation in place moves nothing
+ * across the screen.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .ui-spinner .ui-spinner-svg {
+    animation-duration: 1.6s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+@media (forced-colors: active) {
+  .ui-spinner { color: CanvasText; }
+}

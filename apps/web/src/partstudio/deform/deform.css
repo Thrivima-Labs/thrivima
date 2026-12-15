@@ -1,0 +1,66 @@
+/* Deform: the dialog section and the viewport's Δ readout and rubber band. Tokens only. */
+.deform-panel { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-1); }
+.deform-empty { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0; padding: var(--sp-2); border: 1px dashed var(--border); border-radius: var(--r-md); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.deform-empty.is-warning { border-style: solid; border-color: var(--warning); background: var(--warning-soft); color: var(--text); }
+.deform-empty svg { flex: none; margin-top: 2px; }
+
+.deform-coach { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--accent-soft); }
+.deform-coach-text { display: flex; flex-direction: column; gap: var(--sp-0_5); flex: 1; min-width: 0; font-size: var(--text-xs); line-height: var(--text-xs-lh); color: var(--text); }
+.deform-coach-text strong { font-weight: var(--weight-medium); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.deform-coach-actions { display: flex; gap: var(--sp-1); align-items: center; }
+
+.deform-verdict { display: flex; gap: var(--sp-2); align-items: center; font-size: var(--text-sm); line-height: var(--text-sm-lh); color: var(--text); font-variant-numeric: tabular-nums; }
+
+.deform-row { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.deform-label { min-width: 44px; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.deform-times { color: var(--text-secondary); }
+.deform-unit { margin-left: auto; }
+.deform-stepper { display: inline-flex; align-items: center; gap: var(--sp-0_5); }
+.deform-stepper output { min-width: 20px; text-align: center; font-variant-numeric: tabular-nums; font-size: var(--text-sm); color: var(--text); }
+
+.deform-table-wrap { max-width: 100%; overflow-x: auto; }
+.deform-table { border-collapse: separate; border-spacing: 2px; font-size: var(--text-xs); line-height: var(--text-xs-lh); font-variant-numeric: tabular-nums; }
+.deform-table th { font-weight: var(--weight-medium); color: var(--text-secondary); text-align: center; }
+.deform-table td { padding: 0; border-radius: var(--r-sm); }
+.deform-line { min-width: 32px; min-height: 24px; padding: 0 var(--sp-1); border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text-secondary); font: inherit; cursor: ns-resize; touch-action: none; }
+.deform-line:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.deform-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.deform-line:disabled { cursor: default; opacity: 0.6; }
+.deform-cell { width: 52px; min-height: 28px; padding: 0 var(--sp-1); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-panel); color: var(--text); font: inherit; text-align: right; }
+.deform-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Locked border points: hollow, like their handles in the view; the label also says "locked". */
+.deform-table td.is-locked .deform-cell { border-style: dashed; background: transparent; color: var(--text-secondary); }
+.deform-table td.is-moved .deform-cell { border-color: var(--accent-text); font-weight: var(--weight-medium); }
+.deform-table td.is-selected .deform-cell { background: var(--accent-soft); }
+.deform-table td.is-focus .deform-cell { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.deform-lattice .deform-cell { width: 44px; }
+
+.deform-cage-keys { display: flex; gap: var(--sp-2); align-items: center; min-height: 32px; padding: 0 var(--sp-2); border: 1px solid var(--border-subtle); border-radius: var(--r-md); color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.deform-cage-keys:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; color: var(--text); }
+
+.deform-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+
+.deform-continuity { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.deform-continuity legend { padding: 0; margin-bottom: var(--sp-1); color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.deform-seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel); align-self: flex-start; }
+.deform-seg-option { min-width: 52px; min-height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.deform-seg-option:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.deform-seg-option.is-on { background: var(--on-solid); color: var(--on-ink); font-weight: var(--weight-medium); }
+.deform-seg-option:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.deform-hint { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+
+.deform-toggles { display: flex; flex-direction: column; gap: var(--sp-1); }
+.deform-warnings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.deform-warnings li { display: flex; gap: var(--sp-1); align-items: flex-start; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--warning-soft); color: var(--text); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.deform-warnings svg { flex: none; margin-top: 1px; color: var(--warning); }
+
+/* The Δ readout beside the cursor while a handle is dragged, and the rubber band. */
+.deform-hud { position: absolute; left: 0; top: 0; z-index: var(--z-popover); padding: var(--sp-0_5) var(--sp-1_5); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-panel); box-shadow: var(--shadow-md); color: var(--text); font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--text-xs-lh); white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+.deform-band { position: absolute; z-index: var(--z-popover); border: 1px solid var(--focus-ring); background: var(--accent-soft); pointer-events: none; }
+.deform-hud[hidden], .deform-band[hidden] { display: none; }
+
+@media (pointer: coarse) {
+  .deform-cell { min-height: 44px; width: 56px; }
+  .deform-line { min-height: 44px; min-width: 44px; }
+  .deform-seg-option { min-height: 44px; }
+}

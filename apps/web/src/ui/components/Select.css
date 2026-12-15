@@ -1,0 +1,156 @@
+/* Select: a trigger that looks like a field, and a raised listbox (z --z-popover). */
+.ui-select {
+  --ui-select-h: var(--control-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1_5);
+  width: 100%;
+  min-width: 0;
+  height: var(--ui-select-h);
+  margin: 0;
+  padding: 0 var(--sp-1_5) 0 var(--sp-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  font-weight: var(--weight-regular);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-out);
+}
+.ui-select--24 {
+  --ui-select-h: var(--control-sm);
+  padding: 0 var(--sp-1) 0 var(--sp-1_5);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-select--32 {
+  --ui-select-h: var(--control-lg);
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+}
+/* Three classes' worth of specificity beats the legacy `button:hover:not(:disabled)` fill until legacy.css goes. */
+.ui-select:hover:not(:disabled) {
+  background: var(--bg-input);
+  border-color: var(--text-tertiary);
+}
+/* aria-expanded rather than data-state, which a Tooltip around the trigger would replace. */
+.ui-select[aria-expanded="true"] { border-color: var(--text-tertiary); }
+.ui-select.is-invalid,
+.ui-select.is-invalid:hover:not(:disabled) { border-color: var(--danger); }
+.ui-select:disabled {
+  opacity: 1;
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.ui-select-value {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.ui-select-value > span { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ui-select-placeholder {
+  display: block;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  text-overflow: ellipsis;
+}
+.ui-select:disabled .ui-select-placeholder { color: var(--text-disabled); }
+.ui-select-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-tertiary);
+}
+.ui-select:disabled .ui-select-chevron { color: var(--text-disabled); }
+
+/* The option content renders both in the list and, mirrored by Radix, inside the trigger. */
+.ui-select-option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.ui-select-option > svg { flex: none; color: var(--text-secondary); }
+.ui-select:disabled .ui-select-option > svg { color: var(--text-disabled); }
+.ui-select-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-select-content {
+  z-index: var(--z-popover);
+  min-width: var(--radix-select-trigger-width);
+  max-width: min(360px, var(--radix-select-content-available-width));
+  max-height: min(320px, var(--radix-select-content-available-height));
+  overflow: hidden;
+  padding: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  /* A list reads like a menu: 12 px rows (the trigger keeps the field's 13 px). */
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  transform-origin: var(--radix-select-content-transform-origin);
+  animation: ui-select-in var(--dur-3) var(--ease-out);
+}
+/* Inside a modal the list must sit above it, like menus and popovers (see Menu.css). */
+.ui-dialog ~ [data-radix-popper-content-wrapper] > .ui-select-content { z-index: calc(var(--z-modal) + 1); }
+.ui-select-content[data-side="top"] { animation-name: ui-select-in-up; }
+@keyframes ui-select-in {
+  from { opacity: 0; transform: translateY(calc(-1 * var(--motion-shift))) scale(var(--motion-scale)); }
+}
+@keyframes ui-select-in-up {
+  from { opacity: 0; transform: translateY(var(--motion-shift)) scale(var(--motion-scale)); }
+}
+
+.ui-select-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--row-h);
+  padding: 0 var(--sp-8) 0 var(--sp-2);
+  border-radius: var(--r-md);
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+.ui-select-item[data-highlighted] { background: var(--bg-raised-hover); }
+/* Keyboard focus also gets the ring, drawn inside the list so it is not clipped. */
+.ui-select-item:focus-visible { outline-offset: -2px; }
+.ui-select-item[data-highlighted]:not(:focus-visible) { outline: none; }
+.ui-select-item[data-state="checked"] { font-weight: var(--weight-medium); }
+.ui-select-item[data-disabled] {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+.ui-select-item[data-disabled] .ui-select-option > svg { color: var(--text-disabled); }
+.ui-select-check {
+  position: absolute;
+  right: var(--sp-2);
+  display: inline-flex;
+  color: var(--accent-text);
+}
+.ui-select-scroll {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--sp-5);
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
+@media (forced-colors: active) {
+  .ui-select-item[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

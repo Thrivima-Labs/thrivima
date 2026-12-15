@@ -1,0 +1,38 @@
+/* Right rail (plan W1): 40 px, 32 px buttons, a divider between tab and document panels. */
+.ui-dock-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+  width: var(--rail-w);
+  min-height: 0;
+  padding: var(--sp-1) 0;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+}
+.ui-dock-rail-sep {
+  flex: none;
+  width: 20px;
+  height: 1px;
+  margin: var(--sp-1) 0;
+  background: var(--border);
+}
+.ui-dock-rail .ui-dock-rail-btn { position: relative; flex: none; }
+/* Open: a lifted fill plus an ink bar on the edge that faces the panel, so the state is not a faint fill alone. */
+.ui-dock-rail .ui-dock-rail-btn.ui-dock-rail-btn[aria-expanded="true"] { background: var(--bg-active); color: var(--text); }
+.ui-dock-rail .ui-dock-rail-btn[aria-expanded="true"]::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: -4px;
+  width: 2px;
+  border-radius: 0;
+  background: var(--on-solid);
+}
+
+@media (forced-colors: active) {
+  .ui-dock-rail .ui-dock-rail-btn[aria-expanded="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .ui-dock-rail-sep { background: CanvasText; }
+}

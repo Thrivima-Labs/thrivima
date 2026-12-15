@@ -1,0 +1,28 @@
+/** Lesson text added after the main translation passes. */
+const part: Record<string, string> = {
+  "There is one fill: patch the other open end too.": "已有一个填充：请把另一个开口端也补上。",
+  "There are no fills yet: patch both open ends.": "还没有填充：请补上两个开口端。",
+  "Turn a wheel": "转动一个轮子",
+  "Model a base": "建模底座",
+  "Model the bracket": "建模支架",
+  "Keep a version": "保存一个版本",
+  "A view, not a change": "只是查看，不是更改",
+  "Why A, then B, then C": "为什么先 A，再 B，再 C",
+  "Thickness 12 \u00b10.1, nominal stated": "厚度 12 ±0.1，注明名义值",
+  "Form and orientation": "形状与方向",
+  "Union, subtract, intersect": "合并、减去、相交",
+  "Raise a crown": "抬起一个顶冠",
+  "Move u 1, v 2 up 6 mm, u 1, v 1 and u 1, v 3 up 4 mm, and u 2, v 2 up 3 mm.": "将 u 1, v 2 上移 6 mm，u 1, v 1 和 u 1, v 3 上移 4 mm，u 2, v 2 上移 3 mm。",
+  "A slab": "一块平板",
+  "Set K to 0.33": "将 K 设为 0.33",
+  "16 gauge 5052 aluminium": "16 号规格 5052 铝",
+  "Draw a line": "绘制一条直线",
+  "Draw a rectangle": "绘制一个矩形",
+  "Controlling a loft": "控制放样",
+  "Make a 5 mm L-bracket": "制作一个 5 mm 的 L 形支架",
+  "Dome a face": "将一个面做成穹顶",
+  "Make a block": "制作一个块",
+  "Request a review": "请求评审",
+  "Open V1 read-only": "以只读方式打开 V1",
+};
+export default part;

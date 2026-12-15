@@ -1,0 +1,1363 @@
+{
+ "id": "ps1",
+ "kind": {
+  "collections": {
+   "parts": {
+    "fmwpjsbcp9gqb": {
+     "color": [
+      0.93,
+      0.45,
+      0.2
+     ],
+     "material": "PLA",
+     "name": "Desk organizer"
+    }
+   }
+  },
+  "features": {
+   "fmwpjsb9u2lf4": {
+    "id": "fmwpjsb9u2lf4",
+    "kind": "sketch",
+    "name": "Footprint",
+    "order": "V",
+    "params": {
+     "construction": {
+      "t": "json",
+      "v": [
+       "base_diagonal"
+      ]
+     },
+     "geometry": {
+      "t": "json",
+      "v": {
+       "constraints": [
+        {
+         "line": "base_bottom",
+         "type": "horizontal"
+        },
+        {
+         "line": "base_top",
+         "type": "horizontal"
+        },
+        {
+         "line": "base_right",
+         "type": "vertical"
+        },
+        {
+         "line": "base_left",
+         "type": "vertical"
+        },
+        {
+         "d": 170,
+         "expr": "width",
+         "line": "base_bottom",
+         "name": "base.width",
+         "type": "length"
+        },
+        {
+         "d": 130,
+         "expr": "depth",
+         "line": "base_left",
+         "name": "base.height",
+         "type": "length"
+        },
+        {
+         "line": "base_diagonal",
+         "p": "base_center",
+         "type": "midpoint"
+        },
+        {
+         "p": "base_center",
+         "type": "fix",
+         "x": 0,
+         "y": 0
+        }
+       ],
+       "entities": [
+        {
+         "id": "base_bottom",
+         "p1": "base_bottom_left",
+         "p2": "base_bottom_right",
+         "type": "line"
+        },
+        {
+         "id": "base_right",
+         "p1": "base_bottom_right",
+         "p2": "base_top_right",
+         "type": "line"
+        },
+        {
+         "id": "base_top",
+         "p1": "base_top_right",
+         "p2": "base_top_left",
+         "type": "line"
+        },
+        {
+         "id": "base_left",
+         "p1": "base_top_left",
+         "p2": "base_bottom_left",
+         "type": "line"
+        },
+        {
+         "id": "base_diagonal",
+         "p1": "base_bottom_left",
+         "p2": "base_top_right",
+         "type": "line"
+        }
+       ],
+       "points": [
+        {
+         "id": "base_bottom_left",
+         "x": -85,
+         "y": -65
+        },
+        {
+         "id": "base_bottom_right",
+         "x": 85,
+         "y": -65
+        },
+        {
+         "id": "base_top_right",
+         "x": 85,
+         "y": 65
+        },
+        {
+         "id": "base_top_left",
+         "x": -85,
+         "y": 65
+        },
+        {
+         "id": "base_center",
+         "x": 0,
+         "y": 0
+        }
+       ]
+      }
+     },
+     "origin": {
+      "t": "choice",
+      "v": "projected"
+     },
+     "plane": {
+      "t": "refs",
+      "v": [
+       "plane:top"
+      ]
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjsbcp9gqb": {
+    "id": "fmwpjsbcp9gqb",
+    "kind": "extrude",
+    "name": "Block",
+    "order": "l",
+    "params": {
+     "depth": {
+      "t": "expr",
+      "v": "height"
+     },
+     "draft": {
+      "t": "expr",
+      "v": "0 deg"
+     },
+     "end": {
+      "t": "choice",
+      "v": "blind"
+     },
+     "flip": {
+      "t": "bool",
+      "v": false
+     },
+     "flip_rule": {
+      "t": "json",
+      "v": 2
+     },
+     "merge_scope": {
+      "t": "refs",
+      "v": []
+     },
+     "operation": {
+      "t": "choice",
+      "v": "new"
+     },
+     "profiles": {
+      "t": "refs",
+      "v": [
+       "region:fmwpjsb9u2lf4:base_bottom+base_left+base_right+base_top"
+      ]
+     },
+     "up_to": {
+      "t": "refs",
+      "v": []
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjseof12td": {
+    "id": "fmwpjseof12td",
+    "kind": "sketch",
+    "name": "Side profile",
+    "order": "t",
+    "params": {
+     "construction": {
+      "t": "json",
+      "v": []
+     },
+     "geometry": {
+      "t": "json",
+      "v": {
+       "constraints": [
+        {
+         "p": "sweep_p1",
+         "type": "fix",
+         "x": -38,
+         "y": 20
+        },
+        {
+         "p": "sweep_p2",
+         "type": "fix",
+         "x": -31.87,
+         "y": 43.62
+        },
+        {
+         "p": "sweep_p3",
+         "type": "fix",
+         "x": -24.63,
+         "y": 60.91
+        },
+        {
+         "p": "sweep_p4",
+         "type": "fix",
+         "x": -16.81,
+         "y": 72.49
+        },
+        {
+         "p": "sweep_p5",
+         "type": "fix",
+         "x": -8.92,
+         "y": 78.98
+        },
+        {
+         "p": "sweep_p6",
+         "type": "fix",
+         "x": -1.5,
+         "y": 81
+        },
+        {
+         "a": "cap_v1",
+         "b": "sweep_p6",
+         "type": "coincident"
+        },
+        {
+         "a": "cap_v5",
+         "b": "sweep_p1",
+         "type": "coincident"
+        },
+        {
+         "p": "cap_v3",
+         "type": "fix",
+         "x": -90,
+         "y": 95
+        },
+        {
+         "line": "cap_e1",
+         "type": "vertical"
+        },
+        {
+         "line": "cap_e2",
+         "type": "horizontal"
+        },
+        {
+         "line": "cap_e3",
+         "type": "vertical"
+        },
+        {
+         "line": "cap_e4",
+         "type": "horizontal"
+        }
+       ],
+       "entities": [
+        {
+         "degree": 3,
+         "id": "sweep",
+         "interpolate": true,
+         "points": [
+          "sweep_p1",
+          "sweep_p2",
+          "sweep_p3",
+          "sweep_p4",
+          "sweep_p5",
+          "sweep_p6"
+         ],
+         "type": "spline"
+        },
+        {
+         "id": "cap_e1",
+         "p1": "cap_v1",
+         "p2": "cap_v2",
+         "type": "line"
+        },
+        {
+         "id": "cap_e2",
+         "p1": "cap_v2",
+         "p2": "cap_v3",
+         "type": "line"
+        },
+        {
+         "id": "cap_e3",
+         "p1": "cap_v3",
+         "p2": "cap_v4",
+         "type": "line"
+        },
+        {
+         "id": "cap_e4",
+         "p1": "cap_v4",
+         "p2": "cap_v5",
+         "type": "line"
+        }
+       ],
+       "points": [
+        {
+         "id": "sweep_p1",
+         "x": -38,
+         "y": 20
+        },
+        {
+         "id": "sweep_p2",
+         "x": -31.87,
+         "y": 43.62
+        },
+        {
+         "id": "sweep_p3",
+         "x": -24.63,
+         "y": 60.91
+        },
+        {
+         "id": "sweep_p4",
+         "x": -16.81,
+         "y": 72.49
+        },
+        {
+         "id": "sweep_p5",
+         "x": -8.92,
+         "y": 78.98
+        },
+        {
+         "id": "sweep_p6",
+         "x": -1.5,
+         "y": 81
+        },
+        {
+         "id": "cap_v1",
+         "x": -1.5,
+         "y": 81
+        },
+        {
+         "id": "cap_v2",
+         "x": -1.5,
+         "y": 95
+        },
+        {
+         "id": "cap_v3",
+         "x": -90,
+         "y": 95
+        },
+        {
+         "id": "cap_v4",
+         "x": -90,
+         "y": 20
+        },
+        {
+         "id": "cap_v5",
+         "x": -38,
+         "y": 20
+        }
+       ]
+      }
+     },
+     "origin": {
+      "t": "choice",
+      "v": "projected"
+     },
+     "plane": {
+      "t": "refs",
+      "v": [
+       "plane:right"
+      ]
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjseqwv9cw": {
+    "id": "fmwpjseqwv9cw",
+    "kind": "extrude",
+    "name": "Side sweep",
+    "order": "x",
+    "params": {
+     "depth": {
+      "t": "expr",
+      "v": "width + 20 mm"
+     },
+     "draft": {
+      "t": "expr",
+      "v": "0 deg"
+     },
+     "end": {
+      "t": "choice",
+      "v": "symmetric"
+     },
+     "flip": {
+      "t": "bool",
+      "v": false
+     },
+     "flip_rule": {
+      "t": "json",
+      "v": 2
+     },
+     "merge_scope": {
+      "t": "refs",
+      "v": []
+     },
+     "operation": {
+      "t": "choice",
+      "v": "remove"
+     },
+     "profiles": {
+      "t": "refs",
+      "v": [
+       "region:fmwpjseof12td:cap_e1+cap_e2+cap_e3+cap_e4+sweep"
+      ]
+     },
+     "up_to": {
+      "t": "refs",
+      "v": []
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjsi319rci": {
+    "id": "fmwpjsi319rci",
+    "kind": "sketch",
+    "name": "Shelf profile",
+    "order": "z",
+    "params": {
+     "construction": {
+      "t": "json",
+      "v": [
+       "ref-x",
+       "ref-y"
+      ]
+     },
+     "geometry": {
+      "t": "json",
+      "v": {
+       "constraints": [
+        {
+         "p": "step_p1",
+         "type": "fix",
+         "x": -15,
+         "y": 20
+        },
+        {
+         "p": "step_p2",
+         "type": "fix",
+         "x": -10,
+         "y": 23.13
+        },
+        {
+         "p": "step_p3",
+         "type": "fix",
+         "x": -5,
+         "y": 30
+        },
+        {
+         "p": "step_p4",
+         "type": "fix",
+         "x": 0,
+         "y": 36.88
+        },
+        {
+         "p": "step_p5",
+         "type": "fix",
+         "x": 5,
+         "y": 40
+        },
+        {
+         "a": "edge_v1",
+         "b": "step_p5",
+         "type": "coincident"
+        },
+        {
+         "a": "edge_v5",
+         "b": "step_p1",
+         "type": "coincident"
+        },
+        {
+         "p": "edge_v4",
+         "type": "fix",
+         "x": -15,
+         "y": 0
+        },
+        {
+         "line": "edge_e1",
+         "type": "horizontal"
+        },
+        {
+         "line": "edge_e2",
+         "type": "vertical"
+        },
+        {
+         "line": "edge_e3",
+         "type": "horizontal"
+        },
+        {
+         "line": "edge_e4",
+         "type": "vertical"
+        },
+        {
+         "a": "ref-o",
+         "b": "edge_v2",
+         "d": 85,
+         "expr": "width / 2",
+         "name": "dim1",
+         "type": "h_distance"
+        }
+       ],
+       "entities": [
+        {
+         "degree": 3,
+         "id": "step",
+         "interpolate": true,
+         "points": [
+          "step_p1",
+          "step_p2",
+          "step_p3",
+          "step_p4",
+          "step_p5"
+         ],
+         "type": "spline"
+        },
+        {
+         "id": "edge_e1",
+         "p1": "edge_v1",
+         "p2": "edge_v2",
+         "type": "line"
+        },
+        {
+         "id": "edge_e2",
+         "p1": "edge_v2",
+         "p2": "edge_v3",
+         "type": "line"
+        },
+        {
+         "id": "edge_e3",
+         "p1": "edge_v3",
+         "p2": "edge_v4",
+         "type": "line"
+        },
+        {
+         "id": "edge_e4",
+         "p1": "edge_v4",
+         "p2": "edge_v5",
+         "type": "line"
+        },
+        {
+         "id": "ref-x",
+         "p1": "ref-o",
+         "p2": "ref-ox",
+         "type": "line"
+        },
+        {
+         "id": "ref-y",
+         "p1": "ref-o",
+         "p2": "ref-oy",
+         "type": "line"
+        }
+       ],
+       "points": [
+        {
+         "id": "step_p1",
+         "x": -15,
+         "y": 20
+        },
+        {
+         "id": "step_p2",
+         "x": -10,
+         "y": 23.13
+        },
+        {
+         "id": "step_p3",
+         "x": -5,
+         "y": 30
+        },
+        {
+         "id": "step_p4",
+         "x": 0,
+         "y": 36.88
+        },
+        {
+         "id": "step_p5",
+         "x": 5,
+         "y": 40
+        },
+        {
+         "id": "edge_v1",
+         "x": 5,
+         "y": 40
+        },
+        {
+         "id": "edge_v2",
+         "x": 85,
+         "y": 40
+        },
+        {
+         "id": "edge_v3",
+         "x": 85,
+         "y": 0
+        },
+        {
+         "id": "edge_v4",
+         "x": -15,
+         "y": 0
+        },
+        {
+         "id": "edge_v5",
+         "x": -15,
+         "y": 20
+        },
+        {
+         "fixed": true,
+         "id": "ref-o",
+         "x": 0,
+         "y": 0
+        },
+        {
+         "fixed": true,
+         "id": "ref-ox",
+         "x": 1,
+         "y": 0
+        },
+        {
+         "fixed": true,
+         "id": "ref-oy",
+         "x": 0,
+         "y": 1
+        }
+       ]
+      }
+     },
+     "origin": {
+      "t": "choice",
+      "v": "projected"
+     },
+     "plane": {
+      "t": "refs",
+      "v": [
+       "plane:front"
+      ]
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjsi5qeneh": {
+    "id": "fmwpjsi5qeneh",
+    "kind": "extrude",
+    "name": "Shelf",
+    "order": "zV",
+    "params": {
+     "depth": {
+      "t": "expr",
+      "v": "depth"
+     },
+     "draft": {
+      "t": "expr",
+      "v": "0 deg"
+     },
+     "end": {
+      "t": "choice",
+      "v": "symmetric"
+     },
+     "flip": {
+      "t": "bool",
+      "v": false
+     },
+     "flip_rule": {
+      "t": "json",
+      "v": 2
+     },
+     "merge_scope": {
+      "t": "refs",
+      "v": []
+     },
+     "operation": {
+      "t": "choice",
+      "v": "add"
+     },
+     "profiles": {
+      "t": "refs",
+      "v": [
+       "region:fmwpjsi319rci:edge_e1+edge_e2+edge_e3+edge_e4+step"
+      ]
+     },
+     "up_to": {
+      "t": "refs",
+      "v": []
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjslj3syv7": {
+    "id": "fmwpjslj3syv7",
+    "kind": "fillet",
+    "name": "Round corners",
+    "order": "zl",
+    "params": {
+     "edges": {
+      "t": "refs",
+      "v": [
+       "edge:fmwpjsbcp9gqb.side.base_bottom|fmwpjsbcp9gqb.side.base_right",
+       "edge:fmwpjsbcp9gqb.side.base_bottom|fmwpjsbcp9gqb.side.base_left",
+       "edge:fmwpjsbcp9gqb.side.base_left|fmwpjsbcp9gqb.side.base_top",
+       "edge:fmwpjsbcp9gqb.side.base_right|fmwpjsbcp9gqb.side.base_top"
+      ]
+     },
+     "radius": {
+      "t": "expr",
+      "v": "25 mm"
+     },
+     "skip_failing": {
+      "t": "bool",
+      "v": true
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjsozqbkfa": {
+    "id": "fmwpjsozqbkfa",
+    "kind": "shell",
+    "name": "Shell",
+    "order": "zt",
+    "params": {
+     "faces": {
+      "t": "refs",
+      "v": [
+       "face:fmwpjsbcp9gqb.end",
+       "face:fmwpjseqwv9cw.side.sweep",
+       "face:fmwpjsi5qeneh.side.edge_e1",
+       "face:fmwpjsi5qeneh.side.step",
+       "face:fmwpjseqwv9cw.side.cap_e4"
+      ]
+     },
+     "outward": {
+      "t": "bool",
+      "v": false
+     },
+     "thickness": {
+      "t": "expr",
+      "v": "3 mm"
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjssmfz0t8": {
+    "id": "fmwpjssmfz0t8",
+    "kind": "sketch",
+    "name": "Slot walls",
+    "order": "zx",
+    "params": {
+     "construction": {
+      "t": "json",
+      "v": [
+       "wall_diagonal",
+       "left_diagonal",
+       "right_diagonal",
+       "ref-x",
+       "ref-y"
+      ]
+     },
+     "geometry": {
+      "t": "json",
+      "v": {
+       "constraints": [
+        {
+         "line": "wall_bottom",
+         "type": "horizontal"
+        },
+        {
+         "line": "wall_top",
+         "type": "horizontal"
+        },
+        {
+         "line": "wall_right",
+         "type": "vertical"
+        },
+        {
+         "line": "wall_left",
+         "type": "vertical"
+        },
+        {
+         "d": 166,
+         "expr": "width - 4 mm",
+         "line": "wall_bottom",
+         "name": "wall.width",
+         "type": "length"
+        },
+        {
+         "d": 2,
+         "line": "wall_left",
+         "name": "wall.height",
+         "type": "length"
+        },
+        {
+         "line": "wall_diagonal",
+         "p": "wall_center",
+         "type": "midpoint"
+        },
+        {
+         "p": "wall_center",
+         "type": "fix",
+         "x": 0,
+         "y": -1
+        },
+        {
+         "line": "left_bottom",
+         "type": "horizontal"
+        },
+        {
+         "line": "left_top",
+         "type": "horizontal"
+        },
+        {
+         "line": "left_right",
+         "type": "vertical"
+        },
+        {
+         "line": "left_left",
+         "type": "vertical"
+        },
+        {
+         "d": 2,
+         "line": "left_bottom",
+         "name": "left.width",
+         "type": "length"
+        },
+        {
+         "d": 63,
+         "line": "left_left",
+         "name": "left.height",
+         "type": "length"
+        },
+        {
+         "line": "left_diagonal",
+         "p": "left_center",
+         "type": "midpoint"
+        },
+        {
+         "line": "right_bottom",
+         "type": "horizontal"
+        },
+        {
+         "line": "right_top",
+         "type": "horizontal"
+        },
+        {
+         "line": "right_right",
+         "type": "vertical"
+        },
+        {
+         "line": "right_left",
+         "type": "vertical"
+        },
+        {
+         "d": 2,
+         "line": "right_bottom",
+         "name": "right.width",
+         "type": "length"
+        },
+        {
+         "d": 63,
+         "line": "right_left",
+         "name": "right.height",
+         "type": "length"
+        },
+        {
+         "line": "right_diagonal",
+         "p": "right_center",
+         "type": "midpoint"
+        },
+        {
+         "a": "left_center",
+         "b": "right_center",
+         "line": "ref-y",
+         "type": "symmetric"
+        },
+        {
+         "a": "left_center",
+         "b": "right_center",
+         "d": 65.96000000000001,
+         "expr": "0.388 * width",
+         "name": "dim7",
+         "type": "h_distance"
+        },
+        {
+         "a": "ref-o",
+         "b": "left_center",
+         "d": 31,
+         "name": "dim8",
+         "type": "v_distance"
+        }
+       ],
+       "entities": [
+        {
+         "id": "wall_bottom",
+         "p1": "wall_bottom_left",
+         "p2": "wall_bottom_right",
+         "type": "line"
+        },
+        {
+         "id": "wall_right",
+         "p1": "wall_bottom_right",
+         "p2": "wall_top_right",
+         "type": "line"
+        },
+        {
+         "id": "wall_top",
+         "p1": "wall_top_right",
+         "p2": "wall_top_left",
+         "type": "line"
+        },
+        {
+         "id": "wall_left",
+         "p1": "wall_top_left",
+         "p2": "wall_bottom_left",
+         "type": "line"
+        },
+        {
+         "id": "wall_diagonal",
+         "p1": "wall_bottom_left",
+         "p2": "wall_top_right",
+         "type": "line"
+        },
+        {
+         "id": "left_bottom",
+         "p1": "left_bottom_left",
+         "p2": "left_bottom_right",
+         "type": "line"
+        },
+        {
+         "id": "left_right",
+         "p1": "left_bottom_right",
+         "p2": "left_top_right",
+         "type": "line"
+        },
+        {
+         "id": "left_top",
+         "p1": "left_top_right",
+         "p2": "left_top_left",
+         "type": "line"
+        },
+        {
+         "id": "left_left",
+         "p1": "left_top_left",
+         "p2": "left_bottom_left",
+         "type": "line"
+        },
+        {
+         "id": "left_diagonal",
+         "p1": "left_bottom_left",
+         "p2": "left_top_right",
+         "type": "line"
+        },
+        {
+         "id": "right_bottom",
+         "p1": "right_bottom_left",
+         "p2": "right_bottom_right",
+         "type": "line"
+        },
+        {
+         "id": "right_right",
+         "p1": "right_bottom_right",
+         "p2": "right_top_right",
+         "type": "line"
+        },
+        {
+         "id": "right_top",
+         "p1": "right_top_right",
+         "p2": "right_top_left",
+         "type": "line"
+        },
+        {
+         "id": "right_left",
+         "p1": "right_top_left",
+         "p2": "right_bottom_left",
+         "type": "line"
+        },
+        {
+         "id": "right_diagonal",
+         "p1": "right_bottom_left",
+         "p2": "right_top_right",
+         "type": "line"
+        },
+        {
+         "id": "ref-x",
+         "p1": "ref-o",
+         "p2": "ref-ox",
+         "type": "line"
+        },
+        {
+         "id": "ref-y",
+         "p1": "ref-o",
+         "p2": "ref-oy",
+         "type": "line"
+        }
+       ],
+       "points": [
+        {
+         "id": "wall_bottom_left",
+         "x": -83,
+         "y": -2
+        },
+        {
+         "id": "wall_bottom_right",
+         "x": 83,
+         "y": -2
+        },
+        {
+         "id": "wall_top_right",
+         "x": 83,
+         "y": 0
+        },
+        {
+         "id": "wall_top_left",
+         "x": -83,
+         "y": 0
+        },
+        {
+         "id": "wall_center",
+         "x": 0,
+         "y": -1
+        },
+        {
+         "id": "left_bottom_left",
+         "x": -33.980000000002846,
+         "y": -0.5000000000000006
+        },
+        {
+         "id": "left_bottom_right",
+         "x": -31.980000000002786,
+         "y": -0.5000000000000006
+        },
+        {
+         "id": "left_top_right",
+         "x": -31.98000000000225,
+         "y": 62.5
+        },
+        {
+         "id": "left_top_left",
+         "x": -33.98000000000321,
+         "y": 62.5
+        },
+        {
+         "id": "left_center",
+         "x": -32.980000000000906,
+         "y": 31
+        },
+        {
+         "id": "right_bottom_left",
+         "x": 31.980000000002843,
+         "y": -0.5000000000000009
+        },
+        {
+         "id": "right_bottom_right",
+         "x": 33.98000000000278,
+         "y": -0.5000000000000009
+        },
+        {
+         "id": "right_top_right",
+         "x": 33.98000000000224,
+         "y": 62.5
+        },
+        {
+         "id": "right_top_left",
+         "x": 31.980000000003205,
+         "y": 62.5
+        },
+        {
+         "id": "right_center",
+         "x": 32.980000000000906,
+         "y": 31
+        },
+        {
+         "fixed": true,
+         "id": "ref-o",
+         "x": 0,
+         "y": 0
+        },
+        {
+         "fixed": true,
+         "id": "ref-ox",
+         "x": 1,
+         "y": 0
+        },
+        {
+         "fixed": true,
+         "id": "ref-oy",
+         "x": 0,
+         "y": 1
+        }
+       ]
+      }
+     },
+     "origin": {
+      "t": "choice",
+      "v": "projected"
+     },
+     "plane": {
+      "t": "refs",
+      "v": [
+       "plane:top"
+      ]
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjssqdxtwi": {
+    "id": "fmwpjssqdxtwi",
+    "kind": "extrude",
+    "name": "Pen slots",
+    "order": "zz",
+    "params": {
+     "depth": {
+      "t": "expr",
+      "v": "height - 5 mm"
+     },
+     "draft": {
+      "t": "expr",
+      "v": "0 deg"
+     },
+     "end": {
+      "t": "choice",
+      "v": "blind"
+     },
+     "flip": {
+      "t": "bool",
+      "v": false
+     },
+     "flip_rule": {
+      "t": "json",
+      "v": 2
+     },
+     "merge_scope": {
+      "t": "refs",
+      "v": []
+     },
+     "operation": {
+      "t": "choice",
+      "v": "add"
+     },
+     "profiles": {
+      "t": "refs",
+      "v": [
+       "region:fmwpjssmfz0t8:left_bottom+left_left+left_right+right_bottom+right_left+right_right+wall_bottom+wall_left+wall_right+wall_top",
+       "region:fmwpjssmfz0t8:left_left+left_right+left_top+wall_top",
+       "region:fmwpjssmfz0t8:right_left+right_right+right_top+wall_top",
+       "region:fmwpjssmfz0t8:left_bottom+left_left+left_right+wall_top",
+       "region:fmwpjssmfz0t8:right_bottom+right_left+right_right+wall_top"
+      ]
+     },
+     "up_to": {
+      "t": "refs",
+      "v": []
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjst69f8w1": {
+    "id": "fmwpjst69f8w1",
+    "kind": "sketch",
+    "name": "Divider line",
+    "order": "zzV",
+    "params": {
+     "construction": {
+      "t": "json",
+      "v": [
+       "div_diagonal"
+      ]
+     },
+     "geometry": {
+      "t": "json",
+      "v": {
+       "constraints": [
+        {
+         "line": "div_bottom",
+         "type": "horizontal"
+        },
+        {
+         "line": "div_top",
+         "type": "horizontal"
+        },
+        {
+         "line": "div_right",
+         "type": "vertical"
+        },
+        {
+         "line": "div_left",
+         "type": "vertical"
+        },
+        {
+         "d": 2,
+         "line": "div_bottom",
+         "name": "div.width",
+         "type": "length"
+        },
+        {
+         "d": 61,
+         "line": "div_left",
+         "name": "div.height",
+         "type": "length"
+        },
+        {
+         "line": "div_diagonal",
+         "p": "div_center",
+         "type": "midpoint"
+        },
+        {
+         "p": "div_center",
+         "type": "fix",
+         "x": 1,
+         "y": -32
+        }
+       ],
+       "entities": [
+        {
+         "id": "div_bottom",
+         "p1": "div_bottom_left",
+         "p2": "div_bottom_right",
+         "type": "line"
+        },
+        {
+         "id": "div_right",
+         "p1": "div_bottom_right",
+         "p2": "div_top_right",
+         "type": "line"
+        },
+        {
+         "id": "div_top",
+         "p1": "div_top_right",
+         "p2": "div_top_left",
+         "type": "line"
+        },
+        {
+         "id": "div_left",
+         "p1": "div_top_left",
+         "p2": "div_bottom_left",
+         "type": "line"
+        },
+        {
+         "id": "div_diagonal",
+         "p1": "div_bottom_left",
+         "p2": "div_top_right",
+         "type": "line"
+        }
+       ],
+       "points": [
+        {
+         "id": "div_bottom_left",
+         "x": 0,
+         "y": -62.5
+        },
+        {
+         "id": "div_bottom_right",
+         "x": 2,
+         "y": -62.5
+        },
+        {
+         "id": "div_top_right",
+         "x": 2,
+         "y": -1.5
+        },
+        {
+         "id": "div_top_left",
+         "x": 0,
+         "y": -1.5
+        },
+        {
+         "id": "div_center",
+         "x": 1,
+         "y": -32
+        }
+       ]
+      }
+     },
+     "origin": {
+      "t": "choice",
+      "v": "projected"
+     },
+     "plane": {
+      "t": "refs",
+      "v": [
+       "plane:top"
+      ]
+     }
+    },
+    "suppressed": false
+   },
+   "fmwpjst8pyp8s": {
+    "id": "fmwpjst8pyp8s",
+    "kind": "extrude",
+    "name": "Tray divider",
+    "order": "zzl",
+    "params": {
+     "depth": {
+      "t": "expr",
+      "v": "35 mm"
+     },
+     "draft": {
+      "t": "expr",
+      "v": "0 deg"
+     },
+     "end": {
+      "t": "choice",
+      "v": "blind"
+     },
+     "flip": {
+      "t": "bool",
+      "v": false
+     },
+     "flip_rule": {
+      "t": "json",
+      "v": 2
+     },
+     "merge_scope": {
+      "t": "refs",
+      "v": []
+     },
+     "operation": {
+      "t": "choice",
+      "v": "add"
+     },
+     "profiles": {
+      "t": "refs",
+      "v": [
+       "region:fmwpjst69f8w1:div_bottom+div_left+div_right+div_top"
+      ]
+     },
+     "up_to": {
+      "t": "refs",
+      "v": []
+     }
+    },
+    "suppressed": false
+   }
+  },
+  "type": "part_studio",
+  "variables": {
+   "depth": "130 mm",
+   "height": "80 mm",
+   "width": "170 mm"
+  }
+ },
+ "name": "Desk organizer",
+ "order": "V"
+}

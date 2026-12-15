@@ -1,0 +1,43 @@
+/* ProgressBar: 2 or 4 px; indeterminate slides a 40 % segment across, or holds still under reduced motion. */
+.ui-progress {
+  --ui-progress-c: var(--accent-solid);
+  position: relative;
+  width: 100%;
+  height: 2px;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--ui-progress-c) 18%, transparent);
+}
+.ui-progress--4 { height: 4px; }
+.ui-progress--success { --ui-progress-c: var(--success); }
+.ui-progress--warning { --ui-progress-c: var(--warning); }
+.ui-progress--danger { --ui-progress-c: var(--danger); }
+.ui-progress-bar {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--ui-progress-c);
+  transform-origin: left center;
+  transition: transform var(--dur-3) var(--ease-out);
+}
+.ui-progress.is-indeterminate .ui-progress-bar {
+  right: auto;
+  width: 40%;
+  animation: ui-progress-slide 1.2s var(--ease-in-out) infinite;
+}
+@keyframes ui-progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-progress.is-indeterminate .ui-progress-bar {
+    width: 100%;
+    animation: none;
+    transform: none;
+    opacity: 0.5;
+  }
+}
+@media (forced-colors: active) {
+  .ui-progress { border: 1px solid CanvasText; }
+  .ui-progress-bar { background: Highlight; forced-color-adjust: none; }
+}

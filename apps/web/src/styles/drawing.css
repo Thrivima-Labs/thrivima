@@ -1,0 +1,312 @@
+/* Drawing tab (owner S5). */
+
+/*
+ * On-paper colours. The sheet is white in both themes because it is what gets
+ * printed, so what is drawn on it cannot follow the theme tokens: in Graphite
+ * they would be light colours on white. These are the Paper theme's values,
+ * fixed: the selection amber (--select, D-5) and the accent blue (--accent-solid)
+ * for tool picks and guides. Requested as tokens from S0 (--paper, --on-paper-*).
+ */
+.drawing-tab {
+  /* check-ui-allow raw-hex: printed paper is white in both themes */
+  --dt-paper: #ffffff;
+  /* check-ui-allow raw-hex: Paper --select, fixed because the paper never turns dark */
+  --dt-paper-select: #e07800;
+  --dt-paper-select-fill: rgb(224 120 0 / 0.08);
+  /* check-ui-allow raw-hex: Paper --accent-solid, fixed because the paper never turns dark */
+  --dt-paper-guide: #2563eb;
+  /* check-ui-allow raw-hex: Paper --preselect, the halo of what a tool would pick */
+  --dt-paper-preselect: #f5a524;
+  /* check-ui-allow raw-hex: the hovered line itself, darker than --preselect for 3:1 on white */
+  --dt-paper-preselect-ink: #b45309;
+  /* check-ui-allow raw-hex: Paper --warning, for views that leave the frame */
+  --dt-paper-warning: #94590a;
+}
+
+/* ---------- canvas: the desk and the paper ---------- */
+.dt-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-app);
+  /* Wheel and drags are the canvas's own: no browser zoom, scroll or text selection. */
+  touch-action: none;
+  user-select: none;
+  overscroll-behavior: contain;
+}
+/* Focused by script (after a note is typed), never by Tab: no ring round the whole desk. */
+.dt-canvas:focus { outline: none; }
+.dt-canvas.is-pan-ready,
+.dt-canvas.is-pan-ready .sheet-wrap { cursor: grab; }
+.dt-canvas.is-panning,
+.dt-canvas.is-panning .sheet-wrap { cursor: grabbing; }
+.dt-paper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--dt-paper);
+  /* A hairline keeps the paper's edge on the light Paper desk, where the shadow alone is faint. */
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-lg);
+  will-change: transform;
+}
+.sheet-wrap { position: relative; width: 100%; height: 100%; line-height: 0; }
+.sheet-wrap.tool-select { cursor: default; }
+.sheet-wrap:not(.tool-select) { cursor: crosshair; }
+.sheet-svg,
+.sheet-svg svg { display: block; width: 100%; height: 100%; }
+.sheet-svg svg { background: var(--dt-paper); }
+.sheet-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+/* Screen-width strokes: the frame stays one crisp line at every zoom. */
+.sheet-overlay .sel-box { fill: var(--dt-paper-select-fill); stroke: var(--dt-paper-select); stroke-width: 1.5; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+.sheet-overlay .pick-dot { fill: var(--dt-paper-guide); }
+.sheet-overlay .pick-line { stroke: var(--dt-paper-guide); stroke-width: 1.5; fill: none; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+/* A snapped cutting line is solid: the change of dash says it snapped, not the colour alone. */
+.sheet-overlay .pick-line.is-snapped { stroke-dasharray: none; stroke-width: 2; }
+/* What a tool would pick: a soft halo under a crisp line (pre-selection, plan section 3.6). */
+.sheet-overlay .dt-hover-halo { fill: none; stroke: var(--dt-paper-preselect); stroke-opacity: 0.45; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.sheet-overlay .dt-hover { fill: none; stroke: var(--dt-paper-preselect-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.sheet-overlay .dt-pick-halo { fill: none; stroke: var(--dt-paper-select); stroke-opacity: 0.3; stroke-width: 7; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sheet-overlay .dt-pick { fill: none; stroke: var(--dt-paper-select); stroke-width: 2.5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sheet-overlay .is-vertex.dt-hover,
+.sheet-overlay .is-vertex.dt-pick { fill: var(--dt-paper); }
+.sheet-overlay .dt-hover-box { fill: none; stroke: var(--dt-paper-preselect-ink); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.sheet-overlay .dt-target-box { fill: none; stroke: var(--dt-paper-guide); stroke-opacity: 0.6; stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.sheet-overlay .dt-ghost-box { fill: var(--dt-paper-guide); fill-opacity: 0.05; stroke: var(--dt-paper-guide); stroke-width: 1.25; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.sheet-overlay .dt-problem-box { fill: var(--dt-paper-warning); fill-opacity: 0.06; stroke: var(--dt-paper-warning); stroke-width: 1.5; stroke-dasharray: 8 3 2 3; vector-effect: non-scaling-stroke; }
+/* The dimension a click would place, drawn by the kernel, in the guide colour. */
+.sheet-overlay .dt-preview line,
+.sheet-overlay .dt-preview polyline,
+.sheet-overlay .dt-preview polygon,
+.sheet-overlay .dt-preview circle,
+.sheet-overlay .dt-preview path { fill: none; stroke: var(--dt-paper-guide); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.sheet-overlay .dt-preview polygon.is-filled { fill: var(--dt-paper-guide); }
+.sheet-overlay .dt-preview text { fill: var(--dt-paper-guide); stroke: none; font-family: Inter, Arial, sans-serif; }
+.sheet-wrap.tool-select.is-over { cursor: pointer; }
+/* Over a drag handle, or dragging one: the pointer says it moves (annotationDrag.ts). */
+.sheet-wrap.tool-select.is-on-handle { cursor: move; }
+/* A selected annotation's handles: squares for its body and leader bends, diamonds for arrow tips. */
+.sheet-overlay .dt-handle { fill: var(--dt-paper); stroke: var(--dt-paper-select); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.sheet-overlay .dt-handle.is-arrow { fill: var(--dt-paper-select); }
+.sheet-overlay .dt-handle.is-hot { stroke-width: 2.5; fill: var(--dt-paper-select-fill); }
+.sheet-overlay .dt-handle.is-arrow.is-hot { fill: var(--dt-paper-preselect-ink); }
+
+/* The armed tool and its way out, over the desk's top left (plan section 2.6). */
+.dt-tool-chip {
+  position: absolute;
+  top: var(--sp-3);
+  left: var(--sp-3);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  color: var(--text);
+}
+.dt-tool-chip-glyph { color: var(--accent-text); flex: none; }
+.dt-tool-chip-label { font-weight: var(--weight-semibold); padding-right: var(--sp-1); }
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  /* Clear the left-dock floating sheet rail pill (50 px at --sp-2). */
+  .dt-tool-chip {
+    top: var(--sp-2);
+    left: calc(var(--sp-2) * 2 + 50px + env(safe-area-inset-left, 0px));
+    max-width: calc(100% - 50px - 3 * var(--sp-2) - env(safe-area-inset-left, 0px));
+    flex-wrap: wrap;
+  }
+  .studio-view:has(> .ui-studio-pull) .dt-tool-chip {
+    top: calc(var(--sp-2) * 2 + 44px);
+    left: calc(var(--sp-2) + env(safe-area-inset-left, 0px));
+    max-width: calc(100% - 2 * var(--sp-2) - env(safe-area-inset-left, 0px));
+  }
+}
+
+/* A note's text edited where it sits: the kernel's font at the sheet's zoom, on the paper. */
+.dt-note-edit { position: absolute; z-index: 1; line-height: normal; }
+.dt-note-editor {
+  display: block;
+  margin: 0;
+  border: 1px solid var(--dt-paper-guide);
+  border-radius: 2px;
+  outline: 2px solid color-mix(in srgb, var(--dt-paper-guide) 30%, transparent);
+  outline-offset: 0;
+  background: var(--dt-paper);
+  /* check-ui-allow raw-hex: printed ink is black on the white paper in both themes */
+  color: #000000;
+  font-family: Inter, Arial, sans-serif;
+  white-space: pre;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  min-height: 0;
+  box-shadow: var(--shadow-md);
+}
+.dt-note-editor::placeholder { color: var(--dt-paper-guide); opacity: 0.7; }
+.dt-note-hint {
+  position: absolute;
+  top: calc(100% + var(--sp-1));
+  left: 0;
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  white-space: nowrap;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-md);
+  color: var(--text-secondary);
+  font-size: var(--text-xs, 11px);
+  line-height: 1.6;
+}
+
+/* A data tab loading on first open (tabs/lazyTab.tsx). */
+.dt-tab-loading { flex: 1 1 auto; display: grid; place-items: center; min-width: 0; min-height: 0; background: var(--bg-app); color: var(--text-secondary); }
+
+/* ---------- toolbar ---------- */
+.dt-toolbar .dt-zoom-level { min-width: 64px; justify-content: space-between; font-variant-numeric: tabular-nums; }
+
+/* ---------- left dock: sheets and views ---------- */
+.dt-drawing .dt-views { flex: 1 1 auto; min-height: 0; }
+.dt-list { list-style: none; margin: 0; padding: 0 var(--sp-1_5) var(--sp-2); }
+.dt-list .dt-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--row-h);
+  padding: 0 var(--sp-1) 0 var(--sp-2);
+  border-radius: var(--r-md);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.dt-row-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--row-h);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dt-row-main:hover:not(:disabled) { background: none; }
+.dt-row-main:focus-visible { outline-offset: -2px; }
+.dt-meta { flex: none; color: var(--text-secondary); font-size: var(--text-sm); }
+.dt-row-edit { flex: 1 1 auto; min-width: 0; }
+/* A view that leaves the frame: a glyph and words, never the colour alone. */
+.dt-row-warning { flex: none; display: inline-flex; color: var(--warning); }
+/* Row actions stay visible: nothing opens or appears on hover alone (plan section 2.3, motion rules). */
+.dt-row .dt-row-action { flex: none; }
+
+/* ---------- properties ---------- */
+.dt-props {
+  flex: none;
+  width: 280px;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+}
+.dt-props-body { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4) var(--sp-6); }
+.props-panel h3 { margin: 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); color: var(--text); }
+.props-panel h4 {
+  margin: var(--sp-3) 0 0;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+}
+.dt-checks { display: flex; flex-direction: column; gap: var(--sp-1); }
+.dt-props-warning {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: flex-start;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--warning-soft);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.dt-props-warning svg { flex: none; margin-top: 2px; color: var(--warning); }
+.dt-actions { gap: var(--sp-2); margin-top: var(--sp-1); }
+.dt-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-revisions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.dt-revisions li { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--text-sm); min-width: 0; }
+.dt-revisions li > .ui-truncate { flex: 1 1 auto; min-width: 0; }
+.gdt-frame { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); }
+/* One frame is the annotation itself: no box of its own under the panel's heading (DT-23). */
+.gdt-frame.is-single { padding: 0; border: 0; border-radius: 0; }
+.gdt-frame legend { padding: 0 var(--sp-1); font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--text-secondary); }
+.dt-popover-form { display: flex; flex-direction: column; gap: var(--sp-3); width: 280px; }
+.dt-popover-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+
+/* ---------- new drawing and empty states ---------- */
+/* Flex with an auto-margin card: centred when it fits, scrollable from its top when it does not. */
+.dt-new { flex: 1 1 auto; display: flex; min-width: 0; min-height: 0; overflow: auto; padding: var(--sp-6); background: var(--bg-app); }
+.dt-new-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  width: min(440px, 100%);
+  margin: auto;
+  padding: var(--sp-6);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-md);
+}
+.dt-new-card h2 { margin: 0; font-size: var(--text-xl); line-height: var(--text-xl-lh); font-weight: var(--weight-semibold); }
+.dt-new-head { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.dt-new-title { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.dt-new-card .dt-new-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-lg);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.dt-new-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.dt-new-sources { max-height: min(40vh, 320px); overflow: auto; }
+.dt-new-card > button:last-child { margin-top: var(--sp-2); }
+.dt-empty { background: var(--bg-app); }
+.dt-views-empty { padding-top: var(--sp-4); }
+
+/* Check drawing (ReviewPanel.tsx): the checker's findings above the properties. */
+.dt-review { border-bottom: 1px solid var(--border); }
+.dt-review-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.dt-review-score { display: flex; align-items: center; gap: var(--sp-2); }
+.dt-review-sum { font-size: var(--text-sm); color: var(--text-secondary); }
+.dt-review-rules { margin: 0; font-size: var(--text-xs); line-height: var(--text-xs-lh); color: var(--text-secondary); }
+.dt-review-clean { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0; font-size: var(--text-sm); color: var(--text); }
+.dt-review-clean svg { flex: none; color: var(--success); margin-top: 2px; }
+.dt-review-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.dt-review-row { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2); border: 1px solid var(--border-subtle); border-radius: 6px; font-size: var(--text-sm); }
+.dt-review-icon { flex: none; margin-top: 2px; }
+.dt-review-row.is-error .dt-review-icon { color: var(--danger); }
+.dt-review-row.is-warning .dt-review-icon { color: var(--warning); }
+.dt-review-row.is-info .dt-review-icon { color: var(--text-secondary); }
+.dt-review-text { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.dt-review-hint { font-size: var(--text-xs); line-height: var(--text-xs-lh); color: var(--text-secondary); }
+.dt-review-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+
+/* Breaks in the view properties (PropsPanel.tsx Breaks). */
+.dt-break { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--border-subtle); border-radius: 6px; }
+.dt-break-range { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.dt-plane-form { display: flex; flex-direction: column; gap: var(--sp-3); }

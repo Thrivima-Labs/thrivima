@@ -1,0 +1,68 @@
+/* Commands and suggestions gallery section (inlined by suggestions.tsx); the components bring their own styles. */
+.gs { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 1240px; }
+.gs-note { margin: 0; max-width: 90ch; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.7; }
+.gs-note code, .gs-h code { color: var(--text); font-size: var(--text-xs); }
+.gs-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.gs-label { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.gs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--sp-4); }
+.gs-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-5) var(--sp-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+}
+.gs-wide { grid-column: 1 / -1; align-items: stretch; }
+.gs-h { margin: 0; font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-semibold); }
+.gs-muted { color: var(--text-tertiary); font-size: var(--text-sm); }
+
+/* A stand-in for the model on the canvas. */
+.gs-model {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-1);
+  align-self: stretch;
+  padding: var(--sp-6) var(--sp-4);
+  border: 1px dashed var(--border-control);
+  border-radius: var(--r-lg);
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  cursor: context-menu;
+  user-select: none;
+}
+.gs-model > span:first-of-type { color: var(--text); font-weight: var(--weight-medium); }
+
+/* The mini-toolbar is a raised island, as it will float beside the selection. */
+.gs-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-0_5);
+  min-height: var(--control-lg);
+  padding: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  --ui-badge-ring: var(--bg-raised);
+}
+
+.gs-status { border: 1px solid var(--border); border-radius: var(--r-md); }
+
+.gs-json {
+  max-height: 280px;
+  margin: 0;
+  padding: var(--sp-3);
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+}

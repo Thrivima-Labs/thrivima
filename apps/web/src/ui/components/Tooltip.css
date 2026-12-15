@@ -1,0 +1,46 @@
+/* Tooltip (plan section 2.5): label, Kbd chips, optional description; --z-tooltip sits above modals. */
+.ui-tooltip {
+  z-index: var(--z-tooltip);
+  max-width: 280px;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+  user-select: none;
+  transform-origin: var(--radix-tooltip-content-transform-origin);
+}
+.ui-tooltip-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 18px; }
+.ui-tooltip-label { min-width: 0; }
+.ui-tooltip-kbd { margin-left: auto; }
+.ui-tooltip-desc {
+  display: block;
+  margin-top: var(--sp-0_5);
+  color: var(--text-secondary);
+  font-weight: var(--weight-regular);
+}
+.ui-tooltip-row + .ui-tooltip-desc { padding-bottom: var(--sp-0_5); }
+
+/* Enter: fade plus a short move away from the trigger; exits only fade. */
+.ui-tooltip[data-side="top"] { --ui-tooltip-dy: var(--motion-shift); }
+.ui-tooltip[data-side="bottom"] { --ui-tooltip-dy: calc(var(--motion-shift) * -1); }
+.ui-tooltip[data-side="left"] { --ui-tooltip-dx: var(--motion-shift); }
+.ui-tooltip[data-side="right"] { --ui-tooltip-dx: calc(var(--motion-shift) * -1); }
+.ui-tooltip[data-state="delayed-open"] { animation: ui-tooltip-in var(--dur-3) var(--ease-out); }
+/* Skipping between triggers should feel instant, not animated. */
+.ui-tooltip[data-state="instant-open"] { animation: ui-tooltip-in var(--dur-1) var(--ease-out); }
+.ui-tooltip[data-state="closed"] { animation: ui-tooltip-out var(--dur-2) var(--ease-in-out) forwards; }
+@keyframes ui-tooltip-in {
+  from { opacity: 0; transform: translate(var(--ui-tooltip-dx, 0), var(--ui-tooltip-dy, 0)); }
+}
+@keyframes ui-tooltip-out {
+  to { opacity: 0; }
+}
+
+/* A tooltip only labels; clicks go to the controls under it (it may cover a neighbour after keyboard focus). */
+.ui-tooltip { pointer-events: none; }

@@ -1,0 +1,123 @@
+/* Two-step verification: setup (TotpSetup.tsx), recovery codes and the account card (SecuritySettings.tsx). */
+
+.tf-setup,
+.tf-form {
+  margin-top: var(--sp-3);
+}
+
+.tf-steps {
+  display: grid;
+  gap: var(--sp-4);
+  margin: 0 0 var(--sp-4);
+  padding-left: var(--sp-5);
+}
+
+.tf-step-title {
+  margin: 0 0 var(--sp-1);
+  font-weight: var(--weight-medium);
+}
+
+.tf-scan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  margin-top: var(--sp-2);
+}
+
+/* The code is black on white whatever the theme: phone cameras read that best. */
+.tf-qr {
+  flex: none;
+  padding: var(--sp-2);
+  border-radius: var(--r-md);
+  /* check-ui-allow raw-hex: the QR code needs a white quiet zone to scan, whatever the theme */
+  background: #fff;
+}
+.tf-qr-wait {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+}
+
+.tf-key {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+  max-width: 320px;
+}
+
+.tf-secret {
+  word-break: break-all;
+  letter-spacing: 0.04em;
+}
+
+.tf-code-list {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: var(--sp-1) var(--sp-6);
+  margin: var(--sp-3) 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+}
+
+.tf-second-step {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+/* Self-contained spacing & layout when TwoFactorManage renders outside Account Settings (e.g. /admin/settings). */
+.tf-manage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.tf-manage .ad-hint,
+.tf-setup .ad-hint,
+.tf-codes .ad-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.tf-manage .ad-actions,
+.tf-setup .ad-actions,
+.tf-codes .ad-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.tf-setup .ad-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.tf-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-width: 380px;
+}
+.tf-codes.secret-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+}
+.tf-codes .ac-secret-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  color: var(--success);
+}
+.tf-form .co-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}

@@ -1,0 +1,22 @@
+{
+  "id": "grbl",
+  "name": "GRBL 1.1",
+  "extension": "nc",
+  "comment": "({})",
+  "ascii_comments": true,
+  "line_numbers": { "enabled": false },
+  "numbers": { "xyz": 3, "xyz_inch": 4, "feed": 0, "feed_inch": 1, "decimal_point": false },
+  "modal": { "motion": true, "axes": true, "feed": true },
+  "codes": { "rapid": "G0", "linear": "G1", "cw": "G2", "ccw": "G3", "mm": "G21", "inch": "G20" },
+  "header": ["({name})", "({!comment})", "G90 G94 G17", "{units}", "{wcs}"],
+  "tool_change": ["M5", "M9", "G0 Z{clearance}", "T{t}", "(Change to T{t}: {tool_desc})", "M0"],
+  "tool_start": ["S{s} M3", "G4 P2", "{coolant}", "G0 X{x} Y{y}", "G0 Z{z}"],
+  "spindle_on": "S{s} M3",
+  "spindle_off": "M5",
+  "coolant": { "flood": "M8", "mist": "M7", "air": "M7", "off": "M9" },
+  "arcs": { "enabled": true, "helical": true, "max_sweep": 180, "tolerance": 0.002 },
+  "cycles": null,
+  "dwell": "G4 P{p}",
+  "dwell_ms": false,
+  "footer": ["M5", "M9", "G0 Z{clearance}", "M30"]
+}

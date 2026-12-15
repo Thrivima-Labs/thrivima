@@ -1,0 +1,357 @@
+/*
+ * The Assistant as a Gemini/ChatGPT-style floating composer bar & sheet on
+ * phones and tablets (AgentPanel.tsx). Only `.ai-agent.is-phone` and what is
+ * inside it, so desktop never matches. The host (shell/phone) places and sizes
+ * the layer; the panel fills it and never positions itself. What floats over
+ * the canvas carries .ai-phone-overlay, which the host measures for the cover.
+ */
+.ai-agent.is-phone { height: 100%; min-height: 0; }
+.ai-agent.is-phone:not(.is-open) { justify-content: flex-end; }
+.ai-agent.is-phone [hidden] { display: none !important; }
+/* A sketch or dialog has the bottom of the screen: everything stays mounted, unseen (the voice pill is outside). */
+.ai-agent.is-suppressed { display: none; }
+
+/* ---------- expanded: heading, toolbar, model row ---------- */
+.ai-agent.is-phone .ai-toolbar {
+  gap: var(--sp-1_5);
+  padding: var(--sp-0_5) var(--sp-3) var(--sp-1_5) var(--sp-3);
+  border-bottom: 0;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.ai-agent.is-phone .ai-toolbar button,
+.ai-agent.is-phone .ai-toolbar select { touch-action: manipulation; cursor: pointer; }
+.ai-phone-head-icon { flex: none; color: var(--accent-text); }
+.ai-phone-head { flex: none; margin: 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); }
+.ai-phone-head:focus { outline: none; }
+.ai-agent.is-phone .ai-toolbar > .ai-context {
+  padding: 2px var(--sp-2);
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  flex: 0 1 auto;
+  margin-right: auto;
+}
+/* Model selector row: wraps gracefully so the model picker is never crushed to "G…". */
+.ai-phone-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1_5) var(--sp-2);
+  min-width: 0;
+  padding: 0 var(--sp-3) var(--sp-2);
+  border-bottom: 1px solid var(--border-subtle);
+  flex: none;
+}
+.ai-phone-model > .ai-model-row { flex: 1 1 180px; min-width: 0; }
+.ai-phone-model > .ai-model-row .ai-model-pick { flex: 1 1 auto; min-width: 110px; }
+.ai-phone-model > .ai-allowance {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  color: var(--text-tertiary);
+}
+
+/* The half sheet's log: compact empty state so title, description and Set up always fit cleanly. */
+.ai-agent.is-phone .ai-log {
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.ai-agent.is-phone .ai-settings {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.ai-agent.is-phone .ai-log > .ui-empty {
+  flex: 1 0 auto;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+}
+.ai-agent.is-phone .ai-log > .ui-empty .ui-empty-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.ai-agent.is-phone .ai-log > .ui-empty .ui-empty-title { font-size: var(--text-md); }
+.ai-agent.is-phone .ai-log > .ui-empty .ui-empty-desc { max-width: 34ch; font-size: var(--text-sm); line-height: 1.35; }
+
+/* Gemini/ChatGPT-style chat bubbles on mobile & tablet. */
+.ai-agent.is-phone .ai-msg {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: 16px;
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+}
+.ai-agent.is-phone .ai-msg--user {
+  max-width: 86%;
+  border-radius: 18px 18px 4px 18px;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent-border) 50%, transparent);
+}
+.ai-agent.is-phone .ai-msg--assistant {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px 16px 16px 4px;
+}
+
+/* ---------- the composer: Gemini/ChatGPT floating pill row, with status & chips above ---------- */
+.ai-agent .ai-composer.ai-phone-dock { position: relative; gap: 0; padding: 0; border-top: 0; background: transparent; }
+.ai-agent.is-open .ai-phone-dock { border-top: 1px solid var(--border-subtle); background: var(--bg-panel); }
+.ai-phone-stack { display: flex; flex-direction: column; gap: var(--sp-1_5); padding: 0 var(--sp-2); }
+.ai-agent.is-open .ai-phone-stack > :not(:empty) { margin-top: var(--sp-1_5); }
+/* Collapsed, it floats up from the bar over the canvas; only its cards take touches. */
+.ai-agent:not(.is-open) .ai-phone-stack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  padding-bottom: var(--sp-2);
+  pointer-events: none;
+}
+.ai-agent:not(.is-open) .ai-phone-stack > * { pointer-events: auto; }
+.ai-agent:not(.is-open) .ai-phone-stack > .ai-phone-status.ai-phone-overlay,
+.ai-agent:not(.is-open) .ai-phone-stack > .ai-phone-sel.ai-phone-overlay,
+.ai-agent:not(.is-open) .ai-phone-stack > .ai-phone-talkbar.ai-phone-overlay,
+.ai-agent:not(.is-open) .ai-phone-stack > .ai-phone-line.ai-phone-overlay,
+.ai-agent:not(.is-open) .ai-phone-stack > .ai-chips,
+.ai-agent:not(.is-open) .ai-phone-stack > .ai-at-chips,
+.ai-agent:not(.is-open) .ai-phone-stack > .ai-attach-total {
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--border-control);
+  border-radius: 16px;
+  box-shadow: var(--shadow-md);
+}
+.ai-agent:not(.is-open) .ai-phone-stack > .ai-phone-status.is-working {
+  border-color: var(--accent-border);
+}
+.ai-agent:not(.is-open) .ai-phone-stack > .ai-attach-total { padding: var(--sp-1) var(--sp-2); }
+.ai-phone-stack > .ai-at { position: static; max-height: 40vh; overflow: auto; }
+
+/* Talk: its row shows over the canvas while it is on; at rest the bar's Talk button stands in for it. */
+.ai-phone-talkbar > .ai-voice { border: 0; border-radius: inherit; }
+.ai-phone-talkbar:not(.is-on) > .ai-voice.is-closed:not(:has(.ai-voice-mark)) { display: none; }
+.ai-agent:not(.is-open) .ai-phone-talkbar:not(.is-on) > .ai-voice { display: none; }
+.ai-agent:not(.is-open) .ai-phone-talkbar .ai-voice-mark { display: none; }
+
+/* One compact translucent pill: the status, Talk's question, or the active selection. */
+.ai-phone-line,
+.ai-phone-sel {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--sp-1_5);
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-1) var(--sp-1_5) var(--sp-1) var(--sp-3);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ai-phone-line:empty { display: none; padding: 0; }
+.ai-phone-spark { flex: none; color: var(--accent-text); }
+/* Focus lands here after Send so a screen reader reads the progress; it is not a control, so no ring (as the heading). */
+.ai-phone-status:focus { outline: none; }
+.ai-phone-status > .ui-btn { flex: none; border-radius: var(--r-full); }
+.ai-phone-text { flex: 1 1 8rem; min-width: 0; padding: var(--sp-1_5) 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.ai-phone-line > svg { flex: none; }
+.ai-phone-secs { flex: none; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.ai-phone-note { flex: 1 1 100%; padding-bottom: var(--sp-1_5); color: var(--text-secondary); }
+.ai-phone-status .ai-quick { display: flex; gap: var(--sp-1_5); padding: 0; border: 0; }
+.ai-phone-sel > span { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-secondary); }
+
+/* Prompt suggestion chips: a sleek single-row horizontal carousel floating above the composer (Gemini/ChatGPT style). */
+.ai-phone-chips-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--sp-1_5);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.ai-phone-chips-row::-webkit-scrollbar { display: none; }
+.ai-phone-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  flex: none;
+  min-height: var(--hit-min, 44px);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+.ai-phone-chip > svg { flex: none; color: var(--accent-text); }
+.ai-phone-chip:hover { background: var(--bg-raised-hover); border-color: var(--accent-border); }
+.ai-phone-chip:active { transform: scale(0.97); }
+
+/* ---------- the composer row: Tools · [ + | message box | Send/Talk/Stop ] · Show chat ---------- */
+.ai-phone-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-1_5);
+  min-height: var(--phone-chat-row, 64px);
+  padding: var(--sp-2);
+  flex: none;
+}
+.ai-phone-row > * { flex: none; }
+.ai-phone-row > .phone-chat-tools,
+.ai-phone-row > .ai-phone-toggle { margin-bottom: calc((48px - var(--control-md, 28px)) / 2); }
+
+/* The unified elevated Gemini/ChatGPT pill container. */
+.ai-phone-pill {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 48px;
+  height: auto;
+  padding: 1px 3px;
+  border: 1px solid var(--border-control);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-md);
+  transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.ai-phone-pill:focus-within {
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-md), 0 0 0 2px var(--accent-soft);
+}
+.ai-phone-pill > * { flex: none; }
+.ai-phone-pill > .ui-iconbtn { border-radius: var(--r-full); margin-bottom: calc((44px - var(--control-md, 28px)) / 2); }
+.ai-phone-pill .ai-phone-action { border-radius: var(--r-full); margin-bottom: calc((44px - var(--control-md, 28px)) / 2); }
+.ai-phone-pill .ai-phone-action.is-send:not([aria-disabled="true"]) {
+  background: var(--accent-solid);
+  color: var(--accent-ink);
+}
+.ai-phone-pill .ai-phone-action.is-send[aria-disabled="true"] {
+  background: var(--bg-hover);
+  color: var(--text-tertiary);
+}
+.ai-phone-pill .ai-phone-talk {
+  border-radius: var(--r-full);
+  padding: 0 var(--sp-3);
+  min-height: 44px;
+}
+
+/* One line at rest; multi-line typing grows the pill in flow so .ai-phone-stack and the chat log shift cleanly above it. */
+.ai-phone-box { position: relative; flex: 1 1 auto; min-width: 0; min-height: 44px; }
+.ai-phone-box > .ui-textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 156px;
+  padding: 11px var(--sp-1_5);
+  border: 0;
+  border-radius: 18px;
+  line-height: 22px;
+  background: transparent;
+  box-shadow: none;
+}
+.ai-phone-box > .ui-textarea:focus,
+.ai-phone-box > .ui-textarea:focus-visible { outline: none; box-shadow: none; }
+/* Empty, the placeholder stays on one line (a wrapped one would make the box grow: its height follows scrollHeight). */
+.ai-phone-box > .ui-textarea:placeholder-shown { white-space: nowrap; }
+/* Chrome cuts a textarea's placeholder mid-letter, never with an ellipsis: the words are drawn over the empty box instead. */
+.ai-phone-box > .ui-textarea::placeholder { color: transparent; }
+.ai-phone-ph {
+  position: absolute;
+  inset: 0;
+  padding: 0 var(--sp-1_5);
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: max(16px, 1em);
+  line-height: 44px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.ai-phone-box > .ui-textarea:not(:placeholder-shown) ~ .ai-phone-ph { display: none; }
+.ai-phone-box > .ui-textarea:disabled ~ .ai-phone-ph { color: var(--text-disabled); }
+@media (forced-colors: active) {
+  .ai-phone-ph { display: none; }
+}
+
+/* Show/Hide chat toggle button beside the pill. */
+.ai-phone-toggle {
+  position: relative;
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.ai-phone-toggle:hover { border-color: var(--border-control); color: var(--text); }
+.ai-phone-toggle[data-has-msgs]:not([aria-expanded="true"])::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--accent-solid);
+}
+
+/* Floating pill mode (tablet collapsed & phone landscape collapsed): subtle glass dock around the controls. */
+.phone-chat[data-compact="tablet"]:not([data-state="expanded"]) .ai-phone-row {
+  padding: 6px 0;
+}
+.phone-chat[data-compact="tablet"]:not([data-state="expanded"]) .ai-phone-row > .phone-chat-tools,
+.phone-chat[data-compact="tablet"]:not([data-state="expanded"]) .ai-phone-row > .ai-phone-toggle {
+  margin-bottom: calc((52px - var(--control-md, 28px)) / 2);
+}
+.phone-chat[data-compact="tablet"]:not([data-state="expanded"]) .ai-phone-pill {
+  min-height: 52px;
+  height: auto;
+  padding: 3px;
+  border-radius: 26px;
+  box-shadow: var(--shadow-lg);
+}
+.phone-chat[data-compact="tablet"]:not([data-state="expanded"]) .phone-chat-tools,
+.phone-chat[data-compact="tablet"]:not([data-state="expanded"]) .ai-phone-toggle {
+  box-shadow: var(--shadow-md);
+}
+
+/* While the bar is hidden (a sketch, a dialog, the keypad), Talk stays in reach at the top right of the canvas. */
+.ai-phone-voice {
+  position: fixed;
+  top: calc(var(--ui-sheet-top, calc(var(--header-h, 52px) + env(safe-area-inset-top, 0px))) + 64px);
+  right: 8px;
+  z-index: var(--z-dock-overlay);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 44px;
+  padding: 0 0 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-sm);
+}
+.ai-phone-voice > .ui-btn { min-height: 44px; border-radius: var(--r-full); }

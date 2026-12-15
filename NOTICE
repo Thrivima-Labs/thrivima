@@ -1,0 +1,46 @@
+Thrivima
+Copyright 2026 The Thrivima authors.
+
+Licensed under the Apache License, Version 2.0 (LICENSE). You may not use this
+software except in compliance with that licence. It is distributed on an "AS IS"
+BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+
+The code keeps its working name, GraphiCAD, in crate, package and file names;
+it is the same software.
+
+Name and logo
+
+The Apache License grants no right to use the Thrivima name, logo or app icon
+(section 6). They are covered by the Thrivima Brand Licence (LICENSE-BRAND),
+which allows them inside Thrivima itself and asks anyone who distributes a
+changed version to give it their own name and logo.
+
+Third-party software
+
+Thrivima is built on open-source work by others; each keeps its own licence.
+
+- Open CASCADE Technology (OCCT), the exact B-rep kernel used by the server and
+  the desktop app: GNU LGPL 2.1 with the Open CASCADE exception. Thrivima links
+  it dynamically, never statically, and never ships it to the browser. Docker
+  images and desktop installers carry its licence texts (LICENSE_LGPL_21.txt,
+  OCCT_LGPL_EXCEPTION.txt) next to the libraries, and its source is at
+  https://github.com/Open-Cascade-SAS/OCCT (the images build tag V7_9_3,
+  deploy/docker/occt.Dockerfile). You may replace those libraries with your
+  own build of OCCT.
+- libvips, inside the sharp package that the Docker image's MCP helper can
+  install (manifold-3d -> @gltf-transform/functions -> ndarray-pixels -> sharp):
+  GNU LGPL 3.0 or later, as prebuilt shared libraries that sharp loads
+  dynamically and that you may replace. Source: https://github.com/libvips/libvips.
+  It is never part of the browser app.
+- Inter and JetBrains Mono fonts: SIL Open Font License 1.1
+  (apps/web/src/assets/fonts/Inter-OFL.txt, JetBrainsMono-OFL.txt).
+- GitHub's mark beside the GitHub link: Octicons mark-github, MIT License.
+- The Apple and Linux marks on the download page: Simple Icons, CC0 1.0.
+- Rust crates and npm packages: listed in Cargo.lock and pnpm-lock.yaml, each
+  under its own licence.
+
+OpenSCAD
+
+Thrivima's OpenSCAD support (crates/gc-scad) is a clean-room implementation: it
+contains no OpenSCAD source code. The GPL-licensed openscad program is only run,
+separately, as a test oracle.

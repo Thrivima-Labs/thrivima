@@ -1,0 +1,139 @@
+/*
+ * Menu panels for Menu, ContextMenu and their submenus (plan section 2.5):
+ * 28 px rows, 16 px icons, right-aligned shortcuts, --bg-raised with
+ * --shadow-lg on --z-popover.
+ */
+.ui-menu {
+  z-index: var(--z-popover);
+  box-sizing: border-box;
+  /* At least as wide as a wide trigger (a full-width field), never wider than the viewport. */
+  min-width: min(calc(100vw - 16px), max(200px, var(--radix-dropdown-menu-trigger-width, 0px)));
+  max-width: min(calc(100vw - 16px), max(320px, var(--radix-dropdown-menu-trigger-width, 0px)));
+  max-height: min(var(--radix-popper-available-height, 70vh), calc(100dvh - 24px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  /* Count badges on icon buttons inside cut their ring out of this surface. */
+  --ui-badge-ring: var(--bg-raised);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  /* The panel takes focus only to hand it to its items, which carry the visible focus. */
+  outline: none;
+  transform-origin: var(--radix-popper-transform-origin);
+  animation: ui-menu-in var(--dur-3) var(--ease-out);
+}
+.ui-menu[data-state="closed"] { animation: ui-menu-out var(--dur-2) var(--ease-in-out) forwards; }
+/*
+ * A menu opened inside a modal must sit above it (--z-popover is below
+ * --z-modal). Portals are appended to <body> in opening order, so a menu
+ * portal that follows an open dialog belongs to it. Radix copies this
+ * z-index onto its positioning wrapper.
+ */
+.ui-dialog ~ [data-radix-popper-content-wrapper] > .ui-menu { z-index: calc(var(--z-modal) + 1); }
+.ui-menu[data-side="bottom"] { --ui-menu-dy: calc(var(--motion-shift) * -1); }
+.ui-menu[data-side="top"] { --ui-menu-dy: var(--motion-shift); }
+.ui-menu[data-side="right"] { --ui-menu-dx: calc(var(--motion-shift) * -1); }
+.ui-menu[data-side="left"] { --ui-menu-dx: var(--motion-shift); }
+@keyframes ui-menu-in {
+  from { opacity: 0; transform: translate(var(--ui-menu-dx, 0), var(--ui-menu-dy, 0)) scale(var(--motion-scale)); }
+}
+@keyframes ui-menu-out {
+  to { opacity: 0; }
+}
+
+.ui-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--row-h);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-md);
+  color: var(--text);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  outline: none;
+}
+/* --bg-raised-hover: --bg-hover barely shows on the raised panel. */
+.ui-menu-item[data-highlighted], .ui-menu-item[data-state="open"] { background: var(--bg-raised-hover); }
+/* Keyboard focus also gets the ring, drawn inside the row so the panel does not clip it. */
+.ui-menu-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.ui-menu-lead {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+}
+.ui-menu-item[data-highlighted] .ui-menu-lead { color: var(--text); }
+.ui-menu-indicator { display: inline-grid; place-items: center; color: var(--text); }
+.ui-menu-radio-dot { width: 6px; height: 6px; border-radius: var(--r-full); background: currentColor; }
+.ui-menu-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-menu-kbd { display: inline-flex; flex: none; margin-left: auto; padding-left: var(--sp-6); }
+.ui-menu-subtrail { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; margin-left: auto; padding-left: var(--sp-3); }
+.ui-menu-hint { color: var(--text-tertiary); font-size: var(--text-xs); line-height: var(--text-xs-lh); max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-menu-chevron { flex: none; margin-left: auto; margin-right: calc(var(--sp-0_5) * -1); color: var(--text-tertiary); }
+.ui-menu-subtrail > .ui-menu-chevron { margin-left: 0; }
+.ui-menu-back-wrap { position: sticky; top: calc(var(--sp-1) * -1); z-index: 1; margin: calc(var(--sp-1) * -1) calc(var(--sp-1) * -1) 0; padding: var(--sp-1) var(--sp-1) 0; background: var(--bg-raised); }
+.ui-menu-back { font-weight: var(--weight-semibold); }
+.ui-menu-back .ui-menu-lead { color: var(--text); }
+.ui-menu-item[data-highlighted] .ui-menu-chevron, .ui-menu-item[data-highlighted] .ui-kbd-text { color: var(--text-secondary); }
+
+/* Danger items: delete, discard. */
+.ui-menu-item[data-danger], .ui-menu-item[data-danger] .ui-menu-lead { color: var(--danger); }
+.ui-menu-item[data-danger][data-highlighted] { background: var(--danger-soft); }
+
+/* Disabled items stay focusable (their reason is a tooltip) but read as unavailable. */
+/* Still a choice, just rarely the one meant: quieter until pointed at. */
+.ui-menu-item[data-muted]:not([data-highlighted]) { color: var(--text-tertiary); }
+.ui-menu-item[data-inactive], .ui-menu-item[data-inactive] .ui-menu-lead,
+.ui-menu-item[data-inactive] .ui-menu-chevron { color: var(--text-disabled); }
+.ui-menu-item[data-inactive] .ui-kbd-text { color: var(--text-disabled); }
+.ui-menu-item[data-inactive][data-highlighted] { background: var(--bg-raised-hover); }
+
+.ui-menu-label {
+  padding: var(--sp-1_5) var(--sp-2) var(--sp-1);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-semibold);
+  user-select: none;
+}
+/* An identity row: who is signed in, or what was right-clicked. Not focusable. */
+.ui-menu-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  /* Edge to edge like a separator, so its hairline spans the panel. */
+  margin: 0 calc(var(--sp-1) * -1);
+  padding: var(--sp-1_5) calc(var(--sp-2) + var(--sp-1)) var(--sp-2);
+  user-select: none;
+}
+.ui-menu-header-lead { display: inline-grid; flex: none; place-items: center; color: var(--text-secondary); }
+.ui-menu-header-text { display: flex; flex-direction: column; min-width: 0; }
+.ui-menu-header-title { overflow: hidden; color: var(--text); font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.ui-menu-header-subtitle { overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); text-overflow: ellipsis; white-space: nowrap; }
+/* A header followed by items gets a hairline under it; a separator after it already draws one. */
+.ui-menu-header:not(:last-child) { margin-bottom: var(--sp-1); border-bottom: 1px solid var(--border); }
+.ui-menu-header:has(+ .ui-menu-separator) { margin-bottom: 0; border-bottom: 0; }
+
+/* --border, not --border-subtle: a hairline must still part the groups on the raised panel. */
+.ui-menu-separator { height: 1px; margin: var(--sp-1) calc(var(--sp-1) * -1); background: var(--border); }
+
+@media (forced-colors: active) {
+  .ui-menu { border-color: CanvasText; }
+  .ui-menu-item[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .ui-menu-item[data-inactive] { color: GrayText; }
+}

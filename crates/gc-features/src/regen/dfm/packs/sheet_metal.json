@@ -1,0 +1,14 @@
+{
+  "id": "sheet_metal",
+  "version": 1,
+  "label": "Sheet metal",
+  "default_material": "any",
+  "material_aliases": {},
+  "materials": { "any": {} },
+  "rules": {
+    "hole_bend_t": { "value": 2.5, "unit": "× t (+ r)", "severity": "error", "label": "Hole edge to bend", "source": "typical", "guideline": "Holes at least 2.5 t + r from a bend, or they stretch when bent (Protolabs warns of deformation within about 4 t)" },
+    "min_hole_ratio": { "value": 1.0, "unit": "× t", "severity": "warning", "label": "Minimum hole Ø / thickness", "source": "protolabs_sheet", "guideline": "Holes and slots at least the material thickness across" },
+    "bend_radius_min_ratio": { "value": 1.0, "unit": "× t", "severity": "warning", "label": "Inside bend radius / thickness", "source": "typical", "guideline": "Inside bend radius at least the thickness, or the outside cracks" },
+    "sheet_rules": { "value": 0.0, "unit": "", "severity": "error", "label": "Flat pattern checks", "source": "r7b_sheet", "guideline": "The part's own sheet-metal checks: reliefs, flange length, overlap and collisions" }
+  }
+}

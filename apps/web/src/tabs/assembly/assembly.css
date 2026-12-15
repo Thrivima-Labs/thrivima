@@ -1,0 +1,572 @@
+/* Assembly tab (owner S5), loaded with the tab (AssemblyStudio.tsx). Shared row styles (.dt-list, .dt-row, .dt-meta) live in styles/drawing.css. */
+.dt-assembly .dt-mates { flex: 1 1 auto; min-height: 0; }
+.dt-grow { flex: 1 1 auto; min-width: 0; }
+.dt-panel-note { margin: 0; padding: 0 var(--sp-3) var(--sp-3); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-explode { display: flex; align-items: center; gap: var(--sp-2); width: 180px; font-size: var(--text-sm); color: var(--text-secondary); }
+.dt-explode > :last-child { flex: 1 1 auto; min-width: 0; }
+
+/* ---------- canvas: the view, its markers, the pick hint and the empty state ---------- */
+.dt-asm-canvas { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.dt-asm-canvas.is-mating .viewport canvas { cursor: crosshair; }
+.dt-canvas-empty { position: absolute; inset: 0; z-index: var(--z-canvas-overlay); display: grid; place-items: center; pointer-events: none; }
+.dt-canvas-empty > * { pointer-events: auto; }
+
+/* What the cursor is over while picking: "Cylindrical face · Part 2" (UX-F step 2). */
+.dt-pick-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-canvas-overlay);
+  max-width: 280px;
+  padding: var(--sp-0_5) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.dt-pick-hint.is-invalid { color: var(--danger); border-color: var(--danger); }
+
+/* Mate markers: one glyph per mate at its connector (UX-F step 8). */
+.dt-mate-markers { position: absolute; inset: 0; z-index: var(--z-canvas-overlay); overflow: hidden; pointer-events: none; }
+.dt-mate-markers .dt-mate-marker {
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-sm);
+  pointer-events: auto;
+  transition: color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.dt-mate-markers .dt-mate-marker:hover:not(:disabled),
+.dt-mate-markers .dt-mate-marker[data-state="hover"] { background: var(--bg-raised-hover); color: var(--text); border-color: var(--preselect); }
+.dt-mate-markers .dt-mate-marker[data-state="selected"] { color: var(--text); border-color: var(--select); box-shadow: 0 0 0 1px var(--select), var(--shadow-sm); }
+.dt-mate-markers .dt-mate-marker[data-state="error"] { color: var(--danger); border-color: var(--danger); }
+.dt-mate-markers .dt-mate-marker[data-state="suppressed"] { color: var(--text-tertiary); border-style: dashed; box-shadow: none; }
+/* A joint's positive direction (R5F-29): an arc round its axis or an arrow along it, in the Z axis colour over a halo (3:1 on either theme's parts). */
+.dt-mate-markers .dt-joint-arrow { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.dt-joint-arrow path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.dt-joint-arrow .dt-joint-arrow-halo { stroke: var(--bg-raised); stroke-width: 4.5px; opacity: 0.9; }
+.dt-joint-arrow .dt-joint-arrow-line { stroke: var(--axis-z); stroke-width: 1.75px; }
+.dt-joint-arrow:is([data-state="hover"], [data-state="selected"]) .dt-joint-arrow-line { stroke-width: 2.25px; }
+.dt-joint-arrow[data-state="error"] .dt-joint-arrow-line { stroke: var(--danger); }
+.dt-joint-dir { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.dt-joint-dir > svg { flex: none; color: var(--axis-z); }
+
+/*
+ * Colour key for the connector triads. It floats at the bottom centre of the view: the mate dialog has the
+ * top-left, the view cube the top-right and the axis triad the bottom-left. pointer-events stay off.
+ */
+.mate-legend {
+  position: absolute;
+  z-index: var(--z-canvas-overlay);
+  bottom: var(--sp-2);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2) var(--sp-3);
+  max-width: min(460px, calc(100% - 192px));
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--bg-raised) 90%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  pointer-events: none;
+}
+.mate-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mate-swatch { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.mate-swatch.a { background: var(--select); }
+.mate-swatch.b { background: var(--select-2); }
+.mate-swatch.z { background: var(--axis-z); }
+.mate-swatch.x { background: var(--axis-x); }
+
+/* ---------- the mate dialog (a FloatingPanel; plan 4.9 task 6, UX-F) ---------- */
+.dt-mate-body { display: flex; flex-direction: column; gap: var(--sp-3); }
+.dt-mate-section { display: flex; flex-direction: column; gap: var(--sp-1_5); }
+.dt-mate-caption { color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium); }
+.dt-mate-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-1); }
+.dt-mate-types .dt-mate-type {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-0_5);
+  min-width: 0;
+  height: 52px;
+  padding: var(--sp-1) var(--sp-0_5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  font-weight: var(--weight-medium);
+  transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.dt-mate-types .dt-mate-type > svg { flex: none; }
+.dt-mate-types .dt-mate-type:hover:not(:disabled) { background: var(--bg-raised-hover); color: var(--text); }
+/* The chosen type: accent fill and ring, so the state never rests on colour alone. */
+.dt-mate-types .dt-mate-type[aria-checked="true"],
+.dt-mate-types .dt-mate-type[aria-checked="true"]:hover:not(:disabled) { border-color: var(--accent-text); background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.dt-mate-types .dt-mate-type:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dt-mate-types .dt-mate-type:disabled { opacity: 1; color: var(--text-disabled); }
+.dt-mate-type-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-mate-type-foot { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--control-sm); }
+.dt-mate-desc { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+
+/* Each selection field wears its pick's colour, the one its face and connector have in the view. */
+.dt-mate-ref { display: grid; grid-template-columns: 4px minmax(0, 1fr); column-gap: var(--sp-2); }
+.dt-mate-swatch { align-self: stretch; margin-top: calc(var(--text-sm-lh) + var(--sp-1)); border-radius: var(--r-full); }
+.dt-mate-swatch--a { background: var(--select); }
+.dt-mate-swatch--b { background: var(--select-2); }
+.dt-mate-body[data-state="error"] .dt-mate-swatch { background: var(--danger); }
+
+/* A type the picks suggest (UX-C): quiet, and dismissed by choosing a type. */
+.dt-mate-suggest {
+  display: flex;
+  margin: 0;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1_5) var(--sp-1_5) var(--sp-1_5) var(--sp-2);
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.dt-mate-suggest > svg { flex: none; color: var(--accent-text); }
+
+.dt-mate-adjust { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+/* What the preview shows, in words (UX-F step 5), or why the mate cannot be made (step 7). */
+.dt-mate-result {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2);
+  border-radius: var(--r-md);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.dt-mate-result p { margin: 0; }
+.dt-mate-result > svg { flex: none; margin-top: 2px; }
+.dt-mate-result--hint { color: var(--text-secondary); background: transparent; padding: 0; }
+.dt-mate-result--warning { background: var(--warning-soft); }
+.dt-mate-result--error { background: var(--danger-soft); color: var(--danger); }
+.dt-mate-result--error .ui-button { margin-top: var(--sp-1_5); }
+.dt-mate-dofs { display: inline-flex; flex: none; gap: var(--sp-0_5); min-height: var(--text-sm-lh); align-items: center; color: var(--accent-text); }
+.dt-mate-moving { color: var(--text-secondary); }
+.dt-mate-warning-text { display: block; color: var(--warning); }
+
+/* ---------- instances and mates ---------- */
+.dt-row-glyph { flex: none; color: var(--text-secondary); }
+.dt-row.is-selected .dt-row-glyph { color: var(--text); }
+.dt-row.is-suppressed .dt-row-main { color: var(--text-tertiary); text-decoration: line-through; }
+.dt-dof { flex: none; display: inline-flex; align-items: center; }
+.dt-list .dt-row.mate { min-height: 40px; }
+.dt-row-main.dt-mate-row { height: auto; min-height: 40px; }
+.dt-mate-text { display: flex; flex-direction: column; min-width: 0; }
+.dt-mate-name { color: var(--text); }
+.dt-mate-parts { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.dt-mate-state { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.dt-mate-state--bad { color: var(--danger); }
+.dt-mate-state--warn { color: var(--warning); }
+.dt-mate-state--editing { color: var(--accent-text); }
+/* A mate that cannot be met says why on its second line (with the glyph and word at the end, never colour alone). */
+.dt-mate-problem { color: var(--danger); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.dt-row.mate.is-editing { box-shadow: inset 2px 0 0 var(--accent-text); }
+.dt-row.mate.is-bad { box-shadow: inset 2px 0 0 var(--danger); }
+/* A selected revolute or slider mate's value and Animate (plan 4.9 task 9). */
+.dt-drive { display: flex; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-3) var(--sp-3); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-md); }
+.dt-drive > :first-child { flex: 1 1 auto; min-width: 0; }
+.dt-drive .dt-drive-value { width: 84px; flex: none; }
+
+/* ---------- Explode steps (plan 4.9 task 9) ---------- */
+.dt-explode-step.is-editing { height: auto; padding: var(--sp-2) var(--sp-3); cursor: default; }
+.dt-explode-step.is-editing:hover { background: transparent; }
+.dt-explode-edit { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; min-width: 0; }
+.dt-explode-edit-fields { display: flex; align-items: center; gap: var(--sp-2); }
+.dt-explode-edit-fields > :last-child { flex: 1 1 auto; min-width: 0; }
+.dt-explode-edit-fields .dt-explode-axis { flex: none; }
+.dt-explode-edit-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+
+/* ---------- Insert: the parts of each Component, in a panel anchored to its button ---------- */
+.dt-insert-body { display: flex; flex-direction: column; gap: var(--sp-2); width: 300px; }
+/* Only the lists scroll, so the title and Close stay put and Close's focus ring is never clipped. */
+.dt-insert-lists { display: flex; flex-direction: column; gap: var(--sp-2); max-height: min(60vh, 420px); overflow: auto; }
+.dt-insert-title { margin: 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); }
+.dt-insert-group { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-0_5); }
+.dt-insert-group h4 { margin: var(--sp-1) 0 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); color: var(--text-secondary); }
+.dt-insert-group .dt-insert-part { justify-content: flex-start; gap: var(--sp-2); height: auto; min-height: 44px; padding-block: var(--sp-1); }
+/* A part's picture on a little viewport backdrop; the glyph keeps the same box while it paints, so nothing shifts. */
+.dt-insert-thumb {
+  flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-sm);
+  background: linear-gradient(var(--viewport-top), var(--viewport-bottom)); color: var(--part-default); overflow: hidden;
+}
+.dt-insert-thumb img { display: block; width: 32px; height: 32px; }
+/* The kit's Button wraps children in .ui-btn-label: the name and the size lay out inside it. */
+.dt-insert-group .dt-insert-part .ui-btn-label { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: var(--sp-2); }
+.dt-insert-name { flex: 1 1 auto; min-width: 0; text-align: left; }
+.dt-insert-size { flex: none; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); font-weight: var(--weight-regular); }
+
+@media (forced-colors: active) {
+  .dt-mate-swatch, .mate-swatch, .dt-mate-markers .dt-mate-marker[data-state="selected"] { forced-color-adjust: none; }
+  .dt-joint-arrow .dt-joint-arrow-line { stroke: CanvasText; }
+  .dt-joint-arrow .dt-joint-arrow-halo { stroke: Canvas; }
+  .dt-mate-types .dt-mate-type[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* ---------- left dock: Instances above, Mates · Joints · Explode below, a splitter between (F21) ---------- */
+.dt-split { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.dt-split-top { display: flex; flex-direction: column; flex: none; min-height: 0; }
+.dt-split-bottom { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; border-top: 1px solid var(--border); }
+.dt-splitter {
+  flex: none;
+  height: 8px;
+  margin: -4px 0;
+  position: relative;
+  z-index: 1;
+  cursor: row-resize;
+  touch-action: none;
+}
+.dt-splitter::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  width: 32px;
+  height: 4px;
+  translate: -50% 0;
+  border-radius: var(--r-full);
+  background: var(--border-control);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+.dt-splitter:hover::after, .dt-splitter:focus-visible::after { opacity: 1; }
+.dt-splitter:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.dt-instances.ui-panel { flex: 1 1 auto; min-height: 0; }
+/* The list scrolls itself (dt-instance-scroll, windowed): the panel body hands it its height instead of growing to
+   fit every row. A body that scrolled would never be reached by the wheel, because the list's
+   overscroll-behavior: contain stops scrolls chaining out of it. */
+.dt-instances > .ui-panel-body { display: flex; flex-direction: column; overflow: hidden; }
+.dt-instance-list { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.dt-filter { flex: none; padding: var(--sp-2) var(--sp-2) var(--sp-1); }
+.dt-instance-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.dt-instance-scroll > .dt-list { overflow: visible; }
+/* Windowed rows are exactly one row high, so the list knows where every row is without measuring it. */
+.dt-instance-scroll .dt-list .dt-row { height: var(--row-h); min-height: var(--row-h); }
+.dt-container-row .dt-row-main { color: var(--text); }
+.dt-container-row .dt-disclosure svg, .dt-row.is-subassembly .dt-disclosure svg { transition: rotate var(--dur-2) var(--ease-out); }
+.dt-container-row .dt-disclosure[aria-expanded="true"] svg, .dt-row.is-subassembly .dt-disclosure[aria-expanded="true"] svg { rotate: 90deg; }
+/* A sub-assembly's children: indented under it, quieter, each with its own eye (this use only). */
+.dt-row.dt-subchild { color: var(--text-secondary); }
+.dt-row.dt-subchild.is-hidden .dt-row-main { opacity: 0.6; }
+.dt-row .dt-row-warn { color: var(--warning); flex: none; }
+.dt-container-row.is-repeat .dt-row-glyph, .dt-container-row.is-group .dt-row-glyph { color: var(--accent-text); }
+.dt-row-link { flex: none; color: var(--text-tertiary); }
+
+.dt-asm-tabs { flex: 1 1 auto; min-height: 0; }
+.dt-tab-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.dt-tab-body[hidden] { display: none; }
+.dt-tab-body > .dt-list:first-child { padding-top: var(--sp-1_5); }
+.dt-explode-tab > .ui-panel { flex: 1 1 auto; border-top: 0; }
+.dt-group-list { border-bottom: 1px solid var(--border-subtle); margin-bottom: var(--sp-1); }
+
+/* ---------- the Joints panel: one slider per joint, then named poses ---------- */
+.dt-joints { display: flex; flex-direction: column; min-height: 0; }
+.dt-joint-list { padding-top: var(--sp-1_5); }
+/* "Let other joints move" and the cams' readouts keep their height when the dock is short. */
+.dt-joints-mode { flex: none; padding: var(--sp-1_5) var(--sp-3) 0; }
+.dt-cams { flex: none; }
+.dt-cam { display: flex; flex-direction: column; gap: var(--sp-0_5); padding: var(--sp-1) var(--sp-3); }
+.dt-cam-name { font-weight: 500; }
+.dt-cam-read { color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.dt-joint { display: flex; flex-direction: column; gap: var(--sp-0_5); padding: var(--sp-1_5) var(--sp-2); border-radius: var(--r-md); }
+.dt-joint + .dt-joint { border-top: 1px solid var(--border-subtle); border-radius: 0; }
+.dt-joint-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 24px; font-size: var(--text-sm); }
+.dt-joint-name { flex: 1 1 auto; min-width: 0; font-weight: var(--weight-medium); }
+.dt-joint-limit-flag { display: inline-flex; align-items: center; gap: 4px; color: var(--warning); font-size: var(--text-xs); }
+.dt-joint-drive { display: flex; align-items: center; gap: var(--sp-2); }
+.dt-joint-drive > .ui-slider { flex: 1 1 auto; min-width: 0; }
+.dt-joint-drive .dt-drive-value { width: 84px; flex: none; }
+.dt-joint-range { color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.dt-joint.is-at-limit .dt-joint-range { color: var(--text); }
+.dt-joint-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); }
+.dt-poses { border-top: 1px solid var(--border); padding-top: var(--sp-1); }
+.dt-poses-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); }
+.dt-poses-title { flex: 1 1 auto; margin: 0; font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--text); }
+.dt-poses-actions { display: flex; gap: var(--sp-1); }
+
+/* ---------- mate dialog: as-built and limits ---------- */
+.dt-mate-limits { display: flex; flex-direction: column; gap: var(--sp-1_5); }
+.dt-mate-limit-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.dt-mate-limit-error { margin: 0; color: var(--danger); font-size: var(--text-sm); }
+
+/* ---------- floating panels: Group into links, Interference, Export URDF ---------- */
+.dt-links-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.dt-links-note { display: flex; align-items: center; gap: var(--sp-1_5); margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-links-note > svg { flex: none; }
+.dt-links-error { color: var(--danger); align-items: flex-start; }
+.dt-links-list, .dt-clash-list { max-height: 320px; overflow: auto; padding: 0; }
+.dt-link-row { align-items: flex-start; padding-top: var(--sp-1); padding-bottom: var(--sp-1); }
+.dt-link-swatch { flex: none; width: 10px; height: 10px; margin-top: 7px; border-radius: var(--r-xs); border: 1px solid var(--border-control); }
+.dt-interference-head { display: flex; align-items: center; gap: var(--sp-2); }
+.dt-clash-none { color: var(--text); }
+.dt-clash-none > svg, .dt-urdf-valid > svg { color: var(--success); }
+.dt-urdf-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.dt-urdf-table th { text-align: left; color: var(--text-secondary); font-weight: var(--weight-medium); padding: var(--sp-1); border-bottom: 1px solid var(--border); }
+.dt-urdf-table td { padding: var(--sp-1); border-bottom: 1px solid var(--border-subtle); max-width: 150px; }
+.dt-urdf-table .num { text-align: right; white-space: nowrap; }
+.dt-urdf-warnings { font-size: var(--text-sm); color: var(--text-secondary); }
+.dt-urdf-warnings ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); max-height: 140px; overflow: auto; }
+.dt-popover-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+
+/* Insert's source buttons (library, belt, other documents, file) wrap rather than overflow the popover. */
+.dt-insert .dt-popover-actions {
+  flex-wrap: wrap;
+}
+
+/* ---------- robot: export options, zero and calibration, materials, trajectory ---------- */
+.dt-urdf-options { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.dt-roundtrip { align-items: flex-start; }
+.dt-zero-body { display: flex; flex-direction: column; gap: var(--sp-2); width: 280px; padding: var(--sp-3); }
+.dt-material-parts { max-height: 260px; overflow: auto; }
+.dt-trajectory .dt-keyframes { max-height: 220px; overflow: auto; padding: 0; margin: 0; }
+.dt-keyframe { gap: var(--sp-1); }
+.dt-keyframe-index { flex: none; min-width: 20px; color: var(--text-secondary); font-size: var(--text-sm); }
+.dt-traj-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.dt-traj-speed { width: 104px; }
+.dt-traj-hold { flex: none; width: 76px; }
+.dt-traj-scrub { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--sp-2); }
+.dt-traj-time { white-space: nowrap; font-size: var(--text-sm); color: var(--text-secondary); }
+/* R7-J: the Teleop dock tab is an icon, so the three named tabs keep their width. */
+.dt-asm-tabs .ui-tabs-list.is-fill .dt-asm-tab-icon { flex: 0 0 32px; }
+
+/* The Source dock panel (SourcePanel.tsx) and the list's "Update available" badge. */
+.dt-source { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); }
+.dt-source-facts { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-source-facts dt { color: var(--text-secondary); }
+.dt-source-facts dd { margin: 0; min-width: 0; color: var(--text); display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.dt-source-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-start; }
+.dt-source-group { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); }
+.dt-source-title { margin: 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: 600; color: var(--text); }
+.dt-source-versions { margin: 0; padding: 0; }
+.dt-source-version { display: flex; align-items: center; gap: var(--sp-2); }
+.dt-source-version .dt-mate-text { flex: 1; min-width: 0; }
+.dt-source-problem { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0; color: var(--danger-text, var(--danger)); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-source-report { margin: 0; padding: var(--sp-2); border-radius: var(--radius-sm, 4px); background: var(--bg-sunken, var(--bg-raised)); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-source-report p { margin: 0; }
+.dt-source-report.is-warning { color: var(--warning-text, var(--text)); border: 1px solid var(--warning); }
+.dt-source-relink { display: flex; flex-direction: column; gap: var(--sp-2); }
+.dt-update-badge {
+  flex: none; padding: 0 var(--sp-2); min-height: 20px; border-radius: 999px; border: 1px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--text); font-size: var(--text-xs, 11px); cursor: pointer;
+}
+.dt-update-badge:hover { background: color-mix(in srgb, var(--warning) 26%, transparent); }
+
+/* Path drives (conveyor belts, chains): a row that opens like a group onto its nodes, and the selected one's panel. */
+.dt-path-list { border-bottom: 1px solid var(--border-subtle); margin-bottom: var(--sp-1); }
+.dt-path-twisty { flex: none; transition: transform 120ms ease; }
+.dt-path-twisty.is-open { transform: rotate(90deg); }
+.dt-path-nodes { list-style: none; margin: 0; padding: 0 var(--sp-3) var(--sp-1) calc(var(--sp-3) * 3); }
+.dt-path-node { display: flex; justify-content: space-between; gap: var(--sp-2); font-size: var(--text-sm); line-height: var(--text-sm-lh); padding: 2px 0; color: var(--text); }
+.dt-path-node.is-item { color: var(--text-secondary); }
+.dt-path-node-kind { flex: none; color: var(--text-secondary); }
+.dt-path-panel { display: grid; gap: var(--sp-2); margin: 0 var(--sp-3) var(--sp-3); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-raised); }
+.dt-path-head { display: flex; align-items: center; gap: var(--sp-2); }
+.dt-path-name { flex: 1 1 auto; min-width: 0; text-align: left; font-weight: 600; background: none; border: 0; padding: 0; color: var(--text); font-size: var(--text-md); }
+.dt-path-stats { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--sp-2); margin: 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-path-stats dt { color: var(--text-secondary); }
+.dt-path-stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+.dt-path-nodes-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; table-layout: fixed; }
+.dt-path-nodes-table th, .dt-path-nodes-table td { padding: 2px var(--sp-1); text-align: right; font-weight: 400; }
+.dt-path-nodes-table th[scope="row"], .dt-path-nodes-table thead th:first-child { text-align: left; width: 46%; }
+.dt-path-nodes-table thead th { color: var(--text-secondary); }
+.dt-path-nodes-table tr.is-driver th { font-weight: 600; }
+.dt-path-warning { display: flex; gap: var(--sp-1); align-items: flex-start; margin: 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); color: var(--warning); }
+.dt-path-warning svg { flex: none; margin-top: 1px; }
+.dt-path-run { display: flex; align-items: center; gap: var(--sp-2); }
+.dt-path-run > :first-child { flex: 1 1 auto; min-width: 0; }
+.dt-path-run .dt-drive-value { width: 84px; flex: none; }
+.dt-path-fields { display: grid; gap: var(--sp-2); }
+.dt-path-attach { display: grid; gap: var(--sp-1); }
+.dt-path-attach-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.dt-path-attach .dt-panel-note { padding: 0; }
+.dt-path-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.dt-path-items li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--text-sm); }
+
+/* Iterations & variants (design in context, ADR 0012): the dock panel's variant picker and the selected part's cards. */
+.dt-iter-panel { display: grid; gap: var(--sp-3); padding: var(--sp-3); }
+.dt-iter-section { display: grid; gap: var(--sp-2); min-width: 0; }
+.dt-iter-section + .dt-iter-section { padding-top: var(--sp-3); border-top: 1px solid var(--border-subtle); }
+.dt-iter-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+.dt-iter-head h3 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-iter-actions { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.dt-iter-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-variant-changed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1_5) var(--sp-2); border: 1px solid var(--warning); border-radius: var(--r-md); background: var(--warning-soft); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-variant-compare { display: flex; align-items: center; gap: var(--sp-2); }
+.dt-variant-compare > :first-child { flex: 1 1 auto; min-width: 0; }
+/* Cards: hovering one tries it on in the view, so they stay compact and in one column. */
+.dt-cards { display: grid; gap: var(--sp-1_5); margin: 0; padding: var(--sp-0_5); list-style: none; border-radius: var(--r-md); }
+.dt-cards:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.dt-card {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-1_5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
+}
+.dt-card:hover, .dt-card.is-active { border-color: var(--accent-solid); box-shadow: var(--shadow-sm); }
+.dt-card.is-current { border-color: var(--success); cursor: default; }
+.dt-card.is-broken { cursor: not-allowed; opacity: 0.75; }
+.dt-card-thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 80px;
+  height: 50px;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: linear-gradient(180deg, var(--viewport-top), var(--viewport-bottom));
+  color: var(--text-tertiary);
+}
+.dt-card-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.dt-card-text { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
+.dt-card-label { font-weight: var(--weight-semibold); }
+.dt-card-detail { color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.dt-card-foot { display: flex; align-items: center; min-height: 20px; }
+.dt-card-hint { color: var(--text-tertiary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.dt-card-open { flex: none; align-self: flex-start; }
+@media (prefers-reduced-motion: reduce) { .dt-card { transition: none; } }
+/* Blink compare: says which variant shows while B is held. */
+.dt-blink {
+  position: absolute;
+  z-index: var(--z-canvas-overlay);
+  top: var(--sp-3);
+  left: 50%;
+  translate: -50% 0;
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--select-2);
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dt-matrix-wrap { max-height: 60vh; overflow: auto; }
+.dt-matrix { width: 100%; border-collapse: collapse; }
+.dt-matrix th, .dt-matrix td { padding: var(--sp-1) var(--sp-1_5); border-bottom: 1px solid var(--border-subtle); text-align: left; vertical-align: middle; }
+.dt-matrix thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-raised); font-weight: var(--weight-semibold); }
+.dt-matrix tbody th { max-width: 180px; font-weight: var(--weight-regular); }
+.dt-matrix th.is-active { box-shadow: inset 0 -2px 0 var(--accent-solid); }
+.dt-matrix td.is-different { background: var(--accent-soft); }
+.dt-matrix-head { display: flex; align-items: center; gap: var(--sp-1); min-width: 180px; }
+.dt-matrix-active { display: inline-flex; align-items: center; gap: 3px; color: var(--success); font-size: var(--text-xs); font-weight: var(--weight-semibold); white-space: nowrap; }
+.dt-matrix-empty { margin: 0; color: var(--text-secondary); }
+
+/* Which mates the view draws, at the head of the Mates list (the same choice as Views › Mates). */
+.dt-mates-show {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+}
+
+/* Auto-mate floating review panel */
+.dt-automate-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.dt-automate-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  flex-wrap: wrap;
+}
+.dt-automate-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1_5);
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+.dt-automate-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--sp-2);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.dt-automate-row:hover,
+.dt-automate-row.is-previewing {
+  border-color: var(--accent-solid);
+  background: var(--accent-soft);
+}
+.dt-automate-row-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+}
+.dt-automate-reason {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  color: var(--text-secondary);
+  padding-left: 22px;
+}
+.dt-automate-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  padding-left: 22px;
+  margin-top: 2px;
+}
+.dt-automate-preview-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--text);
+  cursor: pointer;
+}
+.dt-automate-preview-btn:hover {
+  border-color: var(--accent-solid);
+}
+.dt-automate-preview-btn.is-on {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--text-on-solid);
+}

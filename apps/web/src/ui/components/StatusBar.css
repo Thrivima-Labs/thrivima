@@ -1,0 +1,90 @@
+/* Status bar (plan section 2.5): 24 px, 12 px text, three slots; the centre stays centred. */
+/*
+ * A grid keeps the centre slot centred while it fits, then lets it truncate
+ * first: the side slots never shrink below their content (the state text on
+ * the left is the last thing to go), and they share the leftover space.
+ */
+.ui-statusbar {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  align-items: center;
+  column-gap: var(--sp-3);
+  height: var(--statusbar-h);
+  min-width: 0;
+  padding: 0 var(--sp-2);
+  overflow: hidden;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  white-space: nowrap;
+}
+.ui-statusbar-slot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.ui-statusbar-left { grid-column: 1; }
+.ui-statusbar-center { grid-column: 2; justify-content: center; overflow: hidden; }
+.ui-statusbar-right { grid-column: 3; justify-content: flex-end; }
+
+.ui-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  min-width: 0;
+  color: var(--text-secondary);
+}
+.ui-status-item.is-muted { color: var(--text-tertiary); }
+.ui-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ui-status-icon { flex: none; }
+.ui-status-live { display: inline-flex; min-width: 0; }
+
+/* Actionable items fill the 24 px bar (the minimum hit target); the ring is drawn inside so the bar does not clip it. */
+.ui-status-item.is-action {
+  height: var(--statusbar-h);
+  margin: 0 calc(-1 * var(--sp-1_5));
+  padding: 0 var(--sp-1_5);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.ui-status-item.is-action:hover,
+.ui-status-item.is-action[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
+.ui-status-item.has-menu { gap: var(--sp-1); }
+.ui-status-caret { flex: none; color: var(--text-tertiary); }
+.ui-status-item.has-menu:hover .ui-status-caret,
+.ui-status-item.has-menu[aria-expanded="true"] .ui-status-caret { color: var(--text-secondary); }
+.ui-status-item.is-action:focus-visible { outline-offset: -2px; }
+
+/* The tone marks are StatusDot's (a shape per tone, StatusDot.css). */
+.ui-status-item > .ui-status { flex: none; }
+/* Busy: a ring with a moving gap. Reduced motion leaves it still (base.css), which still reads as busy. */
+.ui-status-busy {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--accent-soft);
+  border-top-color: var(--accent-text);
+  border-radius: var(--r-full);
+  animation: ui-status-spin 0.8s linear infinite;
+}
+@keyframes ui-status-spin { to { transform: rotate(360deg); } }
+
+.ui-status-divider {
+  flex: none;
+  width: 1px;
+  height: 12px;
+  background: var(--border);
+}
+
+@media (forced-colors: active) {
+  .ui-status-busy { forced-color-adjust: none; }
+}

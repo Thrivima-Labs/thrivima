@@ -1,0 +1,23 @@
+[package]
+name = "gc-dxf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Server-side DXF reader (sketch import). Never a dependency of gc-wasm or
+# gc-wasm-drawing: the browser bundle has no room for it, and the import
+# runs on the server anyway.
+
+[dependencies]
+gc-core = { version = "0.1.0", path = "../gc-core" }
+gc-sketch = { version = "0.1.0", path = "../gc-sketch" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+gc-drawing = { version = "0.1.0", path = "../gc-drawing" }
+
+[lints]
+workspace = true

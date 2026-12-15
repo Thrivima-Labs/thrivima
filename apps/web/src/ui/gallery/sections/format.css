@@ -1,0 +1,23 @@
+/* Gallery section for the format helpers. Tokens fall back to the pre-F0b names until tokens.css lands. */
+.ui-gallery-format { display: grid; gap: var(--sp-8, 32px); max-width: 1040px; }
+.ui-gallery-format h3 { margin: 0 0 var(--sp-1, 4px); font-size: var(--text-lg, 14px); font-weight: 600; }
+.ui-gallery-format p { margin: 0 0 var(--sp-3, 12px); font-size: var(--text-sm, 12px); color: var(--text-secondary); }
+.ui-gallery-format table { width: 100%; border-collapse: collapse; font-size: var(--text-md, 13px); }
+.ui-gallery-format th,
+.ui-gallery-format td { padding: var(--sp-1_5, 6px) var(--sp-3, 12px); border-bottom: 1px solid var(--border-subtle, var(--border)); text-align: left; vertical-align: top; }
+.ui-gallery-format th { font-size: var(--text-sm, 12px); font-weight: 600; color: var(--text-secondary); }
+.ui-gallery-format code { font-family: var(--font-mono); font-size: var(--text-sm, 12px); color: var(--text-secondary); overflow-wrap: anywhere; }
+.ui-gallery-format time { border-bottom: 1px dotted var(--border-control, var(--border)); }
+.ui-gallery-format .ui-gallery-format-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums slashed-zero; }
+.ui-gallery-format .ui-gallery-format-muted { color: var(--text-secondary); }
+.ui-gallery-format .ui-gallery-format-nowrap { white-space: nowrap; }
+.ui-gallery-format-lengths { max-width: 720px; }
+.ui-gallery-format-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2, 8px); margin: 0; padding: 0; list-style: none; }
+.ui-gallery-format-chip {
+  padding: var(--sp-0_5, 2px) var(--sp-2, 8px);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full, 999px);
+  background: var(--bg-raised);
+  font-size: var(--text-sm, 12px);
+  font-variant-numeric: tabular-nums;
+}

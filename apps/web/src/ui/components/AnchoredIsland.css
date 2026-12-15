@@ -1,0 +1,49 @@
+/* Point-anchored islands (UX-E). AnchoredIsland moves them with a transform from the top-left corner. */
+.ui-island {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-island);
+  box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--sp-2));
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  color: var(--text);
+}
+
+/* Fields and buttons at the geometry: the popover surface. */
+.ui-island--panel {
+  min-width: 160px;
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  /* Count badges and field rings inside read this surface. */
+  --ui-badge-ring: var(--bg-raised);
+}
+
+/* A read-only readout beside the cursor or a point: small, tabular, never in the way. */
+.ui-island--label {
+  padding: 2px var(--sp-1_5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Parts of a readout: "80.00 mm × 50.00 mm", with quieter units and separators. */
+.ui-island-value { color: var(--text); }
+.ui-island-sep, .ui-island-unit { color: var(--text-secondary); font-weight: var(--weight-regular); }
+.ui-island-caption { margin: 0 0 var(--sp-1); color: var(--text-secondary); font-weight: var(--weight-medium); }
+
+@media (forced-colors: active) {
+  .ui-island { border-color: CanvasText; }
+}

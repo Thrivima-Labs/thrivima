@@ -1,0 +1,109 @@
+/*
+ * InlineEdit. Display and field share font, padding and border width, so
+ * switching between them does not move the text. The field sizes to its text
+ * through a hidden copy (::after) in the same grid cell; the error floats
+ * under it so nothing below moves.
+ */
+.ui-inline-edit {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+  color: inherit;
+  font: inherit;
+}
+.ui-inline-edit > *,
+.ui-inline-edit.is-editing::after { grid-area: 1 / 1; }
+.ui-inline-edit.is-editing::after {
+  content: attr(data-value) " ";
+  min-width: 6ch;
+  padding: 0 var(--sp-1_5);
+  border: 1px solid transparent;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.ui-inline-edit-view {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--hit-min);
+  margin: 0;
+  padding: 0 var(--sp-1_5);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: text;
+}
+/* Beats the legacy `button:hover:not(:disabled)` fill until legacy.css goes. */
+.ui-inline-edit .ui-inline-edit-view:hover:not(:disabled) { background: var(--bg-hover); }
+.ui-inline-edit .ui-inline-edit-view:active:not(:disabled) { background: var(--bg-active); }
+.ui-inline-edit-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-inline-edit-text.is-placeholder { color: var(--text-tertiary); }
+.ui-inline-edit-icon {
+  flex: none;
+  color: var(--text-tertiary);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+/* check-ui-allow hover-menu: hover only reveals the pencil hint; nothing opens */
+.ui-inline-edit-view:hover .ui-inline-edit-icon,
+.ui-inline-edit-view:focus-visible .ui-inline-edit-icon { opacity: 1; }
+.ui-inline-edit.is-readonly .ui-inline-edit-view { cursor: default; }
+
+.ui-inline-edit-input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--hit-min);
+  margin: 0;
+  padding: 0 var(--sp-1_5);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  letter-spacing: inherit;
+}
+.ui-inline-edit-input::placeholder { color: var(--text-tertiary); opacity: 1; }
+.ui-inline-edit.is-invalid .ui-inline-edit-input { border-color: var(--danger); }
+
+.ui-inline-edit-error {
+  position: absolute;
+  top: calc(100% + var(--sp-1));
+  left: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  color: var(--danger);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-regular);
+  width: max-content;
+  max-width: min(360px, calc(100vw - var(--sp-4)));
+}
+/* Near the right edge of the window the message hangs from the field's right end instead. */
+.ui-inline-edit-error.is-end { left: auto; right: 0; }
+.ui-inline-edit-error > svg { flex: none; align-self: flex-start; margin-top: 1px; }

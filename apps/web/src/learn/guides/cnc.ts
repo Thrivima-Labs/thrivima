@@ -1,0 +1,90 @@
+/** Guides (their text is in public/learn/guides/<id>.md, fetched when read) for the "cnc" track (Design for CNC); guides/index.ts combines them. */
+import type { Guide } from "../content";
+
+const SRC = {
+  hubs: { title: "Hubs (Protolabs Network): How to design parts for CNC machining", url: "https://www.hubs.com/knowledge-base/how-design-parts-cnc-machining/" },
+  hubsCost: { title: "Hubs: Reducing CNC machining costs, 13 design tips", url: "https://www.hubs.com/knowledge-base/reducing-cnc-machining-costs-13-design-tips/" },
+  hubsFinish: { title: "Hubs: Surface finishes for CNC machining", url: "https://www.hubs.com/knowledge-base/surface-finishes-cnc-machining/" },
+  harvey: { title: "Harvey Tool: Milling corner engagement", url: "https://cdn.shopify.com/s/files/1/0612/0733/files/Milling-_Corner_Engagement.pdf" },
+  plMill: { title: "Protolabs: CNC milling design guidelines", url: "https://www.protolabs.com/services/cnc-machining/cnc-milling/design-guidelines/" },
+  plTurn: { title: "Protolabs: CNC turning design guidelines", url: "https://www.protolabs.com/services/cnc-machining/cnc-turning/design-guidelines/" },
+  plAlu: { title: "Protolabs: Aluminium alloys compared", url: "https://www.protolabs.com/resources/blog/aluminum-alloys-comparison/" },
+  fictiv: { title: "Fictiv: CNC machining specifications", url: "https://blog.fictiv.com/specifications/cnc-machining" },
+  xomTol: { title: "Xometry: What every designer needs to know about CNC part tolerances", url: "https://www.xometry.com/resources/machining/what-every-designer-needs-to-know-about-cnc-part-tolerances/" },
+  nordlock: { title: "Nord-Lock: Thread engagement in a tapped hole", url: "https://www.nord-lock.com/insights/bolting-tips/2015/the-experts-thread-engagement-in-a-tapped-hole/" },
+};
+
+export const GUIDES: Guide[] = [
+  {
+    id: "cnc-how-a-mill-sees",
+    title: "How a 3-axis mill sees your part",
+    minutes: 7,
+    tags: ["cnc", "milling", "3-axis", "setups", "tool access", "end mill"],
+    track: "cnc",
+    sources: [SRC.hubs, SRC.fictiv, SRC.plMill],
+  },
+  {
+    id: "cnc-inside-corners",
+    title: "Inside corners, cutters and dog-bones",
+    minutes: 6,
+    tags: ["cnc", "corner radius", "fillet", "dog-bone", "t-bone", "end mill"],
+    track: "cnc",
+    sources: [SRC.hubs, SRC.hubsCost, SRC.harvey],
+  },
+  {
+    id: "cnc-depth-walls",
+    title: "Cavity depth, reach and thin walls",
+    minutes: 6,
+    tags: ["cnc", "pocket depth", "reach", "wall thickness", "chatter"],
+    track: "cnc",
+    sources: [SRC.hubs, SRC.fictiv, SRC.plMill, SRC.hubsCost],
+  },
+  {
+    id: "cnc-holes-threads",
+    title: "Holes, drills and tapped threads",
+    minutes: 7,
+    tags: ["cnc", "holes", "drill sizes", "tapped holes", "thread engagement", "threads"],
+    track: "cnc",
+    sources: [SRC.hubs, SRC.hubsCost, SRC.plMill, SRC.nordlock],
+  },
+  {
+    id: "cnc-undercuts-text",
+    title: "Undercuts, text and small details",
+    minutes: 5,
+    tags: ["cnc", "undercut", "t-slot", "dovetail", "engraving", "text"],
+    track: "cnc",
+    sources: [SRC.hubs, SRC.plMill, SRC.fictiv],
+  },
+  {
+    id: "cnc-tolerances-finish",
+    title: "Tolerances and surface finish: when to pay for them",
+    minutes: 7,
+    tags: ["cnc", "tolerance", "iso 2768", "surface finish", "ra", "fits"],
+    track: "cnc",
+    sources: [SRC.fictiv, SRC.xomTol, SRC.hubs, SRC.hubsFinish],
+  },
+  {
+    id: "cnc-setups-workholding",
+    title: "Setups, tool access and workholding",
+    minutes: 6,
+    tags: ["cnc", "setups", "workholding", "vise", "5-axis", "stock", "fixture"],
+    track: "cnc",
+    sources: [SRC.fictiv, SRC.hubsCost, SRC.hubs],
+  },
+  {
+    id: "cnc-materials-cost",
+    title: "Materials and what drives the price",
+    minutes: 7,
+    tags: ["cnc", "materials", "6061", "7075", "stainless", "pom", "cost"],
+    track: "cnc",
+    sources: [SRC.hubsCost, SRC.plAlu, SRC.fictiv],
+  },
+  {
+    id: "cnc-turning",
+    title: "Turning basics",
+    minutes: 5,
+    tags: ["cnc", "turning", "lathe", "grooves", "shafts"],
+    track: "cnc",
+    sources: [SRC.plTurn],
+  },
+];

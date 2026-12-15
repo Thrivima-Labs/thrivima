@@ -1,0 +1,99 @@
+/*
+ * Text fields (plan section 2.5): --bg-input inside a --border-control outline,
+ * which keeps 3:1 against panels (AX-9). Heights 24, 28 (default) and 32.
+ * The wrapper owns border and focus ring, so prefix and suffix sit inside the field.
+ */
+.ui-input {
+  --ui-input-h: var(--control-md);
+  --ui-input-px: var(--sp-2);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  width: 100%;
+  min-width: 0;
+  height: var(--ui-input-h);
+  padding: 0 var(--ui-input-px);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  cursor: text;
+  transition: border-color var(--dur-2) var(--ease-out);
+}
+.ui-input--24 {
+  --ui-input-h: var(--control-sm);
+  --ui-input-px: var(--sp-1_5);
+  gap: var(--sp-1);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ui-input--32 {
+  --ui-input-h: var(--control-lg);
+  --ui-input-px: var(--sp-3);
+}
+.ui-input:hover:not(.is-disabled, .is-readonly) { border-color: var(--text-tertiary); }
+/* The ring goes round the whole field, prefix and suffix included (the input may sit in a wrapper: NumberInput). */
+.ui-input:has(.ui-input-field:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.ui-input.is-invalid,
+.ui-input.is-invalid:hover { border-color: var(--danger); }
+.ui-input.is-readonly {
+  background: transparent;
+  border-color: var(--border);
+}
+.ui-input.is-disabled {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.ui-input-field {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-overflow: ellipsis;
+}
+/* Replaced by the wrapper's ring above. */
+.ui-input-field:focus-visible { outline: none; }
+.ui-input-field::placeholder { color: var(--text-tertiary); opacity: 1; }
+.ui-input-field:disabled { cursor: not-allowed; color: var(--text-disabled); }
+.ui-input-field:disabled::placeholder { color: var(--text-disabled); }
+/* Autofill keeps the field's own colours instead of the browser's yellow or blue. */
+.ui-input-field:-webkit-autofill {
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  box-shadow: 0 0 0 100px var(--bg-input) inset;
+}
+/* Native number steppers would duplicate the arrow-key stepping (and wheel changes are unsafe). */
+.ui-input-field[type="number"] { appearance: textfield; }
+.ui-input-field::-webkit-inner-spin-button,
+.ui-input-field::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+.ui-input-affix {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--sp-1);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  white-space: nowrap;
+  user-select: none;
+}
+.ui-input-affix > svg { width: var(--icon-sm); height: var(--icon-sm); }
+.ui-input--24 .ui-input-affix > svg { width: 14px; height: 14px; }
+.ui-input.is-disabled .ui-input-affix { color: var(--text-disabled); }

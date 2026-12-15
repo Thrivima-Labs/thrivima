@@ -1,0 +1,42 @@
+/* Suggestions (UX-C): a row of suggested actions and the status bar's "Next step" chip. */
+.ui-suggested {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.ui-suggested--buttons { gap: var(--sp-2); }
+
+/* The chip sits in the 24 px status bar: quiet text until hovered, never louder than the state on the left. */
+.ui-next-step {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--statusbar-h, 24px);
+  color: var(--text-secondary);
+}
+.ui-next-step-run {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 var(--sp-1_5);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-next-step-run:hover { background: var(--bg-hover); color: var(--text); }
+.ui-next-step-run:focus-visible { outline-offset: -2px; }
+.ui-next-step-icon { flex: none; color: var(--accent-text); }
+.ui-next-step-prefix { flex: none; color: var(--text-tertiary); }
+.ui-next-step-run:hover .ui-next-step-prefix { color: var(--text-secondary); }
+.ui-next-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: var(--weight-medium); }
+.ui-next-step-dismiss { flex: none; }

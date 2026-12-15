@@ -1,0 +1,113 @@
+/* Panels inside docks (plan section 2.5): borders, never shadows; bodies scroll. Counts are Badge size sm. */
+.ui-panel {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+}
+.ui-panel.is-grow { flex: 1 1 auto; }
+.ui-panel + .ui-panel { border-top: 1px solid var(--border); }
+.ui-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* The dock header's geometry (DockHost.css): 40 px, a 13/600 title, a hairline under it. */
+.ui-panel-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+  height: var(--toolbar-h);
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+/* Collapsed, the header is the whole panel; the next panel's border parts them. */
+.ui-panel.is-collapsed > .ui-panel-header { border-bottom-color: transparent; }
+.ui-panel-header > .ui-panel-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  font-weight: var(--weight-semibold);
+}
+.ui-panel-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-panel-actions,
+.ui-collapsible-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-0_5);
+  flex: none;
+}
+
+/* ---------- disclosure buttons ---------- */
+.ui-panel-toggle,
+.ui-collapsible-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1_5);
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--control-md);
+  margin: 0 0 0 calc(-1 * var(--sp-1_5));
+  padding: 0 var(--sp-1_5);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ui-panel-toggle.ui-panel-toggle:hover,
+.ui-collapsible-trigger.ui-collapsible-trigger:hover { background: var(--bg-hover); }
+.ui-panel-toggle:focus-visible,
+.ui-collapsible-trigger:focus-visible { outline-offset: -2px; }
+.ui-disclosure-chevron {
+  flex: none;
+  color: var(--text-secondary);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+[aria-expanded="true"] > .ui-disclosure-chevron { transform: rotate(90deg); }
+
+/*
+ * ---------- Collapsible: a 28 px row ----------
+ * Its chevron is the --tree-gutter column. Leaf rows (.ui-row in base.css)
+ * keep that column empty, so siblings' icons line up, and nested content is
+ * indented by the gutter plus the gap, so a child's chevron sits under its
+ * parent's icon.
+ */
+.ui-collapsible-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: var(--row-h);
+  padding: 0 var(--sp-1_5) 0 var(--sp-1_5);
+}
+.ui-collapsible-trigger {
+  height: var(--row-h);
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+}
+.ui-collapsible-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-collapsible-content { padding-left: calc(var(--tree-gutter) + var(--sp-1_5)); }

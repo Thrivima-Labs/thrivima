@@ -1,0 +1,85 @@
+/* Icons gallery section. Icon colours come from the containers, as they will in real controls. */
+.ui-icons { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 1180px; color: var(--text-secondary); }
+.ui-icons-h { margin: var(--sp-6) 0 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); color: var(--text); }
+.ui-icons-h:first-of-type { margin-top: var(--sp-2); }
+.ui-icons-note { margin: 0; color: var(--text-secondary); max-width: 90ch; }
+.ui-icons-group h4 { margin: var(--sp-2) 0 var(--sp-1_5); color: var(--text); }
+
+/* ---------- glyph grid ---------- */
+.ui-icons-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: var(--sp-1) var(--sp-4); }
+.ui-icons-cell {
+  display: grid; grid-template-columns: 112px 1fr; gap: var(--sp-3); align-items: center;
+  padding: var(--sp-1_5) var(--sp-2); border-radius: var(--r-md); background: var(--bg-panel); border: 1px solid var(--border-subtle);
+}
+.ui-icons-sizes { display: flex; align-items: center; gap: var(--sp-2); }
+.ui-icons-sizes .ui-icon-mono { padding-left: var(--sp-2); border-left: 1px solid var(--border-subtle); box-sizing: content-box; }
+.ui-icons-meta { display: grid; grid-template-columns: auto 1fr; column-gap: var(--sp-2); align-items: baseline; min-width: 0; }
+.ui-icons-name { color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.ui-icons-code { color: var(--text-tertiary); font-size: var(--text-xs); }
+.ui-icons-metaphor { grid-column: 1 / -1; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+
+/* ---------- toolbar ---------- */
+.ui-icons-toolbar {
+  display: flex; align-items: center; height: var(--toolbar-h); padding: 0 var(--sp-1); gap: var(--sp-1);
+  background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden;
+}
+.ui-icons-tgroup { display: flex; align-items: center; gap: var(--sp-0_5); padding: 0 var(--sp-1); }
+.ui-icons-tgroup + .ui-icons-tgroup { border-left: 1px solid var(--border); }
+
+/* ---------- states ---------- */
+.ui-icons-states { display: flex; flex-direction: column; gap: var(--sp-1); }
+.ui-icons-staterow { display: flex; align-items: center; gap: var(--sp-1); }
+.ui-icons-statelabel { width: 80px; font-size: var(--text-sm); color: var(--text-secondary); }
+.ui-icons-chip { display: inline-grid; place-items: center; width: var(--control-lg); height: var(--control-lg); border-radius: var(--r-md); }
+.ui-icons-chip.is-idle { color: var(--text-secondary); }
+.ui-icons-chip.is-hover { color: var(--text); background: var(--bg-hover); }
+.ui-icons-chip.is-active { color: var(--accent-text); background: var(--bg-selected); }
+.ui-icons-chip.is-disabled { color: var(--text-disabled); }
+
+/* ---------- next to Lucide ---------- */
+.ui-icons-mix { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ui-icons-mixrow { display: flex; align-items: center; gap: var(--sp-3); }
+
+/* ---------- element tabs ---------- */
+.ui-icons-tabs {
+  display: flex; align-items: stretch; height: var(--element-tabs-h); background: var(--bg-panel);
+  border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; width: fit-content;
+}
+.ui-icons-tab {
+  display: inline-flex; align-items: center; gap: var(--sp-1_5); padding: 0 var(--sp-3); font-size: var(--text-sm);
+  color: var(--text-secondary); border-right: 1px solid var(--border-subtle);
+}
+.ui-icons-tab[aria-selected="true"] { color: var(--text); background: var(--bg-app); box-shadow: inset 0 2px 0 var(--accent-solid); }
+.ui-icons-tab[aria-selected="true"] .ui-icon { color: var(--accent-text); }
+
+/* ---------- tree ---------- */
+.ui-icons-trees { display: flex; gap: var(--sp-4); }
+.ui-icons-tree {
+  list-style: none; margin: 0; padding: var(--sp-1); width: 264px; background: var(--bg-panel);
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+}
+/* Rows are .ui-row (base.css): one colour at rest, a straight accent bar and two tones when selected. */
+.ui-icons-tree .ui-row.is-sub { padding-left: var(--sp-6); }
+
+/* ---------- catalogue ---------- */
+.ui-icons-catalog { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--sp-1) var(--sp-3); }
+.ui-icons-catalog li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--text-sm); }
+
+/* ---------- forbidden glyphs ---------- */
+.ui-icons-forbidden { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-1) var(--sp-3); font-size: var(--text-sm); }
+.ui-icons-forbidden li { display: flex; align-items: baseline; gap: var(--sp-2); }
+.ui-icons-char { display: inline-block; width: 24px; text-align: center; color: var(--danger); font-size: var(--text-lg); }
+
+/* ---------- keylines ---------- */
+.ui-icons-zoom { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--sp-3); }
+.ui-icons-zoom li { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); font-size: var(--text-xs); }
+.ui-icons-keyline {
+  display: block; width: 96px; height: 96px; border-radius: var(--r-md); background-color: var(--bg-panel);
+  /* 4 px squares = one grid unit; the 1-unit padding Lucide keeps is the outer ring. */
+  background-image:
+    linear-gradient(var(--border-subtle) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px);
+  background-size: 4px 4px;
+  box-shadow: inset 0 0 0 4px var(--bg-hover);
+}
+.ui-icons-keyline svg { display: block; }

@@ -1,0 +1,29 @@
+[package]
+name = "gc-gen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Generative design: density topology optimisation (SIMP + OC), a bimodal
+# perimeter-penalised variant, graded lattice fill, a genetic parametric
+# search with Nelder-Mead polish, marching-tetrahedra meshing and
+# printability checks. Pure Rust (no OCCT): it runs on the server, never in
+# gc-wasm. Structural solves go through the narrow `Eval` trait so the
+# optimisers do not depend on a particular FEA crate.
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+# The structural evaluator (gc-fea: tetrahedra, layer criterion). Pure Rust.
+gc-fea = { path = "../gc-fea" }
+
+[features]
+# The minimal internal hex solver (test_solver.rs). gc-fea is the default
+# `Eval` (fea_eval.rs); this stays behind the feature for gc-gen's own tests
+# and the equivalence check between the two.
+default = ["test-solver"]
+test-solver = []
+
+[lints]
+workspace = true

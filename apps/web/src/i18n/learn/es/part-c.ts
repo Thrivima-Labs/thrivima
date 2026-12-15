@@ -1,0 +1,28 @@
+/** Lesson text added after the main translation passes. */
+const part: Record<string, string> = {
+  "There is one fill: patch the other open end too.": "Hay un relleno: tapa también el otro extremo abierto.",
+  "There are no fills yet: patch both open ends.": "Aún no hay rellenos: tapa los dos extremos abiertos.",
+  "Turn a wheel": "Gira una rueda",
+  "Model a base": "Modela una base",
+  "Model the bracket": "Modela el soporte",
+  "Keep a version": "Guarda una versión",
+  "A view, not a change": "Una vista, no un cambio",
+  "Why A, then B, then C": "Por qué A, luego B, luego C",
+  "Thickness 12 \u00b10.1, nominal stated": "Espesor 12 ±0.1, con nominal indicado",
+  "Form and orientation": "Forma y orientación",
+  "Union, subtract, intersect": "Unión, resta, intersección",
+  "Raise a crown": "Eleva una corona",
+  "Move u 1, v 2 up 6 mm, u 1, v 1 and u 1, v 3 up 4 mm, and u 2, v 2 up 3 mm.": "Sube u 1, v 2 6 mm, u 1, v 1 y u 1, v 3 4 mm, y u 2, v 2 3 mm.",
+  "A slab": "Una losa",
+  "Set K to 0.33": "Pon K en 0.33",
+  "16 gauge 5052 aluminium": "Aluminio 5052 calibre 16",
+  "Draw a line": "Dibuja una línea",
+  "Draw a rectangle": "Dibuja un rectángulo",
+  "Controlling a loft": "Controlar un recubrimiento",
+  "Make a 5 mm L-bracket": "Haz un soporte en L de 5 mm",
+  "Dome a face": "Abomba una cara",
+  "Make a block": "Haz un bloque",
+  "Request a review": "Solicita una revisión",
+  "Open V1 read-only": "Abre V1 en solo lectura",
+};
+export default part;

@@ -1,0 +1,19 @@
+{
+  "id": "fdm",
+  "version": 1,
+  "label": "3D print (FDM)",
+  "default_material": "any",
+  "material_aliases": {},
+  "materials": { "any": {} },
+  "rules": {
+    "wall_min": { "value": 0.8, "unit": "mm", "severity": "error", "label": "Minimum wall", "source": "hubs_fdm", "guideline": "Walls at least 0.8 mm" },
+    "overhang_max_deg": { "value": 45.0, "unit": "deg", "severity": "warning", "label": "Overhang from vertical", "source": "hubs_3dp_key", "guideline": "Overhangs past about 45° from vertical need support" },
+    "min_hole": { "value": 2.0, "unit": "mm", "severity": "warning", "label": "Minimum hole Ø", "source": "hubs_fdm", "guideline": "Holes at least Ø2 mm" },
+    "min_feature": { "value": 2.0, "unit": "mm", "severity": "warning", "label": "Minimum feature", "source": "hubs_fdm", "guideline": "Pins and bosses at least 2 mm across" },
+    "build_x": { "value": 250.0, "unit": "mm", "severity": "error", "label": "Build volume X", "source": "prusa_mk4s", "guideline": "Fits a 250 × 210 × 220 mm build volume (Prusa MK4S); set your printer's" },
+    "build_y": { "value": 210.0, "unit": "mm", "severity": "error", "label": "Build volume Y", "source": "prusa_mk4s", "guideline": "" },
+    "build_z": { "value": 220.0, "unit": "mm", "severity": "error", "label": "Build volume Z", "source": "prusa_mk4s", "guideline": "" },
+    "tap_wall_ratio": {"value": 1.0, "unit": "ratio", "severity": "warning", "label": "Wall around a tapped hole / thread Ø", "source": "typical", "guideline": "Printed parts take about 1× d of wall around a tapped hole or insert (R8, typical)"},
+    "thread_engagement_ratio": {"value": 2.0, "unit": "ratio", "severity": "warning", "label": "Thread engagement / thread Ø", "source": "typical", "guideline": "Screws into printed plastic engage about 2× d (or use heat-set inserts)"}
+  }
+}

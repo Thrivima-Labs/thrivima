@@ -1,0 +1,397 @@
+{
+  "$comment": "Token pairs from internal/design/ui-redesign-plan.md section 2.3, checked in both themes by tools/check-contrast.mjs and shown in the #/__ui gallery. kind: text needs 4.5:1, control and focus need 3:1 (WCAG 1.4.3 and 1.4.11). A translucent background is composited over 'over' (default --bg-panel); 'tint' (0 to 1) first mixes an opaque background into 'over' at that strength, as color-mix() does. Advisory pairs are reported but never fail the check.",
+  "surfaces": [
+    "--bg-app",
+    "--bg-panel",
+    "--bg-raised",
+    "--bg-input",
+    "--bg-hover",
+    "--bg-raised-hover"
+  ],
+  "pairs": [
+    {
+      "fg": "--text",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--bg-input",
+        "--bg-hover",
+        "--bg-active",
+        "--bg-selected"
+      ],
+      "kind": "text",
+      "use": "Body text"
+    },
+    {
+      "fg": "--text-secondary",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--bg-input",
+        "--bg-hover",
+        "--bg-active",
+        "--bg-selected"
+      ],
+      "kind": "text",
+      "use": "Labels and meta"
+    },
+    {
+      "fg": "--text-tertiary",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--bg-input",
+        "--bg-hover"
+      ],
+      "kind": "text",
+      "use": "Hints, on every surface including hover"
+    },
+    {
+      "fg": "--text-tertiary",
+      "bg": [
+        "--bg-active"
+      ],
+      "kind": "text",
+      "use": "Hints on a pressed surface (a pressed row's meta text)"
+    },
+    {
+      "fg": "--accent-text",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--bg-input",
+        "--bg-hover",
+        "--accent-soft",
+        "--bg-selected"
+      ],
+      "kind": "text",
+      "use": "Links, active icons, active tab text"
+    },
+    {
+      "fg": "--accent-ink",
+      "bg": [
+        "--accent-solid",
+        "--accent-solid-hover"
+      ],
+      "kind": "text",
+      "use": "Primary button label: ink on the volt fill"
+    },
+    {
+      "fg": "--on-ink",
+      "bg": [
+        "--on-solid",
+        "--on-solid-hover"
+      ],
+      "kind": "text",
+      "use": "The mark on a state that is on (checkbox tick, rail badge, switch thumb)"
+    },
+    {
+      "fg": "--text-on-solid",
+      "bg": [
+        "--danger-solid",
+        "--danger-solid-hover",
+        "--neutral-solid",
+        "--success-solid",
+        "--warning-solid",
+        "--merged-solid"
+      ],
+      "kind": "text",
+      "use": "Solid badge fills"
+    },
+    {
+      "fg": [
+        "--text",
+        "--text-secondary"
+      ],
+      "bg": [
+        "--bg-raised-hover"
+      ],
+      "kind": "text",
+      "use": "Highlighted menu and listbox rows"
+    },
+    {
+      "fg": "--success",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--success-soft"
+      ],
+      "kind": "text",
+      "use": "Success text and indicators"
+    },
+    {
+      "fg": "--warning",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--warning-soft"
+      ],
+      "kind": "text",
+      "use": "Warning text and indicators"
+    },
+    {
+      "fg": "--danger",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--danger-soft"
+      ],
+      "kind": "text",
+      "use": "Error text and indicators"
+    },
+    {
+      "fg": "--merged",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--merged-soft"
+      ],
+      "kind": "text",
+      "use": "Merged review state"
+    },
+    {
+      "fg": "--syn-comment",
+      "bg": [
+        "--bg-panel"
+      ],
+      "kind": "text",
+      "use": "Editor comments (AX-8)"
+    },
+    {
+      "fg": "--syn-comment",
+      "bg": [
+        "--bg-hover"
+      ],
+      "kind": "text",
+      "use": "Editor comments on the active line"
+    },
+    {
+      "fg": [
+        "--syn-keyword",
+        "--syn-string",
+        "--syn-module",
+        "--syn-function",
+        "--syn-special",
+        "--syn-operator"
+      ],
+      "bg": [
+        "--bg-panel"
+      ],
+      "kind": "text",
+      "use": "The other syntax colours"
+    },
+    {
+      "fg": "--focus-ring",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--bg-input",
+        "--bg-hover"
+      ],
+      "kind": "focus",
+      "use": "2 px focus ring"
+    },
+    {
+      "fg": "--border-control",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-input"
+      ],
+      "kind": "control",
+      "use": "Input, select and segmented outlines (AX-9); slider track"
+    },
+    {
+      "fg": "--border-control",
+      "bg": [
+        "--bg-raised",
+        "--bg-hover"
+      ],
+      "kind": "control",
+      "use": "Field outlines in the feature dialog, dialogs, popovers and menus, and on hovered rows"
+    },
+    {
+      "fg": "--accent-border",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised"
+      ],
+      "kind": "control",
+      "use": "Primary button boundary against its surface (the fill itself on Bench; an ink box on Sheet, where the highlighter has no edge)"
+    },
+    {
+      "fg": "--on-solid",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--bg-input",
+        "--bg-hover"
+      ],
+      "kind": "control",
+      "use": "A state that is on, against its surface: checkbox and switch fills, the slider range, the active rail mark"
+    },
+    {
+      "fg": [
+        "--presence-1",
+        "--presence-2",
+        "--presence-3",
+        "--presence-4",
+        "--presence-5",
+        "--presence-6",
+        "--presence-7",
+        "--presence-8"
+      ],
+      "bg": [
+        "--bg-panel",
+        "--bg-raised"
+      ],
+      "kind": "control",
+      "use": "Presence rings and cursors"
+    },
+    {
+      "fg": "--text",
+      "bg": [
+        "--presence-1",
+        "--presence-2",
+        "--presence-3",
+        "--presence-4",
+        "--presence-5",
+        "--presence-6",
+        "--presence-7",
+        "--presence-8"
+      ],
+      "tint": 0.26,
+      "kind": "text",
+      "use": "Avatar initials on the 26 % presence tint, over a panel"
+    },
+    {
+      "fg": "--text",
+      "bg": [
+        "--presence-1",
+        "--presence-2",
+        "--presence-3",
+        "--presence-4",
+        "--presence-5",
+        "--presence-6",
+        "--presence-7",
+        "--presence-8"
+      ],
+      "tint": 0.26,
+      "over": "--bg-raised",
+      "kind": "text",
+      "use": "Avatar initials on the 26 % presence tint, in menus and popovers"
+    },
+    {
+      "fg": [
+        "--on-paper-select",
+        "--on-paper-guide"
+      ],
+      "bg": [
+        "--paper"
+      ],
+      "kind": "control",
+      "use": "Selection frames and guides drawn on the white drawing sheet in both themes (S5)"
+    },
+    {
+      "fg": "--syn-number",
+      "bg": [
+        "--bg-panel"
+      ],
+      "kind": "text",
+      "use": "Number literals in the OpenSCAD editor"
+    },
+    {
+      "fg": [
+        "--fc-sketch",
+        "--fc-add",
+        "--fc-cut",
+        "--fc-pattern",
+        "--fc-modify",
+        "--fc-assembly",
+        "--fc-reference"
+      ],
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--bg-hover",
+        "--bg-raised-hover",
+        "--bg-selected"
+      ],
+      "kind": "text",
+      "use": "Feature-class colour on tree rows, toolbar, the @ list and tooltips; text level because the type label wears it too (docs/design/feature-icon-language.md)"
+    },
+    {
+      "fg": "--viz-div-1-ink",
+      "bg": [
+        "--viz-div-1"
+      ],
+      "kind": "text",
+      "advisory": true,
+      "use": "A share printed inside a diverging chart segment (ink chosen by APCA)"
+    },
+    {
+      "fg": "--viz-div-2-ink",
+      "bg": [
+        "--viz-div-2"
+      ],
+      "kind": "text",
+      "advisory": true,
+      "use": "A share printed inside a diverging chart segment (ink chosen by APCA)"
+    },
+    {
+      "fg": "--viz-div-3-ink",
+      "bg": [
+        "--viz-div-3"
+      ],
+      "kind": "text",
+      "advisory": true,
+      "use": "A share printed inside a diverging chart segment (ink chosen by APCA)"
+    },
+    {
+      "fg": "--viz-div-4-ink",
+      "bg": [
+        "--viz-div-4"
+      ],
+      "kind": "text",
+      "advisory": true,
+      "use": "A share printed inside a diverging chart segment (ink chosen by APCA)"
+    },
+    {
+      "fg": "--viz-div-5-ink",
+      "bg": [
+        "--viz-div-5"
+      ],
+      "kind": "text",
+      "advisory": true,
+      "use": "A share printed inside a diverging chart segment (ink chosen by APCA)"
+    },
+    {
+      "fg": "--viz-series",
+      "bg": [
+        "--bg-panel"
+      ],
+      "kind": "control",
+      "use": "Chart bars and columns on a card"
+    },
+    {
+      "fg": "--select-mark",
+      "bg": [
+        "--bg-selected"
+      ],
+      "kind": "control",
+      "use": "The bar on a selected row: selection amber, the colour a selected face wears on the model"
+    }
+  ]
+}

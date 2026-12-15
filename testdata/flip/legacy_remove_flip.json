@@ -1,0 +1,192 @@
+{
+  "id": "d",
+  "name": "test",
+  "units": "mm",
+  "tabs": {
+    "t": {
+      "id": "t",
+      "name": "PS",
+      "order": "V",
+      "kind": {
+        "type": "part_studio",
+        "variables": {},
+        "features": {
+          "cs": {
+            "id": "cs",
+            "name": "cs",
+            "order": "D",
+            "kind": "sketch",
+            "params": {
+              "geometry": {
+                "t": "json",
+                "v": {
+                  "constraints": [],
+                  "entities": [
+                    {
+                      "center": "k",
+                      "id": "c",
+                      "r": 5.0,
+                      "type": "circle"
+                    }
+                  ],
+                  "points": [
+                    {
+                      "id": "k",
+                      "x": 0,
+                      "y": 20
+                    }
+                  ]
+                }
+              },
+              "plane": {
+                "t": "refs",
+                "v": [
+                  "feature:pl"
+                ]
+              }
+            },
+            "suppressed": false
+          },
+          "cut": {
+            "id": "cut",
+            "name": "cut",
+            "order": "E",
+            "kind": "extrude",
+            "params": {
+              "depth": {
+                "t": "expr",
+                "v": "20 mm"
+              },
+              "flip": {
+                "t": "bool",
+                "v": true
+              },
+              "operation": {
+                "t": "choice",
+                "v": "remove"
+              },
+              "profiles": {
+                "t": "refs",
+                "v": [
+                  "region:cs:c"
+                ]
+              }
+            },
+            "suppressed": false
+          },
+          "ex": {
+            "id": "ex",
+            "name": "ex",
+            "order": "B",
+            "kind": "extrude",
+            "params": {
+              "depth": {
+                "t": "expr",
+                "v": "40 mm"
+              },
+              "operation": {
+                "t": "choice",
+                "v": "new"
+              },
+              "profiles": {
+                "t": "refs",
+                "v": [
+                  "region:sk:l1+l2+l3+l4"
+                ]
+              }
+            },
+            "suppressed": false
+          },
+          "pl": {
+            "id": "pl",
+            "name": "pl",
+            "order": "C",
+            "kind": "plane",
+            "params": {
+              "offset": {
+                "t": "expr",
+                "v": "-57.5 mm"
+              },
+              "reference": {
+                "t": "refs",
+                "v": [
+                  "plane:front"
+                ]
+              }
+            },
+            "suppressed": false
+          },
+          "sk": {
+            "id": "sk",
+            "name": "sk",
+            "order": "A",
+            "kind": "sketch",
+            "params": {
+              "geometry": {
+                "t": "json",
+                "v": {
+                  "constraints": [],
+                  "entities": [
+                    {
+                      "id": "l1",
+                      "p1": "a",
+                      "p2": "b",
+                      "type": "line"
+                    },
+                    {
+                      "id": "l2",
+                      "p1": "b",
+                      "p2": "c",
+                      "type": "line"
+                    },
+                    {
+                      "id": "l3",
+                      "p1": "c",
+                      "p2": "d",
+                      "type": "line"
+                    },
+                    {
+                      "id": "l4",
+                      "p1": "d",
+                      "p2": "a",
+                      "type": "line"
+                    }
+                  ],
+                  "points": [
+                    {
+                      "id": "a",
+                      "x": -20.0,
+                      "y": 0.0
+                    },
+                    {
+                      "id": "b",
+                      "x": 20.0,
+                      "y": 0.0
+                    },
+                    {
+                      "id": "c",
+                      "x": 20.0,
+                      "y": 98.4
+                    },
+                    {
+                      "id": "d",
+                      "x": -20.0,
+                      "y": 98.4
+                    }
+                  ]
+                }
+              },
+              "plane": {
+                "t": "refs",
+                "v": [
+                  "plane:top"
+                ]
+              }
+            },
+            "suppressed": false
+          }
+        }
+      }
+    }
+  }
+}

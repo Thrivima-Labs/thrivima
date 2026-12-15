@@ -1,0 +1,103 @@
+/*
+ * Avatar: a disc tinted 26 % with the presence colour over the surface it
+ * sits on, ringed in the full colour, initials in --text (readable for any
+ * presence colour in both themes). Set --ui-avatar-surface where avatars sit
+ * on something other than --bg-panel (menus, popovers).
+ */
+.ui-avatar {
+  --ui-avatar-size: 24px;
+  --ui-avatar-surface: var(--bg-panel);
+  --ui-avatar-inner: inset 0 0 0 1.5px var(--ui-avatar-color);
+  --ui-avatar-outer: 0 0 0 0 transparent;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--ui-avatar-size);
+  height: var(--ui-avatar-size);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--ui-avatar-color) 26%, var(--ui-avatar-surface));
+  box-shadow: var(--ui-avatar-inner), var(--ui-avatar-outer);
+  color: var(--text);
+  font-family: var(--font-ui);
+  /* Never below the type scale's floor; 20 px avatars show one initial instead (Avatar.tsx). */
+  font-size: var(--text-xs);
+  line-height: 1;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  user-select: none;
+  vertical-align: middle;
+}
+.ui-avatar.is-neutral { --ui-avatar-color: var(--text-tertiary); }
+.ui-avatar--20 { --ui-avatar-size: 20px; }
+.ui-avatar--28 { --ui-avatar-size: 28px; font-size: var(--text-xs); }
+.ui-avatar--32 { --ui-avatar-size: 32px; font-size: var(--text-sm); }
+.ui-avatar--40 { --ui-avatar-size: 40px; font-size: var(--text-lg); }
+
+/* The following ring: a gap in the surface colour, then 2 px of the person's colour. */
+.ui-avatar.is-following {
+  --ui-avatar-outer: 0 0 0 2px var(--ui-avatar-surface), 0 0 0 4px var(--ui-avatar-color);
+  z-index: 1;
+}
+
+/*
+ * Following also gets an eye badge, so it never reads as a focus ring when a
+ * person's colour is close to the focus blue.
+ */
+.ui-avatar-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1.5px var(--ui-avatar-color);
+  color: var(--text);
+}
+.ui-avatar--20 .ui-avatar-badge, .ui-avatar--24 .ui-avatar-badge { width: 12px; height: 12px; right: -4px; bottom: -4px; }
+
+button.ui-avatar { cursor: pointer; }
+/* Keeps the tint against the legacy `button:hover:not(:disabled)` fill until legacy.css goes. */
+button.ui-avatar:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-avatar-color) 40%, var(--ui-avatar-surface));
+}
+button.ui-avatar:active:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-avatar-color) 50%, var(--ui-avatar-surface));
+}
+button.ui-avatar.is-following:focus-visible { outline-offset: 4px; }
+
+/* Stack: overlapping just short of the initials, each cut out of the one before by a 2 px surface ring. */
+.ui-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 2px;
+}
+.ui-avatar-stack .ui-avatar { --ui-avatar-outer: 0 0 0 2px var(--ui-avatar-surface); }
+.ui-avatar-stack .ui-avatar.is-following { --ui-avatar-outer: 0 0 0 2px var(--ui-avatar-surface), 0 0 0 4px var(--ui-avatar-color); }
+.ui-avatar-stack > .ui-avatar + .ui-avatar { margin-left: calc(var(--ui-avatar-size) / -8); }
+/* The following ring needs its own room. */
+.ui-avatar-stack > .ui-avatar.is-following + .ui-avatar,
+.ui-avatar-stack > .ui-avatar + .ui-avatar.is-following { margin-left: var(--sp-1); }
+.ui-avatar-more {
+  --ui-avatar-color: var(--text-tertiary);
+  width: auto;
+  min-width: var(--ui-avatar-size);
+  padding: 0 var(--sp-1);
+  background: var(--bg-active);
+  --ui-avatar-inner: inset 0 0 0 1px var(--border);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (forced-colors: active) {
+  .ui-avatar { border: 1px solid CanvasText; }
+  .ui-avatar.is-following { outline: 2px solid Highlight; outline-offset: 2px; }
+}

@@ -1,0 +1,143 @@
+{
+ "repository": "https://github.com/TheRobotStudio/SO-ARM100",
+ "commit": "a758567c3978dfeefe282ede0500085a48fe8f78",
+ "commit_date": "2026-10-06",
+ "license": "Apache-2.0 (LICENSE-SO-ARM100, unmodified copy of the repository's LICENSE)",
+ "fetched": "2026-11-13 from raw.githubusercontent.com at that commit; each file's git blob hash checked against the commit's tree",
+ "note": "Data only: the STEP files are imported and the URDFs parsed as text (tools/so101-placements.mjs); nothing from them is run.",
+ "files": [
+  {
+   "path": "testdata/step/so101/Base_SO101.step",
+   "source": "STEP/SO101/Base_SO101.step",
+   "bytes": 1092553,
+   "sha256": "95209ec6a3ca06b1ec084f72d9c73324bdcf9d0e17213ef293f45f95a3993288",
+   "git_blob": "79b2373d6bd0c50ffbd3f11cdbe7f1d813b54a02"
+  },
+  {
+   "path": "testdata/step/so101/Base_motor_holder_SO101.step",
+   "source": "STEP/SO101/Base_motor_holder_SO101.step",
+   "bytes": 300211,
+   "sha256": "f13462eea875727ae7cec7d190c59642444b9076c76cf2423bbe3c5b6c469587",
+   "git_blob": "6c4c3e31e2a88caa33cb8c80ceac406dacc23adf"
+  },
+  {
+   "path": "testdata/step/so101/Handle_SO101.step",
+   "source": "STEP/SO101/Leader_Specific/Handle_SO101.step",
+   "bytes": 373582,
+   "sha256": "c90c3a9ff0cf0f1d322835324cd1519ffa835a5da14044d0f945f2e682220919",
+   "git_blob": "75c6ab22585af93792cb1a2421d59d33c09fe616"
+  },
+  {
+   "path": "testdata/step/so101/LICENSE-SO-ARM100",
+   "source": "LICENSE",
+   "bytes": 11357,
+   "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+   "git_blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+  },
+  {
+   "path": "testdata/step/so101/Motor_holder_SO101_Base.step",
+   "source": "STEP/SO101/Motor_holder_SO101_Base.step",
+   "bytes": 352248,
+   "sha256": "fb2ef4603324ddea53ab655f6ecd48c7f5a72dd7603e57e92c60c0a8e67a9083",
+   "git_blob": "f3c11b2d7f6597791dd7590ac95a64c8b9ea149e"
+  },
+  {
+   "path": "testdata/step/so101/Motor_holder_SO101_Wrist.step",
+   "source": "STEP/SO101/Motor_holder_SO101_Wrist.step",
+   "bytes": 346197,
+   "sha256": "e58d86502535a5a4936677e9d934f1bda9417e83f7480f475061728c146739c4",
+   "git_blob": "c459016582769656e6bf899db888a372efdf438e"
+  },
+  {
+   "path": "testdata/step/so101/Moving_Jaw_SO101.step",
+   "source": "STEP/SO101/Follower_Specific/Moving_Jaw_SO101.step",
+   "bytes": 620823,
+   "sha256": "dff53ace072470c9a6c84dbb68dd84f9fd0959429f181905d9d05fe3007549b5",
+   "git_blob": "41dc6a4ce0ae72103e1df6effd7d4170b6ba10b1"
+  },
+  {
+   "path": "testdata/step/so101/Rotation_Pitch_SO101.step",
+   "source": "STEP/SO101/Rotation_Pitch_SO101.step",
+   "bytes": 370844,
+   "sha256": "a392681efb05bf4009c17115a9b3e37bbee9d2fcfe25e2066b11b95aaa380915",
+   "git_blob": "dd8988728ca473792cb2e18ace779f994fb62c61"
+  },
+  {
+   "path": "testdata/step/so101/STS3215_03a.step",
+   "source": "STEP/SO100/STS3215_03a.step",
+   "bytes": 247082,
+   "sha256": "cacd717c2f22bec856fdace2c3bc9fa58084d54b6e70378eae90562f34df93ef",
+   "git_blob": "133997c1e2a6c1acd10b753572569438153a9d0e"
+  },
+  {
+   "path": "testdata/step/so101/Trigger_SO101.step",
+   "source": "STEP/SO101/Leader_Specific/Trigger_SO101.step",
+   "bytes": 254925,
+   "sha256": "e5f63da605172762306773cc447e1e83a8fcd77ae399bc83c8aa49d64899a055",
+   "git_blob": "4f204f36ce8cd159ce096487225afbb5b5187476"
+  },
+  {
+   "path": "testdata/step/so101/Under_arm_SO101.step",
+   "source": "STEP/SO101/Under_arm_SO101.step",
+   "bytes": 626245,
+   "sha256": "677a1a57efeddc439d97ebdc309b1c2853cfcb83f14c7d695c312fcf13a89713",
+   "git_blob": "3c93d5f6ee600b80cf77899f859ca9d6a4b530da"
+  },
+  {
+   "path": "testdata/step/so101/Upper_arm_SO101.step",
+   "source": "STEP/SO101/Upper_arm_SO101.step",
+   "bytes": 551437,
+   "sha256": "efa19a6dd2ccb459248500c76629cfa840630e7e15d9e146394d31da1525dd61",
+   "git_blob": "a990affa99078baab6d83cc94b3f5e57e13db49c"
+  },
+  {
+   "path": "testdata/step/so101/Wrist_Roll_Follower_SO101.step",
+   "source": "STEP/SO101/Follower_Specific/Wrist_Roll_Follower_SO101.step",
+   "bytes": 870092,
+   "sha256": "b7f9d59f7991f425fff784eab07f0bf65471903dd6d6177e7cb109bebcd02b35",
+   "git_blob": "b79822532ff50b1afd07748eb556239b650ad2c4"
+  },
+  {
+   "path": "testdata/step/so101/Wrist_Roll_Pitch_SO101.step",
+   "source": "STEP/SO101/Wrist_Roll_Pitch_SO101.step",
+   "bytes": 1203030,
+   "sha256": "39c5e78647d471ab4e4328ec6d00f06ad90dc48a0b1ffe4baf1a951c1304f74b",
+   "git_blob": "cb05d3649843fdc040cb86f773ba50b77e0209bd"
+  },
+  {
+   "path": "testdata/step/so101/Wrist_Roll_SO101.step",
+   "source": "STEP/SO101/Leader_Specific/Wrist_Roll_SO101.step",
+   "bytes": 375158,
+   "sha256": "6456ef0daa2506c1ffe6a0b3848c79b521a4e0545fb7191e83e627a4acbc4fe5",
+   "git_blob": "48ddc59015598f42ecab53ad3bd72458e9c26b56"
+  },
+  {
+   "path": "testdata/step/so101/so101_leader_new_calib.urdf",
+   "source": "Simulation/SO101/so101_leader_new_calib.urdf",
+   "bytes": 17229,
+   "sha256": "bc947e2fea65dfc91b0fc40e4cff0c01c6bf426687995937e62e2b0f41122db5",
+   "git_blob": "515d19065419e35001061882aa6b3f4e005522a5"
+  },
+  {
+   "path": "testdata/step/so101/so101_new_calib.urdf",
+   "source": "Simulation/SO101/so101_new_calib.urdf",
+   "bytes": 16231,
+   "sha256": "3a65d2d35e68a8d2f0c2cc176d19b884506543c93ba72980145b80abe276022c",
+   "git_blob": "9552a231d8b23bed68ec15779eba620c5d875ec4"
+  },
+  {
+   "path": "testdata/step/WaveShare_Mounting_Plate_SO101.step",
+   "source": "STEP/SO101/WaveShare_Mounting_Plate_SO101.step",
+   "bytes": 49079,
+   "sha256": "16510f5aedf04186d34aa279207d0d354d4b08c1d179a46a9974b1430d0702f8",
+   "git_blob": "7da6f2f418531aa1b36c8bc15e882edc984e7689"
+  },
+  {
+   "path": "testdata/step/SO101_Assembly.step",
+   "source": "STEP/SO101/SO101 Assembly.step",
+   "bytes": 20496014,
+   "sha256": "f754be35708382b05ce65768ae33c612f91dca11ad19d14807dc637eb944ba3d",
+   "git_blob": "541ad0e11398e6701d006c40a032ffd67bac5369"
+  }
+ ]
+}

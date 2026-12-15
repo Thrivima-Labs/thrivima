@@ -1,0 +1,100 @@
+/*
+ * IconButton (plan section 2.5): 24 / 28 / 32 px squares; icons 16 px, or 20 px
+ * at the 32 px toolbar size. Idle icons are --text-secondary, --text on hover,
+ * ink with an underline when pressed: a state, so never volt (DESIGN-SYSTEM.md).
+ */
+.ui-iconbtn {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-md);
+  height: var(--control-md);
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-secondary);
+  line-height: 0;
+  cursor: pointer;
+  user-select: none;
+  opacity: 1;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out),
+    filter var(--dur-2) var(--ease-out);
+}
+/* Every size keeps --r-md, like the 24 px Button beside it (Undo and Dismiss in a toast). */
+.ui-iconbtn--24 { width: var(--control-sm); height: var(--control-sm); }
+.ui-iconbtn--28 { width: var(--control-md); height: var(--control-md); }
+.ui-iconbtn--32 { width: var(--control-lg); height: var(--control-lg); }
+.ui-iconbtn-icon { flex: none; }
+
+/* ---------- ghost (default) ---------- */
+.ui-iconbtn--ghost:not([aria-disabled="true"]):hover { background: var(--bg-hover); color: var(--text); }
+.ui-iconbtn--ghost:not([aria-disabled="true"]):active,
+.ui-iconbtn--ghost[data-state="open"] { background: var(--bg-active); color: var(--text); }
+
+/* ---------- subtle ---------- */
+.ui-iconbtn--subtle { background: var(--bg-hover); color: var(--text); }
+.ui-iconbtn--subtle:not([aria-disabled="true"]):hover,
+.ui-iconbtn--subtle[data-state="open"] { background: var(--bg-active); }
+.ui-iconbtn--subtle:not([aria-disabled="true"]):active { background: color-mix(in srgb, var(--bg-active) 90%, var(--text)); }
+
+/* ---------- primary ---------- */
+.ui-iconbtn--primary { background: var(--accent-solid); color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-border); }
+.ui-iconbtn--primary:not([aria-disabled="true"]):hover { background: var(--accent-solid-hover); color: var(--accent-ink); }
+.ui-iconbtn--primary:not([aria-disabled="true"]):active { background: var(--accent-solid-hover); filter: brightness(0.92); }
+
+/* ---------- danger: a ghost button whose icon and hover carry the danger hue ---------- */
+.ui-iconbtn--danger { color: var(--danger); }
+.ui-iconbtn--danger:not([aria-disabled="true"]):hover { background: var(--danger-soft); color: var(--danger); }
+.ui-iconbtn--danger:not([aria-disabled="true"]):active { background: color-mix(in srgb, var(--danger-soft), var(--danger) 12%); }
+
+/* ---------- pressed toggle (aria-pressed) ---------- */
+.ui-iconbtn[aria-pressed="true"] { background: var(--bg-active); color: var(--text); box-shadow: inset 0 -2px 0 var(--on-solid); }
+.ui-iconbtn[aria-pressed="true"]:not([aria-disabled="true"]):hover { background: var(--bg-active); color: var(--text); }
+.ui-iconbtn[aria-pressed="true"]:not([aria-disabled="true"]):active { background: var(--bg-hover); }
+
+/* ---------- disabled: still focusable, so its tooltip explains it ---------- */
+/* The :hover forms keep legacy.css's `button:hover:not(:disabled)` off them. */
+.ui-iconbtn[aria-disabled="true"], .ui-iconbtn[aria-disabled="true"]:hover { background: transparent; color: var(--text-disabled); box-shadow: none; cursor: default; }
+.ui-iconbtn--primary[aria-disabled="true"], .ui-iconbtn--primary[aria-disabled="true"]:hover,
+.ui-iconbtn--subtle[aria-disabled="true"], .ui-iconbtn--subtle[aria-disabled="true"]:hover { background: var(--bg-hover); }
+
+/*
+ * ---------- count badge ----------
+ * Notification counts are accent everywhere (rail, toolbar, header). The 2 px
+ * ring is cut out of the surface the button sits on: --bg-panel unless an
+ * ancestor sets --ui-badge-ring (menus, popovers and the floating panel do).
+ */
+.ui-iconbtn-badge {
+  position: absolute;
+  top: calc(var(--sp-0_5) * -1);
+  right: calc(var(--sp-0_5) * -1);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--sp-1);
+  border: 2px solid var(--ui-badge-ring, var(--bg-panel));
+  border-radius: var(--r-full);
+  background: var(--accent-solid);
+  color: var(--accent-ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 12px;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+/* On an accent button an accent badge would vanish: invert it. */
+.ui-iconbtn--primary .ui-iconbtn-badge { background: var(--accent-ink); color: var(--accent-solid); }
+
+@media (forced-colors: active) {
+  .ui-iconbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .ui-iconbtn[aria-disabled="true"] { color: GrayText; }
+  .ui-iconbtn-badge { forced-color-adjust: none; }
+}

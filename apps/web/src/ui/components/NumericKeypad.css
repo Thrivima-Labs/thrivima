@@ -1,0 +1,46 @@
+/*
+ * NumericKeypad (mobile pass): six 44 px keys a row, four rows, fixed above
+ * the safe area at the bottom of the screen and above sheets and dialogs.
+ */
+.ui-keypad {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: calc(var(--z-modal) + 1);
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-1);
+  padding: var(--sp-1_5) calc(var(--sp-1_5) + env(safe-area-inset-right, 0px)) calc(var(--sp-1_5) + env(safe-area-inset-bottom, 0px)) calc(var(--sp-1_5) + env(safe-area-inset-left, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-lg);
+  animation: ui-keypad-in var(--dur-3) var(--ease-out);
+  touch-action: manipulation;
+  user-select: none;
+}
+@keyframes ui-keypad-in { from { transform: translateY(100%); } }
+.ui-keypad-key {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-lg);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ui-keypad-key:not(.is-digit) { color: var(--text-secondary); font-size: var(--text-md); }
+.ui-keypad-key:active { background: var(--bg-active); }
+.ui-keypad-key.is-enter { background: var(--accent-solid); border-color: var(--accent-border); color: var(--accent-ink); }
+.ui-keypad-key.is-enter:active { background: var(--accent-solid-hover); }
+@media (prefers-reduced-motion: reduce) { .ui-keypad { animation: none; } }
+@media (forced-colors: active) { .ui-keypad-key { border: 1px solid ButtonText; } }

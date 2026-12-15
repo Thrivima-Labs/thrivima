@@ -1,0 +1,116 @@
+/* Phones' Recent view (docs/design/mobile-chat.md §4.8). Home renders the card and the fold only on phones. */
+
+.sh-make {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--border-control);
+  border-radius: 18px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-soft) 32%, var(--bg-raised)), var(--bg-raised));
+  box-shadow: var(--shadow-md);
+}
+.sh-make-title {
+  margin: 0 0 var(--sp-3);
+  color: var(--text);
+  font-size: var(--text-xl);
+  line-height: var(--text-xl-lh);
+  font-weight: var(--weight-semibold);
+}
+.sh-make-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* A Gemini/ChatGPT-inspired composer pill: the box grows upward from one row, Make it stays beside its last line. */
+.sh-make-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-1_5);
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border-control);
+  border-radius: 26px;
+  background: var(--bg-input);
+  transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.sh-make-row:focus-within {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.sh-make-row > .ui-btn { flex: none; border-radius: var(--r-full); }
+/* 16 px, or iOS zooms the page when the box takes focus. */
+.sh-make .sh-make-box {
+  flex: 1;
+  min-height: 44px;
+  padding: 10px var(--sp-1_5);
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 16px;
+  line-height: 22px;
+}
+.sh-make .sh-make-box:focus,
+.sh-make .sh-make-box:focus-visible { outline: none; box-shadow: none; }
+/* Sleek horizontally scrollable prompt suggestion chips. */
+.sh-make-examples {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--sp-1_5);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.sh-make-examples::-webkit-scrollbar { display: none; }
+.sh-make-chip {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-full);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+}
+.sh-make-chip:hover:not(:disabled) { border-color: var(--accent-border); background: var(--bg-hover); }
+.sh-make-chip:active:not(:disabled) { background: var(--bg-active); }
+.sh-make-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sh-make-chip:disabled { opacity: 0.6; }
+
+/* Returning users: the Start cards fold into one row, so Recent starts above the fold. */
+.sh-start-more { margin: 0 0 var(--sp-3); border: 1px solid var(--border); border-radius: 14px; background: var(--bg-panel); }
+.sh-start-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 var(--sp-3);
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  list-style: none;
+  cursor: pointer;
+}
+.sh-start-more > summary::-webkit-details-marker { display: none; }
+.sh-start-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 14px; }
+.sh-start-more > summary > svg { flex: none; color: var(--text-secondary); transition: transform var(--dur-2) var(--ease-out); }
+.sh-start-more[open] > summary > svg { transform: rotate(180deg); }
+.sh-start-more > .sh-home-start { margin: 0; padding: 0 var(--sp-3) var(--sp-3); }
+/* Without documents the cards stay open under the card, and the Recent heading follows them. */
+.sh-make ~ .sh-home-start { margin: 0 0 var(--sp-3); }
+
+/*
+ * The heading on phones takes two rows, not three: the title shares its row with Layout and
+ * Sort, and New document and Import wrap under them. Same list as PHONE_QUERY (ui/lib/media.ts).
+ */
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  .sh-home-main { padding-top: var(--sp-3); }
+  .sh-home-main > .sh-home-head { row-gap: var(--sp-2); column-gap: var(--sp-2); }
+  .sh-home-main > .sh-home-head > .sh-home-title { flex: 1 1 auto; font-size: var(--text-2xl); line-height: var(--text-2xl-lh); }
+  .sh-home-main > .sh-home-head > .sh-home-tools { display: contents; }
+  .sh-home-main > .sh-home-head > .sh-home-tools > .sh-home-sort { flex: 1 1 120px; }
+  .sh-home-main > .sh-home-subtitle { margin: var(--sp-4) 0 0; font-size: var(--text-xl); }
+  /* Horizontal tabs fade cleanly on the right edge instead of hard-clipping the last tab label. */
+  .sh-home-nav { mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
+}

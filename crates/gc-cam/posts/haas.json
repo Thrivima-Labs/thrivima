@@ -1,0 +1,23 @@
+{
+  "id": "haas",
+  "name": "Haas (ISO)",
+  "extension": "nc",
+  "comment": "({})",
+  "uppercase_comments": true,
+  "ascii_comments": true,
+  "line_numbers": { "enabled": false },
+  "numbers": { "xyz": 3, "xyz_inch": 4, "feed": 1, "feed_inch": 2, "decimal_point": true },
+  "modal": { "motion": true, "axes": true, "feed": true },
+  "codes": { "rapid": "G00", "linear": "G01", "cw": "G02", "ccw": "G03", "mm": "G21", "inch": "G20" },
+  "header": ["%", "O{program:05} ({name})", "({!comment})", "G00 G17 G40 G49 G80 G90", "{units}"],
+  "tool_change": ["M09", "G00 G53 Z0.", "T{t} M06 ({tool_desc})"],
+  "tool_start": ["G00 G90 {wcs} X{x} Y{y} S{s} M03", "G43 H{h:02} Z{z} {coolant}"],
+  "spindle_on": "S{s} M03",
+  "spindle_off": "M05",
+  "coolant": { "flood": "M08", "mist": "M08", "air": "M83", "off": "M09" },
+  "arcs": { "enabled": true, "helical": true, "max_sweep": 180, "tolerance": 0.002 },
+  "cycles": { "drill": "G81", "dwell": "G82", "peck": "G83", "chip_break": "G73", "cancel": "G80", "retract_mode": "G98" },
+  "dwell": "G04 P{p}",
+  "dwell_ms": false,
+  "footer": ["M05", "M09", "G00 G53 Z0.", "M30", "%"]
+}

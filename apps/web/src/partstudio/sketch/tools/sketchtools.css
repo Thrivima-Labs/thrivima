@@ -1,0 +1,103 @@
+/*
+ * The advanced sketch tools (S3b): the tool options bar, the pattern and
+ * settings panels, and the "show dimensions" switch. Tokens only.
+ */
+
+/* Options of the armed tool (polygon sides, offset sides): a pill at the top middle of the canvas, clear of the plane chip. */
+.sk-tool-options {
+  position: absolute;
+  top: var(--sp-3);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 32px;
+  padding: var(--sp-0_5) var(--sp-3);
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  /* Shift below .sk-chip and the top-corner pills on phones so top-center chrome never overlaps. */
+  .sk-tool-options {
+    top: calc(var(--sp-2) * 2 + 44px);
+    max-width: calc(100% - 2 * var(--sp-2));
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+.sk-opt-sides { display: inline-flex; align-items: center; gap: var(--sp-1_5); }
+.sk-opt-sides .ui-input, .sk-opt-sides input { width: 56px; }
+
+/* The pattern panel. */
+.sk-pattern-form { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 100%; }
+.sk-pattern-dir { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: var(--sp-2) 0 0; border: 0; border-top: 1px solid var(--border); min-width: 0; }
+.sk-pattern-dir legend { padding: 0 0 var(--sp-1); color: var(--text); font-weight: var(--weight-medium); font-size: var(--text-sm); }
+.sk-pattern-row { display: grid; grid-template-columns: 72px 1fr auto; gap: var(--sp-2); align-items: end; }
+.sk-pattern-row > * { min-width: 0; }
+.sk-pattern-reverse { margin-bottom: 2px; }
+.sk-pattern-hint, .sk-pattern-error { margin: 0; font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.sk-pattern-hint { color: var(--text-secondary); }
+.sk-pattern-error { display: flex; gap: var(--sp-1_5); align-items: flex-start; color: var(--danger); }
+.sk-pattern-error svg { flex: none; margin-top: 1px; }
+
+/* The settings panel: sections of switches (FloatingPanel scrolls its body when the canvas is short). */
+.sk-settings-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.sk-settings-form section { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); }
+.sk-settings-form section:first-child { padding-top: 0; border-top: 0; }
+.sk-settings-form h3 { margin: 0; color: var(--text); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-medium); }
+.sk-settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1_5) var(--sp-3); }
+.sk-settings-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.sk-settings-note { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.sk-settings-actions { display: flex; justify-content: flex-start; }
+
+/* "Show dimensions" off: committed dimensions hide; the one being placed or typed still shows. */
+.sk-hide-dims .sk-dim:not(.is-pending),
+.sk-hide-dims .sk-dimline:not(.is-pending):not(.is-preview):not(.is-temp) { display: none; }
+
+/* feat/sketch-depth: the Insert curve, Move/rotate/scale, Loose ends and Dimension text panels. */
+.sk-insert-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+}
+.sk-insert-facts {
+  margin: 0;
+  padding: var(--space-2, 8px) var(--space-3, 12px);
+  list-style: none;
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm, 12px);
+  line-height: 1.5;
+}
+.sk-insert-facts .is-error {
+  color: var(--danger);
+}
+.sk-insert-file {
+  min-height: 44px;
+  font-size: var(--text-sm, 12px);
+}
+@media (pointer: coarse) {
+  .sk-insert-form input,
+  .sk-insert-form button {
+    min-height: 44px;
+  }
+}
+/* A driven (reference) dimension: shown in parentheses, clicked to make it driving again. */
+.sk-dim.is-reference {
+  font-style: italic;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.sk-dim.is-overridden {
+  text-decoration: underline dotted;
+}

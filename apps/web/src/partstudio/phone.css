@@ -1,0 +1,94 @@
+/*
+ * The chat-first Component on phones (docs/design/mobile-chat.md §4.5). The
+ * chip and the start row are only rendered on phones (StudioLayout
+ * phoneChrome="chip", PhoneStart), so their rules need no media query; rules
+ * that restyle shared islands sit in the phone block below.
+ */
+
+/*
+ * The status chip: still .studio-status (the e2e reads "Rebuilding" and the
+ * selection there), floated right of the corner triad (viewport/triad.ts:
+ * 72 px at 4 px; StudioLayout's CHIP_LEFT is the same 84 px) and lifted over
+ * the chat's status line (--studio-chip-lift, from StudioLayout).
+ */
+.ui-studio .studio-status.is-chip {
+  position: absolute;
+  left: 84px;
+  bottom: calc(var(--sp-2) + var(--studio-chip-lift, 0px));
+  z-index: var(--z-island);
+  display: flex;
+  max-width: calc(100% - 84px - var(--sp-2));
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.ps-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  pointer-events: auto;
+}
+/* Up to date with nothing picked: nothing to say, so no chip (its words stay for screen readers). */
+.ps-chip[data-quiet] { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; pointer-events: none; }
+.ps-chip-state { display: inline-flex; flex: none; min-width: 0; }
+/* "N feature errors · Show": a 44 px target, the pill's own padding around it. */
+.ps-chip .ui-status-item.is-action { height: 44px; margin: 0 calc(-1 * var(--sp-2)); padding: 0 var(--sp-2); }
+.ps-chip .ps-status-subject { flex: 1 1 auto; overflow: hidden; }
+
+/* An empty Component: one sleek translucent row under the top canvas islands, centred. */
+.ps-phone-start {
+  top: calc(var(--sp-2) * 2 + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--sp-2));
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 var(--sp-1) 0 var(--sp-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-md);
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+.ps-phone-start::-webkit-scrollbar { display: none; }
+.ps-phone-start-lead { flex: none; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.ps-phone-start > .ui-btn { flex: none; padding-inline: var(--sp-2); }
+/* Hide cleanly while the slide-down quick toolbar is open so nothing overlaps. */
+.ui-studio[data-drawer-open] .ps-phone-start { opacity: 0; pointer-events: none; }
+
+/*
+ * The OpenSCAD code pill steps out from under View: beside the tree pill (44 px button, 2 px padding, 1 px border).
+ * A sheet dock is 0 px wide at the canvas's right edge; static, its pill is placed against the studio body instead.
+ * Nothing else in a sheet dock is positioned (its open sheet is fixed).
+ */
+.dt-scad-right.ui-dock.is-sheet { position: static; }
+.dt-scad-right.ui-dock.is-sheet > .ui-dock-rail-slot { left: calc(var(--sp-2) * 2 + 50px + env(safe-area-inset-left, 0px)); right: auto; }
+
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  /* A sketch's plane chip goes between the tree pill (50 px at 8 px) and View (about 80 px at 8 px). */
+  :root .ps-studio .sk-chip { left: calc(var(--sp-2) * 2 + 50px); max-width: calc(100% - 50px - 80px - 4 * var(--sp-2)); top: calc(var(--sp-2) + 8px); }
+  /* The picking prompt is the only filter island on a phone; it sits above the dialog (its bottom comes from the dialog's inset). */
+  :root .ps-filter.is-picking { max-width: calc(100% - 2 * var(--sp-2)); overflow: hidden; text-overflow: ellipsis; }
+}
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  /* Sideways, the collapsed chat is a pill at the bottom right from half the width: the chip stays left of it. */
+  .ui-studio .studio-status.is-chip { max-width: calc(50% - 84px - var(--sp-2)); }
+}

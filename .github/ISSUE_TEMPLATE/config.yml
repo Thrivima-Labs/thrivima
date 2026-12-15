@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/Thrivima-Labs/thrivima/security/advisories/new
+    about: Please report vulnerabilities privately, as SECURITY.md explains, never in a public issue.
+  - name: Thrivima on the web
+    url: https://thrivima.com
+    about: The hosted service, the desktop download and contact details.

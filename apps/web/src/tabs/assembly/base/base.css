@@ -1,0 +1,27 @@
+/* Mobile base: the configurator panel and the Drive dock tab. Tokens only. */
+.dt-base-form { display: flex; flex-direction: column; gap: var(--sp-2); }
+.dt-base-row { display: flex; gap: var(--sp-2); }
+.dt-base-row > * { flex: 1 1 0; min-width: 0; }
+.dt-base-curve { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1_5); font-size: var(--text-sm); }
+.dt-base-rpm, .dt-base-duration { width: 96px; flex: none; }
+.dt-base-hint { color: var(--text-secondary); font-size: var(--text-xs); }
+.dt-base-summary { padding: var(--sp-2); border-radius: var(--r-md); background: var(--bg-raised); font-size: var(--text-sm); }
+.dt-base-summary dl, .dt-base-odometry dl { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--sp-3); margin: 0; }
+.dt-base-summary dt, .dt-base-odometry dt { color: var(--text-secondary); }
+.dt-base-summary dd, .dt-base-odometry dd { margin: 0; font-variant-numeric: tabular-nums; }
+.dt-base-note { margin: var(--sp-1) 0 0; font-size: var(--text-sm); color: var(--text-secondary); }
+.dt-base-error { display: flex; gap: var(--sp-1); align-items: flex-start; color: var(--danger); }
+.dt-base-error > svg { flex: none; margin-top: 2px; }
+
+.dt-base-panel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+.dt-base-caption { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }
+.dt-base-twist { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.dt-base-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1_5); }
+.dt-base-for { color: var(--text-secondary); font-size: var(--text-sm); }
+.dt-base-odometry { padding: var(--sp-2); border-radius: var(--r-md); border: 1px solid var(--border-subtle); font-size: var(--text-sm); }
+.dt-base-odometry h3, .dt-base-h { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-1); font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--text-secondary); text-transform: none; }
+.dt-base-odometry dl { grid-template-columns: auto 1fr auto 1fr; }
+.dt-base-wheels { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.dt-base-wheels th { text-align: left; color: var(--text-secondary); font-weight: var(--weight-semibold); font-size: var(--text-xs); padding: var(--sp-1) var(--sp-1_5); border-bottom: 1px solid var(--border); }
+.dt-base-wheels td { padding: var(--sp-1) var(--sp-1_5); border-bottom: 1px solid var(--border-subtle); }
+.dt-base-wheels .num { text-align: right; }

@@ -1,0 +1,497 @@
+{
+ "comment": "A mecanum base read from instance transforms: chassis fixed, its origin on the wheel axles 50 mm above the ground (drive frame z = \u221250), four r = 50 wheels at (\u00b1150, \u00b1200). FL's spin mate has the wheel on side A (reversed); the right wheels spin about \u2212y. Shared by crates/gc-assembly/tests/drive.rs and packages/ai-core/src/library/drivetrain/kinematics.test.ts.",
+ "assembly": {
+  "instances": [
+   {
+    "id": "chassis",
+    "name": "chassis",
+    "kind": "part",
+    "source": {
+     "document": "d",
+     "tab": "t",
+     "part": "chassis"
+    },
+    "transform": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "fixed": true,
+    "suppressed": false,
+    "hidden": false
+   },
+   {
+    "id": "fl",
+    "name": "fl",
+    "kind": "part",
+    "source": {
+     "document": "d",
+     "tab": "t",
+     "part": "fl"
+    },
+    "transform": [
+     1,
+     0,
+     0,
+     150,
+     0,
+     0,
+     1,
+     200,
+     0,
+     -1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "fixed": false,
+    "suppressed": false,
+    "hidden": false
+   },
+   {
+    "id": "fr",
+    "name": "fr",
+    "kind": "part",
+    "source": {
+     "document": "d",
+     "tab": "t",
+     "part": "fr"
+    },
+    "transform": [
+     1,
+     0,
+     0,
+     150,
+     0,
+     0,
+     -1,
+     -200,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "fixed": false,
+    "suppressed": false,
+    "hidden": false
+   },
+   {
+    "id": "rl",
+    "name": "rl",
+    "kind": "part",
+    "source": {
+     "document": "d",
+     "tab": "t",
+     "part": "rl"
+    },
+    "transform": [
+     1,
+     0,
+     0,
+     -150,
+     0,
+     0,
+     1,
+     200,
+     0,
+     -1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "fixed": false,
+    "suppressed": false,
+    "hidden": false
+   },
+   {
+    "id": "rr",
+    "name": "rr",
+    "kind": "part",
+    "source": {
+     "document": "d",
+     "tab": "t",
+     "part": "rr"
+    },
+    "transform": [
+     1,
+     0,
+     0,
+     -150,
+     0,
+     0,
+     -1,
+     -200,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "fixed": false,
+    "suppressed": false,
+    "hidden": false
+   }
+  ],
+  "connectors": [
+   {
+    "id": "c_fl",
+    "instance": "chassis",
+    "origin": [
+     150,
+     200,
+     0
+    ],
+    "x_axis": [
+     1,
+     0,
+     0
+    ],
+    "z_axis": [
+     0,
+     1,
+     0
+    ]
+   },
+   {
+    "id": "w_fl",
+    "instance": "fl",
+    "origin": [
+     0,
+     0,
+     0
+    ],
+    "x_axis": [
+     1,
+     0,
+     0
+    ],
+    "z_axis": [
+     0,
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c_fr",
+    "instance": "chassis",
+    "origin": [
+     150,
+     -200,
+     0
+    ],
+    "x_axis": [
+     1,
+     0,
+     0
+    ],
+    "z_axis": [
+     0,
+     -1,
+     0
+    ]
+   },
+   {
+    "id": "w_fr",
+    "instance": "fr",
+    "origin": [
+     0,
+     0,
+     0
+    ],
+    "x_axis": [
+     1,
+     0,
+     0
+    ],
+    "z_axis": [
+     0,
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c_rl",
+    "instance": "chassis",
+    "origin": [
+     -150,
+     200,
+     0
+    ],
+    "x_axis": [
+     1,
+     0,
+     0
+    ],
+    "z_axis": [
+     0,
+     1,
+     0
+    ]
+   },
+   {
+    "id": "w_rl",
+    "instance": "rl",
+    "origin": [
+     0,
+     0,
+     0
+    ],
+    "x_axis": [
+     1,
+     0,
+     0
+    ],
+    "z_axis": [
+     0,
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c_rr",
+    "instance": "chassis",
+    "origin": [
+     -150,
+     -200,
+     0
+    ],
+    "x_axis": [
+     1,
+     0,
+     0
+    ],
+    "z_axis": [
+     0,
+     -1,
+     0
+    ]
+   },
+   {
+    "id": "w_rr",
+    "instance": "rr",
+    "origin": [
+     0,
+     0,
+     0
+    ],
+    "x_axis": [
+     1,
+     0,
+     0
+    ],
+    "z_axis": [
+     0,
+     0,
+     1
+    ]
+   }
+  ],
+  "mates": [
+   {
+    "id": "spin_fl",
+    "name": "fl spin",
+    "kind": "revolute",
+    "a": "w_fl",
+    "b": "c_fl",
+    "offset": [
+     0,
+     0,
+     0
+    ],
+    "angle_offset": 0,
+    "flip": false
+   },
+   {
+    "id": "spin_fr",
+    "name": "fr spin",
+    "kind": "revolute",
+    "a": "c_fr",
+    "b": "w_fr",
+    "offset": [
+     0,
+     0,
+     0
+    ],
+    "angle_offset": 0,
+    "flip": false
+   },
+   {
+    "id": "spin_rl",
+    "name": "rl spin",
+    "kind": "revolute",
+    "a": "c_rl",
+    "b": "w_rl",
+    "offset": [
+     0,
+     0,
+     0
+    ],
+    "angle_offset": 0,
+    "flip": false
+   },
+   {
+    "id": "spin_rr",
+    "name": "rr spin",
+    "kind": "revolute",
+    "a": "c_rr",
+    "b": "w_rr",
+    "offset": [
+     0,
+     0,
+     0
+    ],
+    "angle_offset": 0,
+    "flip": false
+   }
+  ],
+  "drives": [
+   {
+    "id": "base",
+    "name": "Mecanum base",
+    "kind": "mecanum",
+    "base": "chassis",
+    "frame": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     1,
+     -50,
+     0,
+     0,
+     0,
+     1
+    ],
+    "wheels": [
+     {
+      "name": "FL",
+      "instance": "fl",
+      "mate": "spin_fl",
+      "roller_angle": -45
+     },
+     {
+      "name": "FR",
+      "instance": "fr",
+      "mate": "spin_fr",
+      "roller_angle": 45
+     },
+     {
+      "name": "RL",
+      "instance": "rl",
+      "mate": "spin_rl",
+      "roller_angle": 45
+     },
+     {
+      "name": "RR",
+      "instance": "rr",
+      "mate": "spin_rr",
+      "roller_angle": -45
+     }
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "wheelbase": 300,
+  "track_width": 400,
+  "radius": 50,
+  "axes": [
+   [
+    0,
+    -1,
+    0
+   ],
+   [
+    0,
+    -1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    -1,
+    0
+   ]
+  ],
+  "cases": [
+   {
+    "name": "forward",
+    "twist": {
+     "vx": 500,
+     "vy": 0,
+     "omega": 0
+    },
+    "speeds": [
+     -10,
+     -10,
+     10,
+     -10
+    ]
+   },
+   {
+    "name": "strafe left",
+    "twist": {
+     "vx": 0,
+     "vy": 300,
+     "omega": 0
+    },
+    "speeds": [
+     6,
+     -6,
+     6,
+     6
+    ]
+   },
+   {
+    "name": "spin",
+    "twist": {
+     "vx": 0,
+     "vy": 0,
+     "omega": 1
+    },
+    "speeds": [
+     7,
+     -7,
+     -7,
+     -7
+    ]
+   }
+  ]
+ }
+}

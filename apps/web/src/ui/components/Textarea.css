@@ -1,0 +1,36 @@
+/* Multi-line field: the Input look, 13/20 UI font (CO-18), vertical resize only. */
+.ui-textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  resize: vertical;
+  transition: border-color var(--dur-2) var(--ease-out);
+}
+.ui-textarea.is-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--text-md-lh);
+}
+.ui-textarea.is-autogrow { resize: none; overflow-y: hidden; }
+.ui-textarea::placeholder { color: var(--text-tertiary); opacity: 1; }
+.ui-textarea:hover:not(:disabled, :read-only) { border-color: var(--text-tertiary); }
+.ui-textarea.is-invalid,
+.ui-textarea.is-invalid:hover { border-color: var(--danger); }
+.ui-textarea:read-only:not(:disabled) { background: transparent; border-color: var(--border); }
+.ui-textarea:disabled {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+  resize: none;
+}
+.ui-textarea:disabled::placeholder { color: var(--text-disabled); }

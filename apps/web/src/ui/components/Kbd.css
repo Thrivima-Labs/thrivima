@@ -1,0 +1,39 @@
+/* Kbd: shortcut chips (plan section 2.5). Resets the global kbd rule in base.css for the wrapper. */
+.ui-kbd {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  vertical-align: middle;
+}
+.ui-kbd-keys { display: inline-flex; gap: 2px; }
+.ui-kbd .ui-kbd-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 1;
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Text form: one quiet string, as native menus show shortcuts. */
+.ui-kbd-text {
+  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-regular);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}

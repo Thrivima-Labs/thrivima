@@ -1,0 +1,252 @@
+/*
+ * Team and admin (S6): the Team settings page in the shared app shell
+ * (sections listed on the left, settings on the right), and the SSO and SCIM
+ * cards. Tokens only; new classes use the `ad-` prefix. The e2e contract keeps
+ * `.admin-card` and its `code` values.
+ */
+
+/* ---------------------------------------------------------------- page */
+.ad-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  min-height: 0;
+}
+.ad-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-3);
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.ad-nav-org { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--border-subtle); min-width: 0; }
+.ad-nav-org-text { display: flex; flex-direction: column; min-width: 0; }
+.ad-nav-org-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-semibold); }
+.ad-nav-org-meta { color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ad-nav-list { display: flex; flex-direction: column; gap: var(--sp-0_5); margin: 0; padding: 0; list-style: none; }
+.ad-nav-link {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--control-md);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-md);
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  text-decoration: none;
+}
+.ad-nav-link:hover { background: var(--bg-hover); color: var(--text); }
+.ad-nav-link.is-current { background: var(--accent-soft); color: var(--accent-text); font-weight: var(--weight-medium); }
+.ad-nav-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ad-nav-link > svg { flex: none; }
+.ad-nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-nav-count { color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-regular); }
+.ad-nav-link.is-current .ad-nav-count { color: var(--accent-text); }
+
+.ad-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  min-width: 0;
+  padding: var(--sp-6) var(--sp-8) var(--sp-12);
+  overflow: auto;
+  /* The scroll bar's space is kept, so a page that grows past the window doesn't shift the content sideways. */
+  scrollbar-gutter: stable;
+}
+.ad-main > * { width: 100%; max-width: 960px; }
+.ad-head { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ad-head-row { display: flex; align-items: flex-start; gap: var(--sp-4); }
+.ad-head-text { display: flex; flex-direction: column; gap: var(--sp-1); flex: 1 1 auto; min-width: 0; }
+.ad-head-actions { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
+.ad-title { margin: 0; font-size: var(--text-xl); line-height: var(--text-xl-lh); font-weight: var(--weight-semibold); min-height: var(--control-md); display: flex; align-items: center; }
+/* The heading takes focus only so a page change is announced; it is not a control, so it draws no ring. */
+.ad-title:focus,
+.ad-title:focus-visible { outline: none; }
+/* The name sits on the page's left edge like other titles; the edit field's own padding hangs outside it. */
+.ad-title-edit { font: inherit; margin-left: calc(-1 * var(--sp-1_5)); }
+.ad-sub { margin: 0; color: var(--text-secondary); font-size: var(--text-md); line-height: var(--text-md-lh); }
+.ad-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  align-self: flex-start;
+  min-height: var(--hit-min);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  text-decoration: none;
+  border-radius: var(--r-sm);
+}
+.ad-back:hover { color: var(--text); text-decoration: underline; }
+.ad-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.ad-section { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ad-section-head { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--control-md); }
+.ad-section-head > h2 { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; margin: 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); }
+.ad-subtitle { margin: var(--sp-2) 0 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); font-weight: var(--weight-semibold); }
+.ad-muted { color: var(--text-secondary); }
+.ad-faint { color: var(--text-secondary); font-style: italic; }
+.ad-hint { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ad-nowrap { white-space: nowrap; }
+.ad-mono { font-family: var(--font-mono); font-size: var(--text-sm); white-space: nowrap; }
+.ad-ellipsis { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ad-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+
+/* Toolbars above tables: a filter field, and the audit log's filters. */
+.ad-toolbar,
+.ad-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.ad-toolbar .ad-search { flex: none; width: min(320px, 100%); }
+.ad-count { font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ad-filters .ad-filter { flex: none; width: 184px; }
+.ad-table-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--control-md); font-size: var(--text-sm); }
+
+/* Members: a table with avatars, a role menu and "…". */
+.ad-person { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; }
+.ad-person-text { display: flex; flex-direction: column; min-width: 0; }
+.ad-person-line { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ad-person-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.ad-person-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ad-role { display: inline-flex; align-items: center; min-height: var(--hit-min); padding: 0 var(--sp-2); border-radius: var(--r-sm); }
+.ad-role:focus-visible,
+.ad-th-hint:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ad-th-hint { border-bottom: 1px dotted var(--border-control); border-radius: var(--r-xs); cursor: help; }
+.ad-cell-actions { width: 1%; text-align: right; white-space: nowrap; }
+.ad-member-row:focus,
+.ad-team-member-row:focus { outline: none; }
+.ad-member-row:focus-visible,
+.ad-team-member-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ui-table.ad-members td,
+.ui-table.ad-team-members td { vertical-align: middle; height: 52px; padding-top: var(--sp-1_5); padding-bottom: var(--sp-1_5); }
+.ad-head-count { font-weight: var(--weight-regular); }
+
+/* Pending invitations and teams: bordered lists of rows. */
+.ad-invites,
+.ad-teams {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  list-style: none;
+  overflow: hidden;
+}
+.ad-invite-row,
+.ad-team-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 48px;
+  padding: var(--sp-1) var(--sp-3);
+  background: var(--bg-panel);
+}
+.ad-invite-row + .ad-invite-row,
+.ad-team-item + .ad-team-item { border-top: 1px solid var(--border-subtle); }
+.ad-invite-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.ad-invite-meta { color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ad-invite-actions { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.ad-invite-row:focus { outline: none; }
+.ad-invite-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ad-team-item { display: block; }
+.ad-team-row { color: var(--text); text-decoration: none; }
+.ad-team-row:hover { background: var(--bg-hover); }
+.ad-team-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ad-team-row > .ad-person-name { flex: 1 1 auto; }
+.ad-team-parent { flex: 0 1 auto; max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+.ad-team-count { flex: none; font-size: var(--text-sm); }
+.ad-team-chevron { flex: none; color: var(--text-secondary); }
+.ad-section-head .ad-add-member { flex: none; width: 280px; }
+
+/* The invite dialog: each parsed address as a chip, failures listed under the fields. */
+.ad-invite-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ad-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.ad-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 22px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+.ad-chip.is-bad { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+.ad-failures { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--danger-soft); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ad-failures-title { margin: 0 0 var(--sp-1); font-weight: var(--weight-semibold); }
+.ad-failures ul { margin: 0; padding-left: var(--sp-4); }
+
+/* A team's danger zone. */
+.admin-card.ad-card.ad-danger-card { border-color: var(--danger); }
+.ad-parent-field { max-width: 400px; }
+
+/* ---------------------------------------------------------------- SSO and SCIM cards */
+.admin-card.ad-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+}
+.ad-card-head { display: flex; align-items: center; gap: var(--sp-3); }
+.ad-card-head > .ad-card-title { flex: 1 1 auto; }
+.ad-card-title { margin: 0; font-size: var(--text-lg); line-height: var(--text-lg-lh); font-weight: var(--weight-semibold); }
+.ad-copy { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.copyable {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  user-select: all;
+  word-break: break-all;
+}
+.ad-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.ad-form-wide { grid-column: 1 / -1; }
+.ad-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.secret-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--r-md);
+}
+
+/* ---------------------------------------------------------------- narrow windows */
+/* The client address is the least needed column; it goes first when the table gets tight. */
+@media (max-width: 1180px) {
+  .ad-col-ip { display: none; }
+}
+@media (max-width: 900px) {
+  .ad-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .ad-nav { flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--border); padding: var(--sp-2); }
+  .ad-nav-org { display: none; }
+  .ad-nav-list { flex-direction: row; flex-wrap: wrap; }
+  .ad-nav-link { flex: none; }
+  .ad-main { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
+}
+@media (max-width: 700px) {
+  .ad-form { grid-template-columns: minmax(0, 1fr); }
+  .ad-head-row { flex-direction: column; }
+}

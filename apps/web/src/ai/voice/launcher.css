@@ -1,0 +1,19 @@
+/* The Talk button on the 3D view (VoiceLauncher.tsx): bottom right, clear of the selection filter in the middle. */
+.ai-launcher {
+  position: absolute;
+  right: var(--sp-3);
+  bottom: var(--sp-3);
+  z-index: var(--z-island);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ai-launcher-status {
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}

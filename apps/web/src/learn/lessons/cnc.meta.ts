@@ -1,0 +1,12 @@
+/** Listing of the "cnc" lessons (cnc.ts); index.ts combines the tracks. */
+import type { LessonMeta } from "./types";
+
+export const META: LessonMeta[] = [
+  { id: "cnc-checks", title: "Check a part for CNC milling", summary: "Declare a part as CNC milled, run the design checks and read what a mill can and cannot make.", minutes: 6, track: "cnc", level: 2, start: "blank", tab: "part_studio", needsServer: true, tools: ["extrude"], stepCount: 5 },
+  { id: "cnc-corners", title: "Fix sharp inside corners", summary: "Give a pocket the corner radius a cutter can make, sized against the tool and the depth.", minutes: 7, track: "cnc", level: 2, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["cnc-checks"], tools: ["fillet", "extrude"], stepCount: 6 },
+  { id: "cnc-depth", title: "Deep pockets and thin walls", summary: "See why a deep, narrow pocket and the thin wall beside it are trouble, and fix both.", minutes: 7, track: "cnc", level: 3, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["cnc-corners"], tools: ["extrude"], stepCount: 6 },
+  { id: "cnc-cam-setup", title: "CAM: setup, facing and contour", summary: "Make a Manufacture tab, set up the stock and zero, face the top and cut the outline.", minutes: 8, track: "cnc", level: 3, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["cnc-checks"], tools: ["cam"], stepCount: 6 },
+  { id: "cnc-cam-pocket-drill", title: "CAM: pockets and drilling", summary: "Clear a pocket with adaptive clearing, drill holes with a peck cycle, and break the edges.", minutes: 9, track: "cnc", level: 4, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["cnc-cam-setup"], tools: ["cam", "hole"], stepCount: 10 },
+  { id: "cnc-cam-post", title: "CAM: simulate and post G-code", summary: "Program a plate, check the cut in simulation, and post G-code for your machine.", minutes: 7, track: "cnc", level: 3, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["cnc-cam-setup"], tools: ["cam"], stepCount: 7 },
+  { id: "cnc-project-fixture", title: "Project: a machined fixture plate, model to G-code", summary: "Design a fixture plate a mill can make, check it, program it and post G-code: the whole job.", minutes: 20, track: "cnc", level: 5, start: "blank", tab: "part_studio", needsServer: true, prerequisites: ["cnc-corners", "cnc-cam-pocket-drill"], tools: ["extrude", "fillet", "hole", "cam"], stepCount: 15 },
+];

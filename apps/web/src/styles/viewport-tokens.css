@@ -1,0 +1,257 @@
+/*
+ * 3D, selection and sketch colours (internal/design/ui-redesign-plan.md section 2.3).
+ * Initial values written by S0 in F0b; owned by S1 from then on.
+ *
+ * The viewport reads these with getComputedStyle whenever the theme changes,
+ * so CSS stays the single source of truth. Values are plain hex or rgba()
+ * (never color-mix) because custom properties come back unresolved and
+ * three.js has to parse them. Numeric parameters (exposure, light and AO
+ * intensities) live in src/viewport/theme.ts. src/viewport/theme.test.ts
+ * fails when a token the view reads is missing or not a plain colour.
+ */
+
+:root {
+  /* In-scene vertical background gradient. */
+  --viewport-top: #272925;
+  --viewport-bottom: #0f100e;
+  /* "CAD satin" default part colour (D-4). */
+  --part-default: #98a2ae;
+  /* 1.25 px model edges. */
+  --edge: rgba(6, 8, 11, 0.7);
+  /* Edges in the wireframe, hidden-line and x-ray modes, where they alone carry the shape. */
+  --edge-strong: #d6d5cc;
+  --grid-minor: #33362f;
+  --grid-major: #4b4e45;
+  --axis-x: #d0525e;
+  --axis-y: #5fae5a;
+  --axis-z: #5b8def;
+
+  /* Selection is amber (D-5); blue already means accent, under-constrained and plastics. */
+  --select: #ff9f1a;
+  --preselect: #ffc66d;
+  /* Second reference set, e.g. connector B or a mirror axis. */
+  --select-2: #e879f9;
+  /* Drawn 2 px wider under highlight lines. */
+  --select-halo: rgba(6, 8, 11, 0.6);
+  --preview-add: var(--success);
+  --preview-remove: var(--danger);
+
+  /*
+   * The orientation gyro (viewport/orientationGyro.ts): translucent studio-lit
+   * gimbal sphere with colour-coded rings, billboarded pole pucks, meridian
+   * nodes and isometric octant gems.
+   */
+  --cube-face: #3a3d37;
+  --cube-face-lit: #4a4d46;
+  --cube-face-shade: #2a2c28;
+  --cube-chamfer: #8c8f84;
+  --cube-chamfer-shade: #5a5d54;
+  --cube-border: #1c1e1a;
+  --cube-text: #edece6;
+  --cube-edge: #0f100e;
+  --cube-hover: #cdf03a;
+  --cube-hover-ink: #14170a;
+  --cube-plate: rgba(15, 16, 14, 0.78);
+
+  /* Sketch curves and points. */
+  --sk-under: #6ea8ff;
+  --sk-full: #e6eaf0;
+  --sk-over: var(--danger);
+  /* A finished sketch no feature uses yet: the sketch colour, so it reads as the profile to extrude. */
+  --sk-ready: var(--sk-under);
+  /* Dashed, 6 px dash and 4 px gap at screen scale. */
+  --sk-construction: #8b95a5;
+  /* Projected model edges, origin and axes (read-only). */
+  --sk-reference: #4fd1c5;
+  /* Inference and alignment guides: volt at 70%. */
+  --sk-guide: rgba(205, 240, 58, 0.7);
+  /* Active sketch plane: volt at 4%. */
+  --sk-plane-fill: rgba(205, 240, 58, 0.04);
+
+  /*
+   * Material preset colours (plan section 3.4), the same in both themes.
+   * CAD satin and OpenSCAD colours without a colour use --part-default.
+   */
+  --mat-aluminium-6061: #d4d8dc;
+  --mat-steel: #b9bcbf;
+  --mat-stainless-steel-304: #c4c6c8;
+  --mat-brass: #d8b46a;
+  --mat-copper: #e3a181;
+  --mat-titanium-ti6al4v: #b8b1a8;
+  --mat-abs: #e9e6dd;
+  --mat-pla: #3f7fd0;
+  --mat-petg: #2f6f8f;
+  --mat-nylon-pa12: #dcdad4;
+  --mat-nylon-pa12-sheen: #ffffff;
+  --mat-acetal-pom: #f1efe9;
+  --mat-polycarbonate: #e8f0f5;
+  --mat-wood-oak: #b08a5a;
+  --mat-tpu-95a: #26272a;
+  --mat-tpu-95a-sheen: #8a8d93;
+  --mat-anodised-aluminium: #45484d;
+  --mat-pcb-fr4: #1d6b3c;
+  --mat-carbon-fibre: #1c1d20;
+
+  /*
+   * CAM toolpaths (Manufacture tab): rapids amber and dashed, leads and
+   * links green, cuts blue, plunges violet; operation colours for the
+   * simulated stock; gouge and collision markers red.
+   */
+  --cam-rapid: #f0b429;
+  --cam-lead: #3ecf8e;
+  --cam-cut: #5b9dff;
+  --cam-plunge: #c084fc;
+  --cam-link: #2fb3a7;
+  --cam-stock: #9aa3ae;
+  --cam-alert: #ff5c5c;
+  --cam-op-1: #5b9dff;
+  --cam-op-2: #f0b429;
+  --cam-op-3: #3ecf8e;
+  --cam-op-4: #c084fc;
+  --cam-op-5: #ff8a5c;
+  --cam-op-6: #2fb3a7;
+  --cam-op-7: #e879a8;
+  --cam-op-8: #a3d14f;
+  /* R7-F: analysis overlays (draft classes, the curvature/thickness ramp, zebra stripes) */
+  --analysis-positive: #3ecf8e;
+  --analysis-negative: #5b9dff;
+  --analysis-requires: #f0b429;
+  --analysis-straddle: #e879a8;
+  --analysis-undercut: #ff5c5c;
+  --analysis-ramp-1: #3b4cc0;
+  --analysis-ramp-2: #2fb3d6;
+  --analysis-ramp-3: #3ecf8e;
+  --analysis-ramp-4: #f0d429;
+  --analysis-ramp-5: #ff5c5c;
+  --analysis-none: #6b7280;
+  --zebra-dark: #111418;
+  --zebra-light: #f4f6f8;
+  --pmi-ink: #e6edf3;
+  --pmi-leader: #9fb3c8;
+  --pmi-error: #ff5c5c;
+  /* R7-I: manufacturability issues on the model (row selected, row hovered) */
+  --dfm-error: #ff4d4d;
+  --dfm-warning: #ffb020;
+  --dfm-ghost: #9fb3c8;
+  /* Path drives: a rubber belt, its cleats and tread, and roller chain (plates, rollers). */
+  --path-belt: #3b4049;
+  --path-cleat: #565d69;
+  --path-chain: #a7afba;
+  --path-roller: #7d8691;
+
+  /* The sign-in showcase's 3D scenes (shell/server/auth/palette.ts): materials, lights, grid and axes, the same in every theme. */
+  --auth-3d-cyan: #13dcf5;
+  --auth-3d-sketch: #5fd3ff;
+  --auth-3d-preview: #3b8cff;
+  --auth-3d-preview-glow: #0d3f8f;
+  --auth-3d-removed: #ff6b6b;
+  --auth-3d-removed-glow: #5a1010;
+  --auth-3d-green: #3ecf8e;
+  --auth-3d-added-glow: #0c4a30;
+  --auth-3d-red: #e5484d;
+  --auth-3d-blue: #3e8bff;
+  --auth-3d-accent-engine: #4fa8ff;
+  --auth-3d-accent-bracket: #a9c8ff;
+  --auth-3d-accent-cnc: #8fdcff;
+  --auth-3d-accent-turbine: #ff9a52;
+  --auth-3d-plate: #132a4c;
+  --auth-3d-plate-line: #5b9be6;
+  --auth-3d-stage: #03060c;
+  --auth-3d-grid-cell: #13284a;
+  --auth-3d-grid-section: #1d5a9a;
+  --auth-3d-sky: #bcd6ff;
+  --auth-3d-key-light: #eef4ff;
+  --auth-3d-fill-light: #7cc6ff;
+  --auth-3d-white: #ffffff;
+  --auth-3d-floor: #1f6fe6;
+  --auth-3d-sparkle: #6fcfff;
+  --auth-3d-aluminium: #c9d2dc;
+  --auth-3d-cut: #4fb4ff;
+  --auth-3d-chips: #d6f3ff;
+  --auth-3d-housing: #7b8ba3;
+  --auth-3d-steel: #dfe7f2;
+  --auth-3d-anodised: #2a6ff0;
+  --auth-3d-dark: #2a3343;
+}
+
+:root[data-theme="light"] {
+  --viewport-top: #fbfaf6;
+  /* A sheet with a floor: dark enough at the bottom that light parts separate from it. */
+  --viewport-bottom: #d9d7cc;
+  --edge: rgba(30, 37, 48, 0.65);
+  --edge-strong: #171813;
+  --grid-minor: #cfcdc1;
+  --grid-major: #b0aea1;
+
+  --select: #e07800;
+  --preselect: #f5a524;
+  --select-2: #c026d3;
+  --select-halo: rgba(255, 255, 255, 0.75);
+
+  --cube-face: #e9e7dd;
+  --cube-face-lit: #f8f7f2;
+  --cube-face-shade: #d2d0c4;
+  --cube-chamfer: #ffffff;
+  --cube-chamfer-shade: #bdbbae;
+  --cube-border: #8a897d;
+  --cube-text: #171813;
+  --cube-edge: #171813;
+  --cube-hover: #c5ec2b;
+  --cube-hover-ink: #171813;
+  --cube-plate: rgba(248, 247, 242, 0.82);
+
+  --sk-under: #2563eb;
+  --sk-full: #111827;
+  --sk-ready: var(--sk-under);
+  --sk-construction: #667386;
+  --sk-reference: #0f766e;
+  --sk-guide: rgba(65, 89, 0, 0.7);
+  --sk-plane-fill: rgba(65, 89, 0, 0.04);
+
+  /*
+   * Previews in Paper: --success (#127a3a) is a text colour; as a lit,
+   * translucent fill it read muddy olive (Round 1 design critic).
+   */
+  --preview-add: #34c27a;
+
+  --cam-rapid: #b7791f;
+  --cam-lead: #15803d;
+  --cam-cut: #1d4ed8;
+  --cam-plunge: #9333ea;
+  --cam-link: #0f766e;
+  --cam-stock: #8a939e;
+  --cam-alert: #dc2626;
+  --cam-op-1: #2563eb;
+  --cam-op-2: #d97706;
+  --cam-op-3: #16a34a;
+  --cam-op-4: #9333ea;
+  --cam-op-5: #ea580c;
+  --cam-op-6: #0d9488;
+  --cam-op-7: #db2777;
+  --cam-op-8: #65a30d;
+  /* R7-F: analysis overlays */
+  --analysis-positive: #15803d;
+  --analysis-negative: #1d4ed8;
+  --analysis-requires: #ca8a04;
+  --analysis-straddle: #be185d;
+  --analysis-undercut: #dc2626;
+  --analysis-ramp-1: #1e3a8a;
+  --analysis-ramp-2: #0284c7;
+  --analysis-ramp-3: #16a34a;
+  --analysis-ramp-4: #eab308;
+  --analysis-ramp-5: #dc2626;
+  --analysis-none: #9ca3af;
+  --zebra-dark: #0b0d10;
+  --zebra-light: #ffffff;
+  --pmi-ink: #1f2937;
+  --pmi-leader: #475569;
+  --pmi-error: #dc2626;
+  /* R7-I: manufacturability issues */
+  --dfm-error: #dc2626;
+  --dfm-warning: #d97706;
+  --dfm-ghost: #475569;
+  --path-belt: #2b3038;
+  --path-cleat: #4a515c;
+  --path-chain: #8c95a1;
+  --path-roller: #5f6873;
+}

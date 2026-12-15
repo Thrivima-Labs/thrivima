@@ -1,0 +1,35 @@
+/* The Configurations dock panel (ConfigurationsPanel.tsx). */
+.ps-configs { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+.ps-configs > .ui-btn { align-self: flex-start; }
+.ps-configs-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ps-configs-table thead th { font-size: var(--text-xs); color: var(--text-secondary); font-weight: var(--weight-medium); }
+.ps-config-head { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 160px; }
+.ps-config-var { text-align: left; font-weight: var(--weight-medium); white-space: nowrap; }
+.ps-config-default { color: var(--text-secondary); white-space: nowrap; }
+.ps-configs-table td .ui-input { min-width: 80px; }
+.ps-config-add { display: flex; align-items: center; gap: var(--sp-1); }
+.ps-config-add > .ui-input { flex: 1 1 0; min-width: 0; }
+/*
+ * F19: with several configurations the table scrolls sideways inside the
+ * panel; the variable names stay put (sticky first column, as a
+ * spreadsheet's frozen panes do) on the panel's own
+ * background in both themes, with a hairline where the columns slide under.
+ */
+.ps-configs-table .ps-config-var,
+.ps-configs-table thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg-panel);
+  box-shadow: inset -1px 0 0 var(--border);
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ps-configs-table thead th:first-child { z-index: 2; }
+.ps-configs-table tbody tr:hover > .ps-config-var { background: var(--bg-hover); }
+@media (forced-colors: active) {
+  .ps-configs-table .ps-config-var, .ps-configs-table thead th:first-child { background: Canvas; border-right: 1px solid CanvasText; }
+}
+/* An override field is as narrow as its 80 px floor allows, so more configurations fit before the table scrolls. */
+.ps-configs-table td .ui-input-field { width: 0; }

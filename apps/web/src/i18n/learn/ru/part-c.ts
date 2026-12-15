@@ -1,0 +1,28 @@
+/** Lesson text added after the main translation passes. */
+const part: Record<string, string> = {
+  "There is one fill: patch the other open end too.": "Есть одна заплатка: закройте и второй открытый край.",
+  "There are no fills yet: patch both open ends.": "Заплаток пока нет: закройте оба открытых края.",
+  "Turn a wheel": "Поверните колесо",
+  "Model a base": "Смоделируйте основание",
+  "Model the bracket": "Смоделируйте кронштейн",
+  "Keep a version": "Сохраните версию",
+  "A view, not a change": "Просмотр, а не изменение",
+  "Why A, then B, then C": "Почему сначала A, затем B, затем C",
+  "Thickness 12 \u00b10.1, nominal stated": "Толщина 12 ±0.1, номинал указан",
+  "Form and orientation": "Форма и ориентация",
+  "Union, subtract, intersect": "Объединение, вычитание, пересечение",
+  "Raise a crown": "Поднимите купол",
+  "Move u 1, v 2 up 6 mm, u 1, v 1 and u 1, v 3 up 4 mm, and u 2, v 2 up 3 mm.": "Поднимите u 1, v 2 на 6 mm, u 1, v 1 и u 1, v 3 на 4 mm, а u 2, v 2 на 3 mm.",
+  "A slab": "Плита",
+  "Set K to 0.33": "Задайте K = 0.33",
+  "16 gauge 5052 aluminium": "Алюминий 5052, калибр 16",
+  "Draw a line": "Нарисуйте отрезок",
+  "Draw a rectangle": "Нарисуйте прямоугольник",
+  "Controlling a loft": "Управление операцией по сечениям",
+  "Make a 5 mm L-bracket": "Сделайте L-образный кронштейн 5 mm",
+  "Dome a face": "Сделайте купол на грани",
+  "Make a block": "Сделайте блок",
+  "Request a review": "Запросите рецензию",
+  "Open V1 read-only": "Откройте V1 только для чтения",
+};
+export default part;
