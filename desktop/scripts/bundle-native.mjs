@@ -253,11 +253,12 @@ function bundleWindows() {
 function bundleLicenses() {
   mkdirSync(licenseDir, { recursive: true });
   const candidates = [
+    process.env.OCCT_LIB_DIR ? join(process.env.OCCT_LIB_DIR, "..", "share", "doc", "opencascade") : null,
     "/opt/occt/share/licenses",
     join(homedir(), ".local/opt/occt-7.9.3/share/licenses"),
     "/opt/homebrew/share/opencascade",
     "/usr/local/share/opencascade",
-  ];
+  ].filter(Boolean);
 
   let copied = 0;
   for (const dir of candidates) {

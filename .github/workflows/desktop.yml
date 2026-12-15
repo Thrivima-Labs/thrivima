@@ -93,34 +93,37 @@ jobs:
           libocct-modeling-data-dev libocct-data-exchange-dev
           libocct-ocaf-dev libocct-visualization-dev
 
-      - name: Install OCCT (macOS Homebrew)
-        if: runner.os == 'macOS'
-        run: brew install opencascade
-
-      - name: Cache Windows vcpkg OCCT build
-        if: runner.os == 'Windows'
-        id: vcpkg-cache
-        uses: actions/cache@v4
+      - name: Install prebuilt OCCT 7.9.3 (macOS & Windows via conda-forge)
+        if: runner.os == 'macOS' || runner.os == 'Windows'
+        id: occt-mamba
+        uses: mamba-org/setup-micromamba@v2
         with:
-          path: C:\vcpkg\installed\x64-windows
-          key: vcpkg-occt-win-x64-v1
+          environment-name: occt
+          init-shell: none
+          cache-environment: true
+          create-args: >-
+            -c conda-forge --override-channels
+            occt=7.9.3=novtk_*
 
-      - name: Install OCCT via vcpkg (Windows MSVC)
+      - name: Export OCCT paths (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          OCCT_PREFIX="${{ steps.occt-mamba.outputs.environment-path }}"
+          echo "OCCT_INCLUDE_DIR=${OCCT_PREFIX}/include/opencascade" >> "$GITHUB_ENV"
+          echo "OCCT_LIB_DIR=${OCCT_PREFIX}/lib" >> "$GITHUB_ENV"
+          ls -la "${OCCT_PREFIX}/include/opencascade/Standard_Version.hxx" "${OCCT_PREFIX}/lib/libTKernel.dylib"
+
+      - name: Export OCCT paths (Windows MSVC)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $vcpkgDir = "C:\vcpkg"
-          if ("${{ steps.vcpkg-cache.outputs.cache-hit }}" -ne "true") {
-            if (-not (Test-Path "$vcpkgDir\vcpkg.exe")) {
-              git clone https://github.com/microsoft/vcpkg $vcpkgDir
-              & "$vcpkgDir\bootstrap-vcpkg.bat"
-            }
-            & "$vcpkgDir\vcpkg.exe" install opencascade:x64-windows
-          }
-          echo "OCCT_INCLUDE_DIR=$vcpkgDir\installed\x64-windows\include\opencascade" >> $env:GITHUB_ENV
-          echo "OCCT_LIB_DIR=$vcpkgDir\installed\x64-windows\lib" >> $env:GITHUB_ENV
-          echo "OCCT_BIN_DIR=$vcpkgDir\installed\x64-windows\bin" >> $env:GITHUB_ENV
+          $occtPrefix = Join-Path "${{ steps.occt-mamba.outputs.environment-path }}" "Library"
+          echo "OCCT_INCLUDE_DIR=$occtPrefix\include\opencascade" >> $env:GITHUB_ENV
+          echo "OCCT_LIB_DIR=$occtPrefix\lib" >> $env:GITHUB_ENV
+          echo "OCCT_BIN_DIR=$occtPrefix\bin" >> $env:GITHUB_ENV
           echo "CXXFLAGS=/D_USE_MATH_DEFINES /DNOMINMAX" >> $env:GITHUB_ENV
+          Get-Item "$occtPrefix\include\opencascade\Standard_Version.hxx","$occtPrefix\lib\TKernel.lib","$occtPrefix\bin\TKernel.dll"
 
       # ---------- Build Sidecar, Bundle OCCT Libs, Test & Package ----------
       # The app reports package.json's version (Help, update checks): make it the tag's, or a
