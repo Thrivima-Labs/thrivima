@@ -275,9 +275,9 @@ struct Refiner {
       const int i = it->second[0], j = it->second[1];
       if (i < 0 || j < 0) continue;
       // The corner of the far triangle (the one without m) becomes m's new neighbour.
-      const int far = std::find(t[i].begin(), t[i].end(), m) != t[i].end() ? j : i;
+      const int far_tri = std::find(t[i].begin(), t[i].end(), m) != t[i].end() ? j : i;
       int o = -1;
-      for (int v : t[far])
+      for (int v : t[far_tri])
         if (v != static_cast<int>(k >> 32) && v != static_cast<int>(k & 0xffffffffu)) o = v;
       if (try_flip(k, adj) && o >= 0) {
         stack.push_back(key(static_cast<int>(k >> 32), o));

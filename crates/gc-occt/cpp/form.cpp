@@ -490,9 +490,9 @@ TopoDS_Wire wrap_wire(const TopoDS_Wire &w, const TopoDS_Face &flat, const Handl
   return out;
 }
 
-gp_Dir face_normal_at(const TopoDS_Face &f, const gp_Pnt &near) {
+gp_Dir face_normal_at(const TopoDS_Face &f, const gp_Pnt &near_pt) {
   Handle(Geom_Surface) s = BRep_Tool::Surface(f);
-  GeomAPI_ProjectPointOnSurf pr(near, s);
+  GeomAPI_ProjectPointOnSurf pr(near_pt, s);
   double u = 0, v = 0;
   if (pr.NbPoints() > 0) pr.LowerDistanceParameters(u, v);
   BRepGProp_Face gf(f);

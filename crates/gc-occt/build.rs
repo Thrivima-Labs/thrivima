@@ -116,6 +116,12 @@ fn main() {
         .flag_if_supported("-Wno-deprecated-copy")
         .flag_if_supported("-Wno-ignored-qualifiers")
         .flag_if_supported("-Wno-class-memaccess");
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        build
+            .flag("/EHsc")
+            .define("_USE_MATH_DEFINES", None)
+            .define("NOMINMAX", None);
+    }
     build.compile("gc_occt_shim");
 
     if let Ok(dir) = std::env::var("OCCT_LIB_DIR") {

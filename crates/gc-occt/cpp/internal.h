@@ -21,6 +21,11 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
+#ifdef _MSC_VER
+#undef near
+#undef far
+#endif
+
 namespace gc_occt {
 
 // Error kinds understood by the Rust side (src/error.rs).

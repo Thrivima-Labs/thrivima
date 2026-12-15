@@ -20,6 +20,38 @@ import { DesktopGateway } from "../src/gateway.mjs";
 import { findServerBinary, getFreePort, LocalSidecar } from "../src/localServer.mjs";
 import { SyncEngine } from "../src/syncEngine.mjs";
 
+async function stopProc(proc) {
+  if (!proc || proc.exitCode !== null) return;
+  await new Promise((resolve) => {
+    const t = setTimeout(() => {
+      try {
+        proc.kill("SIGKILL");
+      } catch {
+        // already exited
+      }
+      resolve();
+    }, 3000);
+    proc.once("exit", () => {
+      clearTimeout(t);
+      resolve();
+    });
+    try {
+      proc.kill(process.platform === "win32" ? undefined : "SIGINT");
+    } catch {
+      clearTimeout(t);
+      resolve();
+    }
+  });
+}
+
+function cleanupDir(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+  } catch {
+    // Windows may briefly hold SQLite WAL handles after process termination.
+  }
+}
+
 async function startMockCloudServer(dir) {
   const port = await getFreePort();
   const bin = findServerBinary();
@@ -71,8 +103,8 @@ test("Thrivima Desktop local mode, cloud sign-in, bidirectional sync, and live W
     syncEngine?.stopBackgroundLoop();
     await gateway?.stop();
     await localSidecar?.stop();
-    if (cloudSrv?.proc) cloudSrv.proc.kill("SIGINT");
-    rmSync(tmp, { recursive: true, force: true });
+    await stopProc(cloudSrv?.proc);
+    cleanupDir(tmp);
   });
 
   // 1. Boot Desktop in default Local Mode (no cloud account).
@@ -285,8 +317,8 @@ test("Thrivima Desktop Manual sync vs Auto-sync preference and per-document sync
     syncEngine?.stopBackgroundLoop();
     await gateway?.stop();
     await localSidecar?.stop();
-    if (cloudSrv?.proc) cloudSrv.proc.kill("SIGINT");
-    rmSync(tmp, { recursive: true, force: true });
+    await stopProc(cloudSrv?.proc);
+    cleanupDir(tmp);
   });
 
   const configStore = new DesktopConfigStore(localDir);
