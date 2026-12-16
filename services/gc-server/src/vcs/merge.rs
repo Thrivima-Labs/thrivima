@@ -149,8 +149,16 @@ pub fn unflatten(flat: &Flat, meta: &Document) -> Result<Document, String> {
                     .get("type")
                     .and_then(Value::as_str)
                     .ok_or_else(|| format!("value at `{path}` must be {{\"type\": ...}}"))?;
-                if !["part_studio", "scad", "assembly", "drawing", "bom", "cam", "sim"]
-                    .contains(&k)
+                if ![
+                    "part_studio",
+                    "scad",
+                    "assembly",
+                    "drawing",
+                    "bom",
+                    "cam",
+                    "sim",
+                ]
+                .contains(&k)
                 {
                     return Err(format!("unknown tab type `{k}` at `{path}`"));
                 }

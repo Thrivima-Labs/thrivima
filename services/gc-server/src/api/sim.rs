@@ -57,9 +57,7 @@ impl SimBundleStore {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, StoredBundle>> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+        self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn generate_token() -> String {
@@ -135,11 +133,7 @@ pub fn validate_bundle_path(path: &str) -> ApiResult<()> {
     if path.is_empty() || path.len() > 256 {
         return Err(ApiError::bad("bundle file path must be 1..=256 bytes"));
     }
-    if path.starts_with('/')
-        || path.ends_with('/')
-        || path.contains('\\')
-        || path.contains(':')
-    {
+    if path.starts_with('/') || path.ends_with('/') || path.contains('\\') || path.contains(':') {
         return Err(ApiError::bad(format!("invalid bundle file path `{path}`")));
     }
     if path
@@ -313,8 +307,14 @@ fn cors_corp_not_found() -> Response {
     (
         StatusCode::NOT_FOUND,
         [
-            (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
-            (header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")),
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            ),
+            (
+                header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                HeaderValue::from_static("*"),
+            ),
             (CORP_HEADER, HeaderValue::from_static("cross-origin")),
         ],
         json!({ "error": { "code": "not_found", "message": "live bundle file not found" } })
@@ -572,7 +572,10 @@ mod tests {
         let live_url = body["live_url"].as_str().unwrap();
         assert_eq!(body["expires_in_secs"], BUNDLE_TTL_SECS);
         assert!(scene_url.ends_with(&format!("/api/sim/live-bundle/{token}/scene.xml")));
-        assert_eq!(live_url, format!("https://live.mujoco.org/?model={scene_url}"));
+        assert_eq!(
+            live_url,
+            format!("https://live.mujoco.org/?model={scene_url}")
+        );
 
         // CORS preflight OPTIONS from https://live.mujoco.org (not in allowed_origins!).
         let opt = client

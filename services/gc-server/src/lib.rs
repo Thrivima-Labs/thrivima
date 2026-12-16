@@ -182,21 +182,15 @@ impl<S: Clone> tower::Layer<S> for SimBundleExemptCorsLayer {
     }
 }
 
-impl<S, ReqBody, ResBody> tower::Service<axum::http::Request<ReqBody>>
-    for SimBundleExemptCors<S>
+impl<S, ReqBody, ResBody> tower::Service<axum::http::Request<ReqBody>> for SimBundleExemptCors<S>
 where
-    S: tower::Service<
-            axum::http::Request<ReqBody>,
-            Response = axum::http::Response<ResBody>,
-        >,
+    S: tower::Service<axum::http::Request<ReqBody>, Response = axum::http::Response<ResBody>>,
     ResBody: Default,
 {
     type Response = axum::http::Response<ResBody>;
     type Error = S::Error;
-    type Future = futures_util::future::Either<
-        S::Future,
-        tower_http::cors::ResponseFuture<S::Future>,
-    >;
+    type Future =
+        futures_util::future::Either<S::Future, tower_http::cors::ResponseFuture<S::Future>>;
 
     fn poll_ready(
         &mut self,

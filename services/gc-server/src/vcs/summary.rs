@@ -331,7 +331,12 @@ mod tests {
             kind: TabKind::Sim(DataTab::default()),
         };
         assert_eq!(
-            summarize(&Op::CreateTab { tab: sim_tab.clone() }, &d),
+            summarize(
+                &Op::CreateTab {
+                    tab: sim_tab.clone()
+                },
+                &d
+            ),
             "Created Simulation Simulation 1"
         );
         d.tabs.insert("s1".into(), sim_tab);

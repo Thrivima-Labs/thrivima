@@ -114,10 +114,7 @@ impl SimRoom {
 
     fn spectator_count(&self) -> u32 {
         let ctrl = self.controller_id();
-        self.clients
-            .keys()
-            .filter(|id| ctrl != Some(**id))
-            .count() as u32
+        self.clients.keys().filter(|id| ctrl != Some(**id)).count() as u32
     }
 
     fn make_controller(&self, id: u32, now: Instant) -> Option<SimClient> {
@@ -268,10 +265,7 @@ impl SimHub {
     }
 
     fn rooms(&self) -> std::sync::MutexGuard<'_, HashMap<SimRoomKey, SimRoom>> {
-        self.inner
-            .rooms
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+        self.inner.rooms.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Spawn a background task that checks every open simulation room for
