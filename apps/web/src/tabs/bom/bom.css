@@ -1,6 +1,6 @@
 /* Bill of materials tab (owner S5), loaded with the tab (BomStudio.tsx): a grid in the kit's Table. */
 .dt-bom-body { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; background: var(--bg-app); }
-.dt-bom-empty { flex: 1 1 auto; display: grid; place-items: center; min-height: 0; overflow: auto; padding: var(--sp-6); background: var(--bg-app); }
+.dt-bom-empty { position: relative; flex: 1 1 auto; display: grid; place-items: center; min-height: 0; overflow: auto; padding: var(--sp-6); background: var(--bg-app); }
 .dt-bom-body > .ui-empty { margin: auto; }
 .dt-bom-field { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); white-space: nowrap; }
 .dt-bom-field .ui-select-trigger, .dt-bom-field > :last-child { min-width: 128px; }

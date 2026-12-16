@@ -317,9 +317,11 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         } => {
             let colls = match &mut tab_mut(doc, tab)?.kind {
                 TabKind::PartStudio(ps) => &mut ps.collections,
-                TabKind::Assembly(d) | TabKind::Drawing(d) | TabKind::Bom(d) | TabKind::Cam(d) => {
-                    &mut d.collections
-                }
+                TabKind::Assembly(d)
+                | TabKind::Drawing(d)
+                | TabKind::Bom(d)
+                | TabKind::Cam(d)
+                | TabKind::Sim(d) => &mut d.collections,
                 _ => return Err(OpError::WrongTabKind(tab.clone())),
             };
             let coll = colls.entry(collection.clone()).or_default();
@@ -757,6 +759,53 @@ mod tests {
         assert_eq!(data.collections["operations"]["o1"]["kind"], "adaptive");
         apply(&mut d, &inv).unwrap();
         assert_eq!(d, before);
+    }
+
+    #[test]
+    fn sim_tab_entries_roundtrip_and_json() {
+        // A Simulation tab is a data tab: scenes, actuators, sensors, runs, etc.
+        let tab: Tab = serde_json::from_str(
+            r#"{"id":"sim1","name":"Simulation 1","order":"W","kind":{"type":"sim","collections":{}}}"#,
+        )
+        .unwrap();
+        assert_eq!(serde_json::to_value(&tab.kind).unwrap()["type"], "sim");
+        let mut d = Document::new("d", "x");
+        let empty = d.clone();
+        let inv_create = apply(&mut d, &Op::CreateTab { tab }).unwrap();
+        let after_create = d.clone();
+        let set_entry = Op::SetEntry {
+            tab: "sim1".into(),
+            collection: "actuators".into(),
+            id: "a1".into(),
+            value: Some(serde_json::json!({"name": "Shoulder Motor", "joint": "j1", "kp": 50.0})),
+        };
+        let inv_add = apply(&mut d, &set_entry).unwrap();
+        let TabKind::Sim(data) = &d.tabs["sim1"].kind else {
+            panic!()
+        };
+        assert_eq!(
+            data.collections["actuators"]["a1"]["name"],
+            "Shoulder Motor"
+        );
+        let after_add = d.clone();
+        let inv_update = apply(
+            &mut d,
+            &Op::SetEntry {
+                tab: "sim1".into(),
+                collection: "actuators".into(),
+                id: "a1".into(),
+                value: Some(
+                    serde_json::json!({"name": "Shoulder Motor", "joint": "j1", "kp": 80.0}),
+                ),
+            },
+        )
+        .unwrap();
+        apply(&mut d, &inv_update).unwrap();
+        assert_eq!(d, after_add);
+        apply(&mut d, &inv_add).unwrap();
+        assert_eq!(d, after_create);
+        apply(&mut d, &inv_create).unwrap();
+        assert_eq!(d, empty);
     }
 
     #[test]

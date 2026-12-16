@@ -23,22 +23,22 @@ const LABEL: Partial<Record<ReturnType<typeof voiceStatus>, string>> = {
   muted: "Microphone muted",
 };
 
-/** `drawing`: the view lets the user draw on the model to point (a Component); off in an assembly. */
-export function VoiceLauncher({ drawing = true }: { drawing?: boolean } = {}) {
+/** `drawing`: the view lets the user draw on the model to point (a Component); off in other tabs. `ptt`: claim Space push-to-talk (off where Space edits cells or plays CAM). */
+export function VoiceLauncher({ drawing = true, ptt: pttAllowed = true }: { drawing?: boolean; ptt?: boolean } = {}) {
   const dock = useDock();
   // Phones and tablets have their own Talk button inside the chat bar, always mounted: this one
   // only keeps a hardware keyboard's push to talk there.
   const compact = useCompact();
-  const status = useSyncExternalStore(subscribeVoiceStatus, voiceStatus);
+  const status = useSyncExternalStore(subscribeVoiceStatus, voiceStatus, voiceStatus);
   const on = voiceIsOn(status);
   const ptt = usePushToTalk();
-  const held = usePushToTalkKey(ptt.on ? ptt.binding : null, () => {
+  const held = usePushToTalkKey(pttAllowed && ptt.on ? ptt.binding : null, pttAllowed, () => {
     // The voice bar lives in the Assistant panel: open it so the bar can take the hold.
     if (!voiceIsOn(voiceStatus()) && !compact) dock.open("assistant");
     requestPushToTalk("hold");
   });
   if (compact) return null;
-  const pttKey = ptt.on ? ptt.binding : null;
+  const pttKey = pttAllowed && ptt.on ? ptt.binding : null;
   const label =
     pttKey && held && status !== "connecting"
       ? "Listening"
@@ -74,11 +74,11 @@ export function VoiceLauncher({ drawing = true }: { drawing?: boolean } = {}) {
  * Returns whether it is held. A lost key-up (the window loses focus, the view
  * unmounts) still releases, so the microphone never stays open.
  */
-function usePushToTalkKey(binding: string | null, hold: () => void): boolean {
+function usePushToTalkKey(binding: string | null, pttAllowed: boolean, hold: () => void): boolean {
   const [held, setHeld] = useState(false);
   const holdRef = useRef(hold);
   holdRef.current = hold;
-  useEffect(() => openTalkSurface(), []);
+  useEffect(() => (pttAllowed ? openTalkSurface() : undefined), [pttAllowed]);
   useEffect(() => {
     if (!binding) return;
     const platform = detectPlatform();

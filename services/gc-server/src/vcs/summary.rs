@@ -40,6 +40,7 @@ fn tab_kind_label(k: &TabKind) -> &'static str {
         TabKind::Drawing(_) => "Drawing",
         TabKind::Bom(_) => "BOM",
         TabKind::Cam(_) => "Manufacture",
+        TabKind::Sim(_) => "Simulation",
     }
 }
 
@@ -52,9 +53,11 @@ fn entry<'a>(
 ) -> Option<&'a serde_json::Value> {
     let colls = match &doc.tabs.get(tab)?.kind {
         TabKind::PartStudio(ps) => &ps.collections,
-        TabKind::Assembly(d) | TabKind::Drawing(d) | TabKind::Bom(d) | TabKind::Cam(d) => {
-            &d.collections
-        }
+        TabKind::Assembly(d)
+        | TabKind::Drawing(d)
+        | TabKind::Bom(d)
+        | TabKind::Cam(d)
+        | TabKind::Sim(d) => &d.collections,
         TabKind::Scad(_) => return None,
     };
     colls.get(collection)?.get(id)
@@ -320,6 +323,28 @@ mod tests {
         assert_eq!(s, "BOM 1: added explode step Lift");
         let s = summarize(&set("properties", "ps:b1@Long", None), &d);
         assert_eq!(s, "BOM 1: removed a property");
+
+        let sim_tab = Tab {
+            id: "s1".into(),
+            name: "Simulation 1".into(),
+            order: "W".into(),
+            kind: TabKind::Sim(DataTab::default()),
+        };
+        assert_eq!(
+            summarize(&Op::CreateTab { tab: sim_tab.clone() }, &d),
+            "Created Simulation Simulation 1"
+        );
+        d.tabs.insert("s1".into(), sim_tab);
+        let s = summarize(
+            &Op::SetEntry {
+                tab: "s1".into(),
+                collection: "actuators".into(),
+                id: "a1".into(),
+                value: Some(json!({"name": "Base Motor"})),
+            },
+            &d,
+        );
+        assert_eq!(s, "Simulation 1: added actuator Base Motor");
     }
 
     #[test]

@@ -545,3 +545,31 @@ textarea.ps-code, .ps-code textarea { font-family: var(--font-mono); font-size: 
 .ps-legend-label { font-size: 12px; line-height: 1.3; font-weight: var(--weight-medium); }
 .ps-legend-examples { font-size: 11px; line-height: 1.3; color: var(--text-secondary); }
 .ps-legend-foot { margin: var(--sp-1_5) 0 0; font-size: 11px; line-height: 1.3; color: var(--text-secondary); }
+
+/* Closed-loop Simulation feedback popover in the Component status bar (StudioStatus.tsx). */
+.ps-sim-pop { min-width: 280px; max-width: 340px; }
+.ps-sim-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ps-sim-card {
+  display: flex; flex-direction: column; gap: var(--sp-1_5);
+  padding: var(--sp-2);
+  border: 1px solid var(--border-subtle); border-radius: var(--r-md);
+  background: var(--bg-panel);
+}
+.ps-sim-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+.ps-sim-names { display: flex; flex-direction: column; min-width: 0; }
+.ps-sim-title { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--text); }
+.ps-sim-sub { font-size: var(--text-xs); color: var(--text-secondary); }
+.ps-sim-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1_5); }
+.ps-sim-links { display: flex; flex-direction: column; gap: var(--sp-1_5); padding-top: var(--sp-1); border-top: 1px solid var(--border-subtle); }
+.ps-sim-link { display: flex; flex-direction: column; gap: var(--sp-0_5); }
+.ps-sim-kv { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--text-xs); color: var(--text-secondary); }
+.ps-sim-link-name { font-weight: var(--weight-medium); color: var(--text); }
+.ps-sim-joint { padding-left: var(--sp-2); }
+.ps-sim-val { color: var(--text); white-space: nowrap; }
+.ps-sim-warn {
+  display: flex; align-items: flex-start; gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-1_5);
+  border-radius: var(--r-sm); border: 1px solid var(--warning); background: var(--warning-soft);
+  font-size: var(--text-xs); color: var(--text);
+}
+.ps-sim-empty { margin: 0; font-size: var(--text-xs); color: var(--text-secondary); }

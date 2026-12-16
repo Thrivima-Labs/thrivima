@@ -11,6 +11,7 @@ use crate::auth::{authenticate, bearer_token, cookie_token};
 use crate::error::{ApiError, ApiResult};
 use crate::perm::{Access, Role};
 use crate::session::{Edit, Outbound, Participant, SessionError};
+use crate::sim_hub::SimRoomKey;
 use crate::store::{access, docs, vcs};
 use crate::util::user_color;
 use crate::vcs::summary::clean_label;
@@ -33,6 +34,8 @@ use tokio::sync::{mpsc, oneshot};
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 const PRESENCE_PER_SEC: u32 = 30;
+const SIM_STATE_PER_SEC: u32 = 60;
+const MAX_SIM_TAB_LEN: usize = 128;
 
 #[derive(Deserialize)]
 pub struct WsQ {
@@ -71,6 +74,43 @@ enum ClientMsg {
         data: Value,
     },
     Ping,
+    SimJoin {
+        tab: String,
+        #[serde(default)]
+        is_bridge: bool,
+    },
+    SimLeave {
+        tab: String,
+    },
+    SimRequestControl {
+        tab: String,
+    },
+    SimLeaveQueue {
+        tab: String,
+    },
+    SimReleaseControl {
+        tab: String,
+    },
+    SimStealControl {
+        tab: String,
+    },
+    SimConfig {
+        tab: String,
+        max_spectators: u32,
+    },
+    SimState {
+        tab: String,
+        seq: u64,
+        payload: Value,
+    },
+    SimStateAck {
+        tab: String,
+        seq: u64,
+    },
+    SimControl {
+        tab: String,
+        action: Value,
+    },
 }
 
 /// Cookie-authenticated sockets must come from an allowed origin (or the
@@ -261,23 +301,46 @@ const ACCOUNT_RECHECK: Duration = Duration::from_secs(30);
 struct Limiter {
     window: Instant,
     count: u32,
+    max_per_sec: u32,
 }
 
 impl Limiter {
+    fn new(max_per_sec: u32) -> Self {
+        Self {
+            window: Instant::now(),
+            count: 0,
+            max_per_sec,
+        }
+    }
+
     fn allow(&mut self) -> bool {
         if self.window.elapsed() >= Duration::from_secs(1) {
             self.window = Instant::now();
             self.count = 0;
         }
         self.count += 1;
-        self.count <= PRESENCE_PER_SEC
+        self.count <= self.max_per_sec
     }
 }
 
-fn reject(cseq: u64, e: &SessionError) -> Utf8Bytes {
-    json!({ "t": "reject", "cseq": cseq, "error": e.to_string() })
-        .to_string()
-        .into()
+fn reject(cseq: u64, e: &SessionError) -> Arc<Utf8Bytes> {
+    Arc::new(
+        json!({ "t": "reject", "cseq": cseq, "error": e.to_string() })
+            .to_string()
+            .into(),
+    )
+}
+
+fn sim_error(tab: &str, msg: &str) -> Arc<Utf8Bytes> {
+    Arc::new(
+        json!({ "t": "sim_error", "tab": tab, "error": msg })
+            .to_string()
+            .into(),
+    )
+}
+
+fn valid_sim_tab(tab: &str) -> bool {
+    !tab.is_empty() && tab.len() <= MAX_SIM_TAB_LEN
 }
 
 const WS_GZIP_THRESHOLD: usize = 16 * 1024;
@@ -327,7 +390,7 @@ async fn connection(
     };
     let client = joined.client;
     let mut recheck_rx = joined.recheck;
-    let (local_tx, mut local_rx) = mpsc::channel::<Utf8Bytes>(64);
+    let (local_tx, mut local_rx) = mpsc::channel::<Arc<Utf8Bytes>>(64);
     let (writer_done_tx, mut writer_done_rx) = oneshot::channel::<()>();
 
     let hub = st.hub.clone();
@@ -348,7 +411,7 @@ async fn connection(
             let (text, close_after) = tokio::select! {
                 biased;
                 m = local_rx.recv() => match m {
-                    Some(t) => (t, false),
+                    Some(t) => ((*t).clone(), false),
                     None => break,
                 },
                 r = rx.recv() => match r {
@@ -387,10 +450,9 @@ async fn connection(
         let _ = sink.close().await;
     });
 
-    let mut limiter = Limiter {
-        window: Instant::now(),
-        count: 0,
-    };
+    let mut limiter = Limiter::new(PRESENCE_PER_SEC);
+    let mut sim_state_limiter = Limiter::new(SIM_STATE_PER_SEC);
+    let mut current_can_edit = access.can_edit();
     // Re-check permissions periodically and on live ACL/share/account events:
     // idle watchers must stop receiving edits and revoked editors cannot write.
     let mut recheck = tokio::time::interval_at(
@@ -406,18 +468,34 @@ async fn connection(
                 if r.is_err() {
                     break;
                 }
-                if let Err(reason) = recheck_access(&st, &doc_id, &auth).await {
-                    let m = json!({ "t": "error", "error": reason });
-                    let _ = local_tx.send(m.to_string().into()).await;
-                    break;
+                match recheck_access(&st, &doc_id, &auth).await {
+                    Ok(a) => {
+                        if a.can_edit() != current_can_edit {
+                            current_can_edit = a.can_edit();
+                            st.sim_hub.update_can_edit(&doc_id, &branch_id, client, current_can_edit);
+                        }
+                    }
+                    Err(reason) => {
+                        let m = json!({ "t": "error", "error": reason });
+                        let _ = local_tx.send(Arc::new(m.to_string().into())).await;
+                        break;
+                    }
                 }
                 continue;
             }
             _ = recheck.tick() => {
-                if let Err(reason) = recheck_access(&st, &doc_id, &auth).await {
-                    let m = json!({ "t": "error", "error": reason });
-                    let _ = local_tx.send(m.to_string().into()).await;
-                    break;
+                match recheck_access(&st, &doc_id, &auth).await {
+                    Ok(a) => {
+                        if a.can_edit() != current_can_edit {
+                            current_can_edit = a.can_edit();
+                            st.sim_hub.update_can_edit(&doc_id, &branch_id, client, current_can_edit);
+                        }
+                    }
+                    Err(reason) => {
+                        let m = json!({ "t": "error", "error": reason });
+                        let _ = local_tx.send(Arc::new(m.to_string().into())).await;
+                        break;
+                    }
                 }
                 continue;
             }
@@ -438,7 +516,7 @@ async fn connection(
             Ok(v) => v,
             Err(e) => {
                 let m = json!({ "t": "error", "error": format!("invalid JSON: {e}") });
-                let _ = local_tx.send(m.to_string().into()).await;
+                let _ = local_tx.send(Arc::new(m.to_string().into())).await;
                 continue;
             }
         };
@@ -452,7 +530,7 @@ async fn connection(
                     }
                     None => json!({ "t": "error", "error": format!("invalid message: {e}") }),
                 };
-                let _ = local_tx.send(m.to_string().into()).await;
+                let _ = local_tx.send(Arc::new(m.to_string().into())).await;
                 continue;
             }
         };
@@ -500,16 +578,113 @@ async fn connection(
                 continue;
             }
             ClientMsg::Ping => {
-                let _ = local_tx.send(r#"{"t":"pong"}"#.into()).await;
+                let _ = local_tx.send(Arc::new(r#"{"t":"pong"}"#.into())).await;
+                continue;
+            }
+            ClientMsg::SimJoin { tab, is_bridge } => {
+                if !valid_sim_tab(&tab) {
+                    let _ = local_tx.send(sim_error(&tab, "invalid tab id")).await;
+                    continue;
+                }
+                let key = SimRoomKey::new(&doc_id, &branch_id, tab);
+                st.sim_hub.join(
+                    key,
+                    client,
+                    who.clone(),
+                    current_can_edit,
+                    local_tx.clone(),
+                    is_bridge,
+                );
+                continue;
+            }
+            ClientMsg::SimLeave { tab } => {
+                if valid_sim_tab(&tab) {
+                    let key = SimRoomKey::new(&doc_id, &branch_id, tab);
+                    st.sim_hub.leave(&key, client);
+                }
+                continue;
+            }
+            ClientMsg::SimRequestControl { tab } => {
+                if valid_sim_tab(&tab) {
+                    let key = SimRoomKey::new(&doc_id, &branch_id, &tab);
+                    if let Err(err) = st.sim_hub.request_control(&key, client) {
+                        let _ = local_tx.send(sim_error(&tab, err)).await;
+                    }
+                }
+                continue;
+            }
+            ClientMsg::SimLeaveQueue { tab } => {
+                if valid_sim_tab(&tab) {
+                    let key = SimRoomKey::new(&doc_id, &branch_id, tab);
+                    st.sim_hub.leave_queue(&key, client);
+                }
+                continue;
+            }
+            ClientMsg::SimReleaseControl { tab } => {
+                if valid_sim_tab(&tab) {
+                    let key = SimRoomKey::new(&doc_id, &branch_id, tab);
+                    st.sim_hub.release_control(&key, client);
+                }
+                continue;
+            }
+            ClientMsg::SimStealControl { tab } => {
+                if valid_sim_tab(&tab) {
+                    let key = SimRoomKey::new(&doc_id, &branch_id, &tab);
+                    if let Err(err) = st.sim_hub.steal_control(&key, client) {
+                        let _ = local_tx.send(sim_error(&tab, err)).await;
+                    }
+                }
+                continue;
+            }
+            ClientMsg::SimConfig {
+                tab,
+                max_spectators,
+            } => {
+                if valid_sim_tab(&tab) {
+                    let key = SimRoomKey::new(&doc_id, &branch_id, &tab);
+                    if let Err(err) = st.sim_hub.set_max_spectators(&key, client, max_spectators) {
+                        let _ = local_tx.send(sim_error(&tab, err)).await;
+                    }
+                }
+                continue;
+            }
+            ClientMsg::SimState { tab, seq, payload } => {
+                if valid_sim_tab(&tab) && sim_state_limiter.allow() {
+                    let key = SimRoomKey::new(&doc_id, &branch_id, tab);
+                    st.sim_hub.publish_state(&key, client, payload, seq);
+                }
+                continue;
+            }
+            ClientMsg::SimStateAck { tab, seq } => {
+                if valid_sim_tab(&tab) {
+                    let key = SimRoomKey::new(&doc_id, &branch_id, tab);
+                    st.sim_hub.ack_state(&key, client, seq);
+                }
+                continue;
+            }
+            ClientMsg::SimControl { tab, action } => {
+                if valid_sim_tab(&tab) {
+                    let key = SimRoomKey::new(&doc_id, &branch_id, &tab);
+                    if let Err(err) = st.sim_hub.send_control(&key, client, action) {
+                        let _ = local_tx.send(sim_error(&tab, err)).await;
+                    }
+                }
                 continue;
             }
         };
         // Re-check live permissions right before applying any write.
         let access = match recheck_access(&st, &doc_id, &auth).await {
-            Ok(a) => a,
+            Ok(a) => {
+                if a.can_edit() != current_can_edit {
+                    current_can_edit = a.can_edit();
+                    st.sim_hub
+                        .update_can_edit(&doc_id, &branch_id, client, current_can_edit);
+                }
+                a
+            }
             Err(reason) => {
                 let m = json!({ "t": "error", "error": reason });
-                let _ = local_tx.send(m.to_string().into()).await;
+                let _ = local_tx.send(Arc::new(m.to_string().into())).await;
                 break;
             }
         };
@@ -539,7 +714,7 @@ async fn connection(
                     "op_id": op_id,
                     "duplicate": true,
                 });
-                let _ = local_tx.send(ack.to_string().into()).await;
+                let _ = local_tx.send(Arc::new(ack.to_string().into())).await;
             }
             Ok(_) => {}
             Err(e) => {
@@ -547,6 +722,9 @@ async fn connection(
             }
         }
     }
+    // Leave simulation rooms BEFORE dropping local_tx so sim_hub releases its
+    // cloned sender and the writer task sees local_rx close cleanly.
+    st.sim_hub.leave_branch(&doc_id, &branch_id, client);
     // Closing the local queue ends the writer once it has flushed it.
     drop(local_tx);
     st.hub.leave(&branch_id, client).await;
@@ -567,7 +745,7 @@ fn sanitize_presence(mut data: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::sanitize_presence;
+    use super::{sanitize_presence, ClientMsg};
     use serde_json::json;
 
     #[test]
@@ -579,5 +757,72 @@ mod tests {
             "selection": ["face:1", "edge:2"]
         }));
         assert_eq!(out, json!({ "tab": "t1", "camera": [0, 0, 0, 100, 0, 1] }));
+    }
+
+    #[test]
+    fn sim_client_messages_deserialize() {
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(json!({"t": "sim_join", "tab": "s1"})).unwrap(),
+            ClientMsg::SimJoin { ref tab, is_bridge: false } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(
+                json!({"t": "sim_join", "tab": "s1", "is_bridge": true})
+            )
+            .unwrap(),
+            ClientMsg::SimJoin { ref tab, is_bridge: true } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(json!({"t": "sim_leave", "tab": "s1"})).unwrap(),
+            ClientMsg::SimLeave { ref tab } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(json!({"t": "sim_request_control", "tab": "s1"}))
+                .unwrap(),
+            ClientMsg::SimRequestControl { ref tab } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(json!({"t": "sim_leave_queue", "tab": "s1"}))
+                .unwrap(),
+            ClientMsg::SimLeaveQueue { ref tab } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(json!({"t": "sim_release_control", "tab": "s1"}))
+                .unwrap(),
+            ClientMsg::SimReleaseControl { ref tab } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(json!({"t": "sim_steal_control", "tab": "s1"}))
+                .unwrap(),
+            ClientMsg::SimStealControl { ref tab } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(
+                json!({"t": "sim_config", "tab": "s1", "max_spectators": 12})
+            )
+            .unwrap(),
+            ClientMsg::SimConfig { ref tab, max_spectators: 12 } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(
+                json!({"t": "sim_state", "tab": "s1", "seq": 7, "payload": {"qpos": [0.1]}})
+            )
+            .unwrap(),
+            ClientMsg::SimState { ref tab, seq: 7, .. } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(
+                json!({"t": "sim_state_ack", "tab": "s1", "seq": 7})
+            )
+            .unwrap(),
+            ClientMsg::SimStateAck { ref tab, seq: 7 } if tab == "s1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(
+                json!({"t": "sim_control", "tab": "s1", "action": {"cmd": "play"}})
+            )
+            .unwrap(),
+            ClientMsg::SimControl { ref tab, .. } if tab == "s1"
+        ));
     }
 }

@@ -53,7 +53,7 @@ export const ASSISTANT_CORE: ReadonlySet<string> = new Set([
   "add_extrude", "add_revolve", "add_sweep", "add_loft", "add_fillet", "add_chamfer", "add_shell", "add_hole", "add_thread",
   "add_linear_pattern", "add_circular_pattern", "add_mirror", "add_boolean", "add_transform", "add_plane",
   // one-step shortcuts (ai/tools.ts), parts and the app
-  "create_box", "create_hole", "set_part", "list_commands", "run_command",
+  "create_box", "create_hole", "set_part", "list_commands", "run_command", "open_tab",
 ]);
 
 /** Below this much declared JSON a request declares everything: the split only pays on big toolsets. */

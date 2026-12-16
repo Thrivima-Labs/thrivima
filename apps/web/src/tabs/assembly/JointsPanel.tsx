@@ -37,6 +37,14 @@ export interface Pose {
   order?: string;
 }
 
+export interface SimJointPeakInfo {
+  peak_torque: number;
+  rated_effort?: number;
+  saturated: boolean;
+  simTabId: string;
+  stale?: boolean;
+}
+
 export interface JointsPanelProps {
   joints: JointView[];
   poses: Pose[];
@@ -71,6 +79,10 @@ export interface JointsPanelProps {
   onFreeOthers?: (free: boolean) => void;
   /** Sweep the joint both ways and say how far it goes before the mechanism jams (find_joint_limits). */
   onFindLimits?: (j: JointView) => void;
+  /** Simulated peak joint torques keyed by mate id or name, from a linked Simulation tab. */
+  simJointPeaks?: Record<string, SimJointPeakInfo>;
+  /** Open the linked Simulation tab when a joint's torque badge is clicked. */
+  onOpenSim?: (simTabId: string) => void;
 }
 
 /** The range a slider covers: the limits, else a turn or ±100 mm. */
@@ -170,6 +182,7 @@ export function JointsPanel(p: JointsPanelProps) {
           const label = `${j.mate.name} ${j.rotation ? "angle" : "position"}`;
           const dir = directionText(j.rotation);
           const dirId = `dt-joint-dir-${j.mate.id}`;
+          const simPeak = p.simJointPeaks?.[j.mate.id] ?? p.simJointPeaks?.[j.mate.name];
           return (
             <li key={j.mate.id} className={`dt-joint${j.atLimit ? " is-at-limit" : ""}`} data-joint={j.mate.id} data-value={Math.round(j.value * 100) / 100}
               data-calibration={j.calibration ?? undefined}
@@ -191,6 +204,23 @@ export function JointsPanel(p: JointsPanelProps) {
                 {j.atLimit && (
                   <Tooltip content="This joint is at one of its limits">
                     <span className="dt-joint-limit-flag"><CircleAlert size={14} strokeWidth={1.75} absoluteStrokeWidth aria-hidden="true" />{phrase("At limit")}</span>
+                  </Tooltip>
+                )}
+                {simPeak && (
+                  <Tooltip
+                    content={
+                      simPeak.saturated
+                        ? `Simulated peak torque saturated: ${simPeak.peak_torque.toFixed(1)} N·m${simPeak.rated_effort != null ? ` / ${simPeak.rated_effort.toFixed(1)} N·m` : ""}. Click to open Simulation.`
+                        : `Simulated peak torque: ${simPeak.peak_torque.toFixed(1)} N·m${simPeak.rated_effort != null ? ` / ${simPeak.rated_effort.toFixed(1)} N·m` : ""}${simPeak.stale ? " (CAD changed)" : ""}. Click to open Simulation.`
+                    }
+                  >
+                    <button
+                      type="button"
+                      className={`dt-joint-sim-badge num${simPeak.saturated ? " is-saturated" : simPeak.stale ? " is-stale" : ""}`}
+                      onClick={() => p.onOpenSim?.(simPeak.simTabId)}
+                    >
+                      {simPeak.saturated ? `Sat! ${simPeak.peak_torque.toFixed(1)} N·m` : `${simPeak.peak_torque.toFixed(1)} N·m`}
+                    </button>
                   </Tooltip>
                 )}
                 {p.onSetZero && p.onCalibration && <ZeroPopover j={j} editReason={p.editReason} onSetZero={p.onSetZero} onCalibration={p.onCalibration} />}

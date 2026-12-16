@@ -28,7 +28,7 @@ export default defineConfig({
     },
   },
   worker: { format: "es" },
-  optimizeDeps: { exclude: ["manifold-3d", "@graphicad/wasm"] },
+  optimizeDeps: { exclude: ["manifold-3d", "@graphicad/wasm", "@mujoco/mujoco"] },
   server: {
     fs: { allow: ["../.."] },
     // Dev: forward API and WebSocket traffic to gc-server (cargo run -p gc-server).

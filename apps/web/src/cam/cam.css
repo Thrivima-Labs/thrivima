@@ -8,6 +8,10 @@
   display: flex;
 }
 
+.cam-canvas:has(> .cam-sim) > .ai-launcher {
+  bottom: calc(var(--sp-4) + 128px);
+}
+
 .cam-canvas-hint {
   position: absolute;
   left: 50%;

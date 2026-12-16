@@ -144,6 +144,14 @@ const LANGUAGE_SRC = /^src\/i18n\/(?:messages|phrases)\/([A-Za-z-]+)\.ts$/;
 // so it is counted per language too, against its own budget.
 const LEARN_BUDGET = 384 * 1024;
 const LEARN_SRC = /^src\/i18n\/learn\/([A-Za-z-]+)\.ts$/;
+// Physics Simulation tab & MuJoCo 4.1 WASM runtime (src/tabs/sim/, src/ai/agent/sim/,
+// @mujoco/mujoco's mujoco.wasm): strictly opt-in and downloaded only when a user opens
+// a Simulation tab or asks the AI Assistant to run_physics_sim. Counted against its own
+// budget so the ~1.65 MiB gzipped MuJoCo WASM binary is tracked transparently without
+// inflating the core lazy budget or touching first load (<= 1.80 MiB of 3.00 MiB).
+const SIM_WASM_BUDGET = 2.0 * MiB;
+const SIM_SRC = /^src\/(?:tabs|ai\/agent)\/sim\//;
+const SIM_ASSET = /^(?:mujoco-[^/]+\.wasm|simWorker-[^/]+\.js)$/;
 
 // Routes after the shell: the lazy chunk(s) by module name and what they fetch at once.
 const ROUTES = [
@@ -254,7 +262,16 @@ for (const [k, v] of Object.entries(manifest)) {
 const learnRows = [...learnByLang].map(([code, files]) => ({ code, files: [...files], bytes: [...files].reduce((n, f) => n + gz(f), 0) })).sort((a, b) => b.bytes - a.bytes);
 const languageRows = [...languages].map(([code, files]) => ({ code, files: [...files], bytes: [...files].reduce((n, f) => n + gz(f), 0) })).sort((a, b) => b.bytes - a.bytes);
 const languageFiles = new Set([...languageRows, ...learnRows].flatMap((l) => l.files));
-const lazy = allFiles.filter((f) => !reached.has(f) && !admin.has(f) && !languageFiles.has(f));
+// Opt-in Physics Simulation / MuJoCo 4.1 WASM chunks & assets (never on first load).
+const sim = new Set([
+  ...Object.entries(manifest)
+    .filter(([k]) => SIM_SRC.test(k))
+    .flatMap(([, v]) => [v.file, ...(v.css ?? []), ...(v.assets ?? [])])
+    .filter((f) => !reached.has(f)),
+  ...allFiles.filter((f) => !reached.has(f) && SIM_ASSET.test(f.slice("assets/".length))),
+]);
+const simBytes = [...sim].reduce((n, f) => n + gz(f), 0);
+const lazy = allFiles.filter((f) => !reached.has(f) && !admin.has(f) && !languageFiles.has(f) && !sim.has(f));
 const lazyBytes = lazy.reduce((n, f) => n + gz(f), 0);
 const worst = routes.reduce((a, b) => (b.bytes > a.bytes ? b : a));
 const shellBytes = [...shell].reduce((n, f) => n + gz(f), 0);
@@ -264,7 +281,7 @@ const mib = (n) => `${(n / MiB).toFixed(2)} MiB`;
 const short = (f) => f.slice("assets/".length);
 if (opts.has("--json")) {
   const rows = (files) => files.map((f) => [short(f), gz(f)]);
-  console.log(JSON.stringify({ shell: shellBytes, routes: routes.map(({ name, bytes, files }) => ({ name, bytes, files: rows(files) })), lazy: { bytes: lazyBytes, files: rows(lazy) }, admin: { bytes: adminBytes, files: rows([...admin]) }, languages: languageRows.map((l) => ({ code: l.code, bytes: l.bytes, files: rows(l.files) })), learn: learnRows.map((l) => ({ code: l.code, bytes: l.bytes, files: rows(l.files) })), budget: { firstLoad: FIRST_LOAD_BUDGET, lazy: LAZY_BUDGET, admin: ADMIN_BUDGET, language: LANGUAGE_BUDGET, learn: LEARN_BUDGET } }, null, 2));
+  console.log(JSON.stringify({ shell: shellBytes, routes: routes.map(({ name, bytes, files }) => ({ name, bytes, files: rows(files) })), lazy: { bytes: lazyBytes, files: rows(lazy) }, sim: { bytes: simBytes, files: rows([...sim]) }, admin: { bytes: adminBytes, files: rows([...admin]) }, languages: languageRows.map((l) => ({ code: l.code, bytes: l.bytes, files: rows(l.files) })), learn: learnRows.map((l) => ({ code: l.code, bytes: l.bytes, files: rows(l.files) })), budget: { firstLoad: FIRST_LOAD_BUDGET, lazy: LAZY_BUDGET, simWasm: SIM_WASM_BUDGET, admin: ADMIN_BUDGET, language: LANGUAGE_BUDGET, learn: LEARN_BUDGET } }, null, 2));
 } else {
   const top = opts.has("--verbose") ? Infinity : 8;
   const largest = (files) => files.map((f) => [gz(f), f]).sort((a, b) => b[0] - a[0]).slice(0, top);
@@ -278,12 +295,17 @@ if (opts.has("--json")) {
   }
   console.log(`lazy (on demand): ${mib(lazyBytes)} in ${lazy.length} files`);
   list(lazy);
+  if (simBytes > 0) {
+    console.log(`sim / MuJoCo WASM (opt-in, on demand): ${mib(simBytes)} in ${sim.size} files`);
+    list([...sim]);
+  }
   console.log(`languages (one per user, on demand): ${languageRows.map((l) => `${l.code} ${kib(l.bytes).trim()}`).join(" · ") || "none"}`);
   console.log(`Learn text (one per user, when Learn opens): ${learnRows.map((l) => `${l.code} ${kib(l.bytes).trim()}`).join(" · ") || "none"}`);
   console.log("");
   for (const r of routes) console.log(`first load, ${`${r.name}:`.padEnd(17)}${mib(r.bytes)} gzipped`);
+  const simSummary = simBytes > 0 ? ` · sim/MuJoCo ${mib(simBytes)} (budget ${mib(SIM_WASM_BUDGET)})` : "";
   const adminSummary = adminBytes > 0 ? ` · admin console ${kib(adminBytes).trim()} (budget ${kib(ADMIN_BUDGET).trim()})` : "";
-  console.log(`first load: ${mib(worst.bytes)} gzipped (${worst.name}; budget ${mib(FIRST_LOAD_BUDGET)}) · lazy ${mib(lazyBytes)} (budget ${mib(LAZY_BUDGET)})${adminSummary} · largest language ${kib(languageRows[0]?.bytes ?? 0).trim()} (budget ${kib(LANGUAGE_BUDGET).trim()}) · largest Learn text ${kib(learnRows[0]?.bytes ?? 0).trim()} (budget ${kib(LEARN_BUDGET).trim()})`);
+  console.log(`first load: ${mib(worst.bytes)} gzipped (${worst.name}; budget ${mib(FIRST_LOAD_BUDGET)}) · lazy ${mib(lazyBytes)} (budget ${mib(LAZY_BUDGET)})${simSummary}${adminSummary} · largest language ${kib(languageRows[0]?.bytes ?? 0).trim()} (budget ${kib(LANGUAGE_BUDGET).trim()}) · largest Learn text ${kib(learnRows[0]?.bytes ?? 0).trim()} (budget ${kib(LEARN_BUDGET).trim()})`);
 }
 let over = false;
 if (worst.bytes > FIRST_LOAD_BUDGET) {
@@ -292,6 +314,10 @@ if (worst.bytes > FIRST_LOAD_BUDGET) {
 }
 if (lazyBytes > LAZY_BUDGET) {
   console.error(`lazy budget exceeded: ${mib(lazyBytes)}`);
+  over = true;
+}
+if (simBytes > SIM_WASM_BUDGET) {
+  console.error(`sim / MuJoCo WASM budget exceeded: ${mib(simBytes)}`);
   over = true;
 }
 for (const l of languageRows) {

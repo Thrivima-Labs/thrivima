@@ -57,6 +57,7 @@ import { SheetCanvas, useSheetView } from "./SheetCanvas";
 import { publishVerdictBand, type VerdictCell } from "../shell/verdictBand";
 import { useAgentSurfacePanel } from "../ai/AssistantPanel";
 import { drawingSurface, type DrawingSurfaceHost } from "../ai/agent/drawing/surface";
+import { VoiceLauncher } from "../ai/voice/VoiceLauncher";
 import { SheetOverlay, type OverlayPreview } from "./SheetOverlay";
 import { sheetProps } from "./titleProps";
 
@@ -2019,6 +2020,7 @@ export function DrawingStudio({ session, tabId, docId, views: serverViews, regen
         </ResizableDock>
       }
       canvas={
+        <>
         <SheetCanvas api={sheetView} width={w} height={h} label={`${sheet.name}, ${sizeLabel(sheet.size)} sheet`}
           overlay={tool !== "select" ? <ToolChip tool={tool} picks={picks.length} onDone={doneTool} onClear={() => setPicks([])} onFinish={(tool === "stepped_section" || outlineTool) && finishReason == null ? finishCut : undefined} /> : null}>
           <div ref={wrap} className={`sheet-wrap tool-${tool} ${hoverPick || hoverHit ? "is-over" : ""} ${hoverHandle || annDrag ? "is-on-handle" : ""}`} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
@@ -2044,6 +2046,8 @@ export function DrawingStudio({ session, tabId, docId, views: serverViews, regen
             )}
           </div>
         </SheetCanvas>
+        <VoiceLauncher drawing={false} />
+        </>
       }
       right={
         <aside className="studio-props dt-props" aria-label={phrase("Properties")}>

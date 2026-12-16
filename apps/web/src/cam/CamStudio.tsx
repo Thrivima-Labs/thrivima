@@ -48,6 +48,7 @@ import { setupSheetHtml } from "./setupSheet";
 import { publishVerdictBand, type VerdictCell } from "../shell/verdictBand";
 import { useAgentSurfacePanel } from "../ai/AssistantPanel";
 import { camSurface, type CamSurfaceHost } from "../ai/agent/cam/surface";
+import { VoiceLauncher } from "../ai/voice/VoiceLauncher";
 import "./cam.css";
 
 export interface CamTabProps {
@@ -1142,6 +1143,7 @@ export function CamStudio({ session, tabId, theme, navPreset, mode, docId, branc
           <Viewport ref={viewport} bodies={bodies} hidden={hidden} selected={EMPTY} pickFilter={picking ? new Set(["face"]) : "none"} pickingEnabled={picking}
             onPick={(h) => onPick(h)} onContextMenu={(_h, at) => openContextMenuAt(at.x, at.y, canvasMenu())}
             navPreset={navPreset} theme={theme} onReady={setOverlay} showViewControls originPlanes="never" />
+          <VoiceLauncher drawing={false} ptt={!simulating} />
           {!setups.length && <div className="cam-canvas-hint" role="note">{phrase("Add a setup to start: choose a part, then the stock it is cut from.")}</div>}
           {draft?.kind === "op" && (
             <OpDialog op={draft.op} icon={OP_ICONS[draft.op.kind]} editing={!draft.isNew} tools={toolChoices.filter((t) => (OP_KINDS.find((k) => k.kind === draft.op.kind)?.tools ?? []).includes(t.tool.kind))}

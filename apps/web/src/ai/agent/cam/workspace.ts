@@ -12,6 +12,7 @@ import { readAttachmentTools, type ChatAttachment } from "../attachments";
 import type { ChangeSummary } from "../changes";
 import type { AgentWorkspace } from "../loop";
 import { collectionTxHost, summarizeCollectionChanges } from "../tabHost";
+import { openTabTool } from "../openTabTool";
 import { docTools } from "../toolset";
 import { AgentTransaction } from "../transaction";
 
@@ -55,7 +56,7 @@ You are talking with the user out loud while they look at their Manufacture (CAM
 - Numbers you heard may be misheard: when a tool size, speed, feed or depth sounds unusual, confirm it before applying.
 - Act with the CAM tools, then say what you did in one sentence. Only say it is done when the tool returned ok.
 - Before deleting an operation with delete_cam_operation, say which operation you will delete and wait for the user to say yes.
-- Use start_simulation_animation or open_post_processor when asked to animate stock removal or post G-code.`;
+- Use start_simulation_animation or open_post_processor when asked to animate stock removal or post G-code, and open_tab to switch to another tab.`;
 
 const CAM_VOICE_OFF = /^(list_tabs|list_attachments|read_attachment|import_tool_library)$/;
 export const camVoiceTool = (name: string) => !CAM_VOICE_OFF.test(name);
@@ -178,6 +179,7 @@ export async function camWorkspace(h: CamAgentHost, o: { signal?: AbortSignal; a
         return { ok: true, summary: "Opening the Post Process dialog." };
       },
     },
+    openTabTool({ doc: () => tx.doc(), currentTabId: h.tabId, after }),
   ];
 
   const tools = [...docTools(tx).filter((t) => CAM_TOOLS.has(t.name)), ...camExtra, ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx)];

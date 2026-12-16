@@ -54,7 +54,11 @@ pub fn flatten(doc: &Document) -> Flat {
             TabKind::Scad(s) => {
                 m.insert(format!("{p}/source"), json!(s.source));
             }
-            TabKind::Assembly(d) | TabKind::Drawing(d) | TabKind::Bom(d) | TabKind::Cam(d) => {
+            TabKind::Assembly(d)
+            | TabKind::Drawing(d)
+            | TabKind::Bom(d)
+            | TabKind::Cam(d)
+            | TabKind::Sim(d) => {
                 for (c, items) in &d.collections {
                     for (id, v) in items {
                         m.insert(format!("{p}/data/{}/{}", esc(c), esc(id)), v.clone());
@@ -145,7 +149,9 @@ pub fn unflatten(flat: &Flat, meta: &Document) -> Result<Document, String> {
                     .get("type")
                     .and_then(Value::as_str)
                     .ok_or_else(|| format!("value at `{path}` must be {{\"type\": ...}}"))?;
-                if !["part_studio", "scad", "assembly", "drawing", "bom", "cam"].contains(&k) {
+                if !["part_studio", "scad", "assembly", "drawing", "bom", "cam", "sim"]
+                    .contains(&k)
+                {
                     return Err(format!("unknown tab type `{k}` at `{path}`"));
                 }
                 t.kind = Some(k.to_string());
@@ -223,6 +229,8 @@ pub fn unflatten(flat: &Flat, meta: &Document) -> Result<Document, String> {
             TabKind::Bom(data())
         } else if kind == "cam" {
             TabKind::Cam(data())
+        } else if kind == "sim" {
+            TabKind::Sim(data())
         } else {
             let mut ps = PartStudio {
                 variables: t.variables,
@@ -747,5 +755,46 @@ mod tests {
         assert_eq!(c.collections["operations"].len(), 2);
         assert_eq!(c.collections["operations"]["op1"]["name"], "Face 1");
         assert_eq!(c.collections["operations"]["op2"]["name"], "Contour 1");
+    }
+
+    #[test]
+    fn sim_tab_merge_and_roundtrip() {
+        use gc_core::model::{DataTab, Tab};
+        fn acts_map(d: &mut Document) -> &mut BTreeMap<String, Value> {
+            let TabKind::Sim(s) = &mut d.tabs.get_mut("sim1").unwrap().kind else {
+                panic!()
+            };
+            s.collections.entry("actuators".into()).or_default()
+        }
+        let mut base = sample();
+        base.tabs.insert(
+            "sim1".into(),
+            Tab {
+                id: "sim1".into(),
+                name: "Simulation 1".into(),
+                order: "z".into(),
+                kind: TabKind::Sim(DataTab::default()),
+            },
+        );
+        assert_eq!(unflatten(&flatten(&base), &base).unwrap(), base);
+
+        let mut ours = base.clone();
+        acts_map(&mut ours).insert(
+            "a1".into(),
+            json!({ "id": "a1", "name": "Shoulder", "kp": 50 }),
+        );
+        let mut theirs = base.clone();
+        acts_map(&mut theirs).insert(
+            "a2".into(),
+            json!({ "id": "a2", "name": "Elbow", "kp": 30 }),
+        );
+        let r = merge3(&base, &ours, &theirs, &none()).unwrap();
+        assert!(r.conflicts.is_empty(), "{:?}", r.conflicts);
+        let TabKind::Sim(s) = &r.doc.tabs["sim1"].kind else {
+            panic!()
+        };
+        assert_eq!(s.collections["actuators"].len(), 2);
+        assert_eq!(s.collections["actuators"]["a1"]["name"], "Shoulder");
+        assert_eq!(s.collections["actuators"]["a2"]["name"], "Elbow");
     }
 }

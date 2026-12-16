@@ -12,9 +12,11 @@
  * Every item has a context menu (UX-B).
  */
 import { phrase } from "../i18n";
-import { Lightbulb } from "lucide-react";
-import { forwardRef, type ButtonHTMLAttributes, type ReactElement } from "react";
-import { ContextMenu, plural, Popover, StatusBar, StatusDivider, StatusItem, Tooltip, type LengthUnit, type MenuItem } from "../ui";
+import { Activity, AlertTriangle, ExternalLink, Gauge, Lightbulb } from "lucide-react";
+import { forwardRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
+import type { SimComponentFeedback, SimLinkFeedback } from "@graphicad/ai-core/src/sim";
+import { Badge, Button, ContextMenu, plural, Popover, StatusBar, StatusDivider, StatusItem, StatusMark, Tooltip, type LengthUnit, type MenuItem } from "../ui";
+import { formatSimComponentStatus, pickTopSimComponentLink } from "../tabs/sim/simCadFeedback";
 import type { Readout } from "./measure";
 import type { BreakdownView } from "./regenTiming";
 import { useLooking } from "../viewport/looking";
@@ -36,6 +38,14 @@ export interface StudioStatusProps {
   next: { label: string; run(): void } | null;
   /** The parts' total mass ("56.7 g"), and how many parts have no material yet. */
   mass?: { text: string; unweighed: number } | null;
+  /** MuJoCo simulation feedback for assemblies referencing this Component. */
+  simFeedback?: readonly SimComponentFeedback[];
+  /** Switch to another tab (linked Assembly or Simulation). */
+  onOpenTab?: (tabId: string) => void;
+  /** Write the peak MuJoCo load into this Component's FEA setup and open Stress (FEA). */
+  onTransferSimLoadToFea?: (fb: SimComponentFeedback, link: SimLinkFeedback) => void;
+  /** Why FEA load transfer is disabled (read-only or local mode), or null. */
+  feaTransferReason?: string | null;
   units: LengthUnit;
   menu(item: "rebuild" | "errors" | "selection" | "units" | "next"): MenuItem[];
   /**
@@ -100,6 +110,14 @@ export function StudioStatus(p: StudioStatusProps) {
             <StatusItem muted numeric title={p.mass.unweighed ? `Mass of the parts with a material; ${plural(p.mass.unweighed, "part has", "parts have")} none yet` : "Mass of every part"}>
               {p.mass.text}
             </StatusItem>
+          )}
+          {p.simFeedback && p.simFeedback.length > 0 && (
+            <SimFeedbackStatus
+              feedback={p.simFeedback}
+              onOpenTab={p.onOpenTab}
+              onTransferToFea={p.onTransferSimLoadToFea}
+              feaTransferReason={p.feaTransferReason}
+            />
           )}
           {p.previewing && <StatusItem tone="busy" muted>Previewing…</StatusItem>}
         </>
@@ -197,6 +215,182 @@ export function RebuildBreakdownTable({ timing }: { timing: BreakdownView }) {
         <ul className="ps-timing-notes">
           {timing.notes.map((n) => <li key={n}>{n}</li>)}
         </ul>
+      )}
+    </div>
+  );
+}
+
+/** Closed-loop MuJoCo simulation feedback popover in the Component status bar. */
+export function SimFeedbackStatus({
+  feedback,
+  onOpenTab,
+  onTransferToFea,
+  feaTransferReason,
+}: {
+  feedback: readonly SimComponentFeedback[];
+  onOpenTab?: (tabId: string) => void;
+  onTransferToFea?: (fb: SimComponentFeedback, link: SimLinkFeedback) => void;
+  feaTransferReason?: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const badge = formatSimComponentStatus(feedback);
+  if (!badge) return null;
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      side="top"
+      align="start"
+      label="Simulation feedback"
+      className="ps-sim-pop"
+      initialFocus={false}
+      trigger={
+        <TimeButton tip={badge.tooltip} className="ui-status-item is-action num ps-sim-status">
+          <StatusMark tone={badge.tone} />
+          <Activity className="ui-status-icon" size={14} strokeWidth={1.75} absoluteStrokeWidth aria-hidden="true" />
+          <span className="ui-status-text">{badge.label}</span>
+        </TimeButton>
+      }
+    >
+      <SimFeedbackContent
+        feedback={feedback}
+        onOpenTab={(id) => {
+          setOpen(false);
+          onOpenTab?.(id);
+        }}
+        onTransferToFea={
+          onTransferToFea
+            ? (fb, link) => {
+                setOpen(false);
+                onTransferToFea(fb, link);
+              }
+            : undefined
+        }
+        feaTransferReason={feaTransferReason}
+      />
+    </Popover>
+  );
+}
+
+/** Popover content exported separately so unit tests can render and assert it directly. */
+export function SimFeedbackContent({
+  feedback,
+  onOpenTab,
+  onTransferToFea,
+  feaTransferReason,
+}: {
+  feedback: readonly SimComponentFeedback[];
+  onOpenTab?: (tabId: string) => void;
+  onTransferToFea?: (fb: SimComponentFeedback, link: SimLinkFeedback) => void;
+  feaTransferReason?: string | null;
+}) {
+  const top = pickTopSimComponentLink(feedback);
+  const transferDisabledReason =
+    feaTransferReason ?? (!top ? "Run a batch simulation first to capture link loads" : null);
+
+  return (
+    <div className="ps-sim-body">
+      <div className="ui-caption">{phrase("Simulation feedback")}</div>
+      {feedback.map((fb) => (
+        <div key={fb.simTabId} className="ps-sim-card">
+          <div className="ps-sim-head">
+            <div className="ps-sim-names">
+              <span className="ps-sim-title">{fb.simTabName}</span>
+              <span className="ps-sim-sub">{fb.assemblyTabName}</span>
+            </div>
+            <Badge
+              size="sm"
+              tone={
+                fb.diverged || fb.tippedOver
+                  ? "danger"
+                  : fb.saturatedJoints.length > 0 || fb.stale
+                    ? "warning"
+                    : fb.runId
+                      ? "success"
+                      : "neutral"
+              }
+            >
+              {fb.diverged
+                ? "Diverged"
+                : fb.tippedOver
+                  ? "Tipped"
+                  : fb.saturatedJoints.length > 0
+                    ? "Saturated"
+                    : fb.stale
+                      ? "Stale"
+                      : fb.runId
+                        ? "Up to date"
+                        : "No run"}
+            </Badge>
+          </div>
+
+          <div className="ps-sim-actions">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={ExternalLink}
+              disabled={!onOpenTab}
+              disabledReason="Tab navigation unavailable"
+              onClick={() => onOpenTab?.(fb.assemblyTabId)}
+            >
+              Open Assembly
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={Activity}
+              disabled={!onOpenTab}
+              disabledReason="Tab navigation unavailable"
+              onClick={() => onOpenTab?.(fb.simTabId)}
+            >
+              Open Simulation
+            </Button>
+          </div>
+
+          {fb.links.length > 0 ? (
+            <div className="ps-sim-links">
+              {fb.links.map((lf) => (
+                <div key={lf.body} className="ps-sim-link">
+                  <div className="ps-sim-kv">
+                    <span className="ps-sim-link-name">{lf.part_name}</span>
+                    <span className="ps-sim-val num">{`${lf.peak_contact_force_n.toFixed(1)} N`}</span>
+                  </div>
+                  {lf.adjacent_joints.map((aj) => (
+                    <div key={aj.joint} className="ps-sim-kv ps-sim-joint">
+                      <span>{aj.joint}</span>
+                      <span className="ps-sim-val num">
+                        {`${aj.peak_torque.toFixed(2)} N·m`}
+                        {aj.saturated ? " (saturated)" : ""}
+                      </span>
+                    </div>
+                  ))}
+                  {lf.warnings.length > 0 && (
+                    <div className="ps-sim-warn">
+                      <AlertTriangle size={13} aria-hidden="true" />
+                      <span>{lf.warnings.join(" · ")}</span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="ps-sim-empty">Run a batch simulation to inspect contact forces and joint torques here.</p>
+          )}
+        </div>
+      ))}
+
+      {onTransferToFea && (
+        <Button
+          size="sm"
+          variant="primary"
+          icon={Gauge}
+          disabled={!!transferDisabledReason}
+          disabledReason={transferDisabledReason ?? ""}
+          onClick={() => top && onTransferToFea(top.fb, top.link)}
+        >
+          Transfer peak load to FEA
+        </Button>
       )}
     </div>
   );

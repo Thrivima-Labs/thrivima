@@ -12,6 +12,7 @@ import { readAttachmentTools, type ChatAttachment } from "../attachments";
 import type { ChangeSummary } from "../changes";
 import type { AgentWorkspace } from "../loop";
 import { collectionTxHost, summarizeCollectionChanges } from "../tabHost";
+import { openTabTool } from "../openTabTool";
 import { docTools } from "../toolset";
 import { AgentTransaction } from "../transaction";
 
@@ -56,7 +57,7 @@ const DRAWING_VOICE_RULES = `## Voice
 You are talking with the user out loud while they look at their 2D engineering drawing.
 - Answer in one or two short spoken sentences. Never read out ids, JSON or long lists; say sheet names, view names, dimensions and tolerances plainly.
 - Inspect the sheet first with get_drawing or get_view_edges before adding dimensions, GD&T, datums, sections or tables.
-- Act with the drawing tools (including add_bom_table, pmi_to_drawing, auto_dimension, review_drawing, switch_sheet), then say what you did in one sentence. Only say it is done when the tool returned ok.
+- Act with the drawing tools (including add_bom_table, pmi_to_drawing, auto_dimension, review_drawing, switch_sheet, open_tab), then say what you did in one sentence. Only say it is done when the tool returned ok.
 - Before deleting an annotation with delete_annotation, say what you will delete and wait for the user to say yes.`;
 
 const DRAWING_VOICE_OFF = /^(list_tabs|list_attachments|read_attachment)$/;
@@ -121,6 +122,7 @@ export async function drawingWorkspace(h: DrawingAgentHost, o: { signal?: AbortS
         return { ok: true, summary: `Showing sheet ${found.name ?? found.id}.` };
       },
     },
+    openTabTool({ doc: () => tx.doc(), currentTabId: h.tabId, after }),
   ];
   const tools = [...docTools(tx).filter((t) => DRAWING_TOOLS.has(t.name)), ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...viewTools];
   const byName = new Map(tools.map((t) => [t.name, t] as const));

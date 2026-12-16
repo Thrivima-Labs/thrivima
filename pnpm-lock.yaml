@@ -50,6 +50,9 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
+      '@mujoco/mujoco':
+        specifier: ^4.1.0
+        version: 4.1.0
       '@radix-ui/react-context-menu':
         specifier: 2.4.1
         version: 2.4.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -202,6 +205,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
+      '@mujoco/mujoco':
+        specifier: ^4.1.0
+        version: 4.1.0
       manifold-3d:
         specifier: ^3.5.4
         version: 3.5.4(@gltf-transform/core@4.5.1)(@gltf-transform/extensions@4.5.1)(@gltf-transform/functions@4.5.1(@types/node@26.6.6))(esbuild-wasm@0.27.7)
@@ -497,6 +503,9 @@ packages:
     resolution: {integrity: sha512-YjgdH65wZ9lQnzkVWerrR9FJR0JYhn3ahV7DJqDZVtIvR/kWv7XzFbMSIOFS/47+nWbZ5zFTRxsFhq0OX//SuA==}
     peerDependencies:
       three: '>= 0.159.0'
+
+  '@mujoco/mujoco@4.1.0':
+    resolution: {integrity: sha512-o24tXKVpfg/cxTam0mw5jijh8X76yz3HFaCWmrgdV+e1/7+Fd/09HD6QXlLssF0YHSg8JlEhcfUDDwjg5k3ZZA==}
 
   '@nodable/entities@3.1.0':
     resolution: {integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==}
@@ -2609,6 +2618,8 @@ snapshots:
     dependencies:
       promise-worker-transferable: 1.0.4
       three: 0.187.0
+
+  '@mujoco/mujoco@4.1.0': {}
 
   '@nodable/entities@3.1.0': {}
 

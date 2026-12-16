@@ -23,6 +23,7 @@ import { AssemblyTab } from "../../tabs/AssemblyTab";
 import { BomTab } from "../../tabs/BomTab";
 import { CamTab } from "../../cam/CamTab";
 import { ScadTab } from "../../tabs/ScadTab";
+import { SimTab } from "../../tabs/SimTab";
 import { Badge, Button, EmptyState, friendlyError, runCommand, toast } from "../../ui";
 import { DocumentShell } from "../DocumentShell";
 import { FollowFrame } from "../FollowFrame";
@@ -241,6 +242,7 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
     setSelection(refs);
     setPaletteSelection(refs);
   }, []);
+  const openTab = useCallback((id: string) => go(`d/${docId}/${encodeURIComponent(branch)}/${id}`), [go, docId, branch]);
 
   const page = { prefs, user: me.user, onTeam: () => go("team"), onSignOut };
   if (error) {
@@ -425,6 +427,7 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
           theme={prefs.theme}
           navPreset={prefs.navPreset}
           onOpenLearn={(k) => go(`learn/tool:${k}`)}
+          onOpenTab={openTab}
           onSelectionChange={onSelection}
           followCamera={!leaderTab || leaderTab === active.id ? (leader?.presence?.camera ?? null) : null}
           canExport={detail.can_export}
@@ -446,11 +449,27 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
           navPreset={prefs.navPreset}
           regenFor={(tab, cfg) => regen.regen(doc, tab, null, cfg)}
           regenBatchFor={regen.regenBatch ? (items, onItem, onError, signal) => regen.regenBatch!(doc, items, onItem, onError, signal) : undefined}
+          onOpenTab={openTab}
         />
       )}
       {!switching && active?.kind.type === "bom" && <BomTab key={`${branch}/${active.id}`} session={session} tabId={active.id} />}
       {!switching && active?.kind.type === "cam" && (
         <CamTab key={`${branch}/${active.id}`} session={session} tabId={active.id} theme={prefs.theme} navPreset={prefs.navPreset} mode="server" docId={docId} branch={branch} />
+      )}
+      {!switching && active?.kind.type === "sim" && (
+        <SimTab
+          key={`${branch}/${active.id}`}
+          session={session}
+          tabId={active.id}
+          docId={docId}
+          branch={branch}
+          mode="server"
+          theme={prefs.theme}
+          navPreset={prefs.navPreset}
+          regenFor={(tab, cfg, preview, signal) => regen.regen(doc, tab, null, cfg, preview?.length || signal ? { preview, signal } : undefined)}
+          regenBatchFor={regen.regenBatch ? (items, onItem, onError, signal) => regen.regenBatch!(doc, items, onItem, onError, signal) : undefined}
+          onOpenTab={openTab}
+        />
       )}
       {!switching && active?.kind.type === "drawing" && <DrawingTab key={`${branch}/${active.id}`} session={session} tabId={active.id} docId={docId} views={views} regenFor={regenFor} />}
       {lesson && <LessonOverlay key={lessonRun} lesson={lesson} session={session} docId={docId} onClose={closeLesson} onNext={(l) => void startServerLesson(me, l, go)} />}

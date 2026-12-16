@@ -61,6 +61,7 @@ import { bomJson } from "@graphicad/ai-core/src/bom";
 import { linkedDocKey } from "@graphicad/ai-core/src/bomRows";
 import { useAgentSurfacePanel } from "../../ai/AssistantPanel";
 import { bomSurface, type BomSurfaceHost } from "../../ai/agent/bom/surface";
+import { VoiceLauncher } from "../../ai/voice/VoiceLauncher";
 import "./bom.css";
 
 const TEXT_CELLS = new Set(["part_number", "name", "description", "vendor"]);
@@ -674,6 +675,7 @@ export function BomStudio({ session, tabId }: BomTabProps) {
           primary={readOnly ? undefined : { label: "Create an assembly", icon: AssemblyGlyph, onClick: createAssembly }} />
         {/* A weldment's cut list needs no assembly (R6). */}
         <CutListSection doc={doc} docId={docId} branch={branch} />
+        <VoiceLauncher drawing={false} ptt={false} />
       </div>
     );
   }
@@ -906,6 +908,7 @@ export function BomStudio({ session, tabId }: BomTabProps) {
       className="bom-page dt-bom"
       toolbar={<Toolbar aria-label={phrase("Bill of materials tools")} persistKey="bom" groups={groups} />}
       canvas={
+        <>
         <div className="dt-bom-body" ref={bodyRef}>
           {bom && "error" in bom && <p className="dt-bom-error" role="alert">{friendlyError(new Error(bom.error))}</p>}
           {ok && !ok.lines.length && (
@@ -975,6 +978,8 @@ export function BomStudio({ session, tabId }: BomTabProps) {
           <CutListSection doc={doc} docId={docId} branch={branch} />
           {dfmOpen && docId && <Suspense fallback={null}><DfmRollup doc={doc} docId={docId} branch={branch} parts={rollup.parts} skipped={rollup.skipped} /></Suspense>}
         </div>
+        <VoiceLauncher drawing={false} ptt={false} />
+        </>
       }
       status={
         <StatusBar

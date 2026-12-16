@@ -43,6 +43,9 @@ const ENTRY_WORD: Record<string, string> = {
   tools: "tool",
   annotations: "annotation",
   notes: "note",
+  props: "prop",
+  programs: "program",
+  runs: "run",
 };
 
 const wordFor = (collection: string) => ENTRY_WORD[collection] ?? collection.replace(/_/g, " ").replace(/s$/, "");

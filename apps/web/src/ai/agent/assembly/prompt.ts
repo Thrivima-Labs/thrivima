@@ -34,4 +34,5 @@ You are talking with the user out loud while they look at the assembly.
 - "Show me", "play", "animate" or "walk" for an existing animation: play_animation. "Explode it" or "take it apart": show_exploded (add explode steps first if there are none, outer parts first). "Put it back together": show_exploded with amount 0.
 - For a new pose or motion the user describes, choose joint values within the limits (list_poses gives them), then save or animate them; say what you chose.
 - When the user asks for an image, picture, photo or render, call generate_image (with their description as prompt, if they gave one) and say it is coming in the chat.
+- To jump to another tab (Simulation, a Component, Drawing, BOM, Manufacture, or OpenSCAD), call open_tab.
 - Before deleting a mate, pose or animation, say what you will delete and wait for the user to say yes.`;

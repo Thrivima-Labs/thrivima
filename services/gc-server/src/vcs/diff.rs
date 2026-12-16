@@ -156,6 +156,7 @@ pub fn tab_type(k: &TabKind) -> &'static str {
         TabKind::Drawing(_) => "drawing",
         TabKind::Bom(_) => "bom",
         TabKind::Cam(_) => "cam",
+        TabKind::Sim(_) => "sim",
     }
 }
 
@@ -223,7 +224,8 @@ pub fn diff(from: &Document, to: &Document) -> DocDiff {
             (TabKind::Assembly(a), TabKind::Assembly(b))
             | (TabKind::Drawing(a), TabKind::Drawing(b))
             | (TabKind::Bom(a), TabKind::Bom(b))
-            | (TabKind::Cam(a), TabKind::Cam(b)) => {
+            | (TabKind::Cam(a), TabKind::Cam(b))
+            | (TabKind::Sim(a), TabKind::Sim(b)) => {
                 diff_entries(&mut d, n, &a.collections, &b.collections)
             }
             (TabKind::Scad(a), TabKind::Scad(b)) if a.source != b.source => {
@@ -450,7 +452,8 @@ pub fn ops_between(from: &Document, to: &Document) -> Vec<Op> {
             (TabKind::Assembly(a), TabKind::Assembly(b))
             | (TabKind::Drawing(a), TabKind::Drawing(b))
             | (TabKind::Bom(a), TabKind::Bom(b))
-            | (TabKind::Cam(a), TabKind::Cam(b)) => data_ops(&mut ops, id, a, b),
+            | (TabKind::Cam(a), TabKind::Cam(b))
+            | (TabKind::Sim(a), TabKind::Sim(b)) => data_ops(&mut ops, id, a, b),
             _ => {}
         }
     }
@@ -690,6 +693,45 @@ mod tests {
             ]
         );
         // A merge carries part properties across like assembly entities.
+        let mut x = a.clone();
+        apply(
+            &mut x,
+            &Op::Batch {
+                ops: ops_between(&a, &b),
+            },
+        )
+        .unwrap();
+        assert_eq!(x, b);
+    }
+
+    #[test]
+    fn sim_tab_diff_and_ops_roundtrip() {
+        use gc_core::model::DataTab;
+        use serde_json::json;
+        let mut a = sample();
+        a.tabs.insert(
+            "sim1".into(),
+            Tab {
+                id: "sim1".into(),
+                name: "Simulation 1".into(),
+                order: "Y".into(),
+                kind: TabKind::Sim(DataTab::default()),
+            },
+        );
+        let mut b = a.clone();
+        if let TabKind::Sim(s) = &mut b.tabs.get_mut("sim1").unwrap().kind {
+            s.collections.entry("actuators".into()).or_default().insert(
+                "act1".into(),
+                json!({"id": "act1", "name": "Joint 1 Motor", "kp": 40}),
+            );
+        }
+        let d = diff(&a, &b);
+        assert!(!d.identical);
+        assert_eq!(d.entries.len(), 1);
+        assert_eq!(d.entries[0].tab_type, "sim");
+        assert_eq!(d.entries[0].collection, "actuators");
+        assert_eq!(d.entries[0].id, "act1");
+
         let mut x = a.clone();
         apply(
             &mut x,

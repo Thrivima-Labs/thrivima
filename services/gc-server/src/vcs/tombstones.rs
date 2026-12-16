@@ -46,9 +46,13 @@ fn entries(op: &Op, out: &mut Vec<(Key, bool)>) {
 fn exists(doc: &Document, (tab, collection, id): &Key) -> bool {
     let colls = match doc.tabs.get(tab).map(|t| &t.kind) {
         Some(TabKind::PartStudio(ps)) => &ps.collections,
-        Some(TabKind::Assembly(d) | TabKind::Drawing(d) | TabKind::Bom(d) | TabKind::Cam(d)) => {
-            &d.collections
-        }
+        Some(
+            TabKind::Assembly(d)
+            | TabKind::Drawing(d)
+            | TabKind::Bom(d)
+            | TabKind::Cam(d)
+            | TabKind::Sim(d),
+        ) => &d.collections,
         _ => return false,
     };
     colls.get(collection).is_some_and(|c| c.contains_key(id))

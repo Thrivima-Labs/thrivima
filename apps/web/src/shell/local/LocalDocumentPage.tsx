@@ -1,7 +1,7 @@
 import { cloud } from "../../cloud/registry";
 import { phrase, t, useI18n } from "../../i18n";
 import { GraduationCap, Server } from "lucide-react";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { CollabPanels } from "../../collab/panels";
 import { LocalSession } from "../../doc/session";
 import { orderedTabs } from "../../doc/types";
@@ -15,6 +15,7 @@ import { PartStudio } from "../../partstudio/PartStudio";
 import { guestRegen } from "../../partstudio/guestRegen";
 import { offlineProvider, type RegenProvider } from "../../partstudio/regen";
 import { ScadTab } from "../../tabs/ScadTab";
+import { SimTab } from "../../tabs/SimTab";
 import { CamTab } from "../../cam/CamTab";
 import { EmptyState } from "../../ui";
 import type { ShellCommand } from "../commandMeta";
@@ -75,6 +76,7 @@ export function LocalDocumentPage({ docId, tabId, go, prefs }: LocalDocumentPage
   const { lesson, run: lessonRun, start: startLesson, close: closeLesson } = useDocumentLesson(docId);
 
   const doc = session?.doc() ?? null;
+  const openTab = useCallback((id: string) => go(`d/${docId}/${id}`), [go, docId]);
   useEffect(() => {
     if (doc) touchLocalDoc({ id: doc.id, name, updated: Date.now() });
   }, [doc, name]);
@@ -132,6 +134,7 @@ export function LocalDocumentPage({ docId, tabId, go, prefs }: LocalDocumentPage
           regen={regen}
           theme={prefs.theme}
           navPreset={prefs.navPreset}
+          onOpenTab={openTab}
           onSelectionChange={setPaletteSelection}
         />
       )}
@@ -139,7 +142,20 @@ export function LocalDocumentPage({ docId, tabId, go, prefs }: LocalDocumentPage
       {/* R6: drawings of OpenSCAD tabs from their meshes (drawing/localViews.ts). */}
       {active?.kind.type === "drawing" && <DrawingTab key={active.id} session={session} tabId={active.id} docId={docId} views={null} regenFor={(t) => regen.regen(session.doc(), t)} local />}
       {active?.kind.type === "cam" && <CamTab key={active.id} session={session} tabId={active.id} theme={prefs.theme} navPreset={prefs.navPreset} mode="local" />}
-      {active && active.kind.type !== "part_studio" && active.kind.type !== "scad" && active.kind.type !== "drawing" && active.kind.type !== "cam" && (
+      {active?.kind.type === "sim" && (
+        <SimTab
+          key={active.id}
+          session={session}
+          tabId={active.id}
+          docId={docId}
+          mode="local"
+          theme={prefs.theme}
+          navPreset={prefs.navPreset}
+          regenFor={(t, cfg, preview, signal) => regen.regen(session.doc(), t, null, cfg, preview?.length || signal ? { preview, signal } : undefined)}
+          onOpenTab={openTab}
+        />
+      )}
+      {active && active.kind.type !== "part_studio" && active.kind.type !== "scad" && active.kind.type !== "drawing" && active.kind.type !== "cam" && active.kind.type !== "sim" && (
         <EmptyState
           icon={Server}
           title={phrase("This tab needs a Thrivima server")}

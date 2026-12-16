@@ -33,7 +33,7 @@ export interface PartStudio {
 export type TabKind =
   | ({ type: "part_studio" } & PartStudio)
   | { type: "scad"; source: string }
-  | { type: "assembly" | "drawing" | "bom" | "cam"; collections: Record<string, Record<string, unknown>> };
+  | { type: "assembly" | "drawing" | "bom" | "cam" | "sim"; collections: Record<string, Record<string, unknown>> };
 
 export interface Tab {
   id: string;

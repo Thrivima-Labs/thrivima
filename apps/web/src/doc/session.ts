@@ -6,7 +6,96 @@
  */
 import { entryOpSummary, rewordLive } from "../collab/entryWords";
 import { local } from "../kernel/local";
-import type { Collaborator, Document, HistoryEntry, Op } from "./types";
+import type { CameraState, Collaborator, Document, HistoryEntry, Op } from "./types";
+
+export interface SimWsParticipant {
+  client: number;
+  id: string;
+  name: string;
+  color: string;
+  is_bridge: boolean;
+  can_edit?: boolean;
+}
+
+export interface SimWsContact {
+  pos: [number, number, number];
+  normal: [number, number, number];
+  force: number;
+  geom_a?: string;
+  geom_b?: string;
+  geomA?: string;
+  geomB?: string;
+}
+
+export interface SimWsExtraGeom {
+  type?: "sphere" | "box" | "arrow" | "line" | "capsule";
+  pos?: [number, number, number];
+  to?: [number, number, number];
+  size?: [number, number, number] | number;
+  quat?: [number, number, number, number];
+  rgba?: [number, number, number, number];
+  label?: string;
+}
+
+export interface SimWsStatePayload {
+  time: number;
+  playing?: boolean;
+  body_poses?: number[];
+  qpos?: number[];
+  qvel?: number[];
+  ctrl?: number[];
+  com?: [number, number, number];
+  contacts?: SimWsContact[];
+  camera?: CameraState;
+  extra_geoms?: SimWsExtraGeom[];
+  telemetry?: Record<string, unknown>;
+}
+
+export type SimWsControlAction =
+  | { kind: "play" }
+  | { kind: "pause" }
+  | { kind: "reset"; playing?: boolean; keyframe?: number }
+  | { kind: "step"; steps?: number }
+  | { kind: "set_ctrl"; index?: number; actuator?: number | string; value?: number; ctrl?: number[] }
+  | {
+      kind: "perturb";
+      body?: number | string;
+      body_index?: number;
+      force?: [number, number, number];
+      torque?: [number, number, number];
+      wrench?: [number, number, number, number, number, number];
+      target?: [number, number, number];
+      clear?: boolean;
+      duration?: number;
+    };
+
+export type SimWsIncoming =
+  | {
+      t: "sim_roles";
+      tab: string;
+      controller: SimWsParticipant | null;
+      queue?: SimWsParticipant[];
+      spectators?: SimWsParticipant[];
+      spectator_count?: number;
+      max_spectators?: number;
+      bridge_connected?: boolean;
+      role?: "controller" | "spectator" | "queued";
+    }
+  | { t: "sim_state"; tab: string; seq: number; client?: number; payload: SimWsStatePayload }
+  | { t: "sim_control"; tab: string; client?: number; action: SimWsControlAction | string }
+  | { t: "sim_full"; tab: string; reason?: string; error?: string; role?: string; spectators?: number; max_spectators?: number };
+
+export type SimWsOutgoing =
+  | { t: "sim_join"; tab: string; is_bridge?: boolean }
+  | { t: "sim_leave"; tab: string }
+  | { t: "sim_request_control"; tab: string }
+  | { t: "sim_leave_queue"; tab: string }
+  | { t: "sim_release_control"; tab: string }
+  | { t: "sim_steal_control"; tab: string }
+  | { t: "sim_config"; tab: string; max_spectators: number }
+  | { t: "sim_state"; tab: string; seq: number; payload: SimWsStatePayload }
+  | { t: "sim_state_ack"; tab: string; seq: number }
+  | { t: "sim_control"; tab: string; action: SimWsControlAction };
 
 export type Listener = () => void;
 
@@ -48,6 +137,12 @@ export interface DocSession {
    * for a local session, which saves as it applies.
    */
   saving(): boolean;
+  /** Live WebSocket client ID for multi-viewer simulation roles (0 in local mode). */
+  clientId?(): number;
+  /** Send a `sim_*` live simulation WebSocket frame (false when local or offline). */
+  sendSim?(msg: SimWsOutgoing): boolean;
+  /** Subscribe to incoming `sim_*` WebSocket frames without triggering document re-renders. */
+  onSimMessage?(cb: (msg: SimWsIncoming) => void): () => void;
   close(): void;
 }
 
@@ -128,6 +223,9 @@ export class LocalSession implements DocSession {
   role() { return "owner" as const; }
   status() { return "local" as const; }
   saving() { return false; }
+  clientId() { return 0; }
+  sendSim() { return false; }
+  onSimMessage() { return () => {}; }
 
   private push(op: Op, undoOf?: number, label?: string): boolean {
     try {
@@ -223,7 +321,8 @@ type ServerMsg =
   | { t: "join"; user: Collaborator }
   | { t: "leave"; client: number }
   | { t: "comment"; [k: string]: unknown }
-  | { t: "review"; [k: string]: unknown };
+  | { t: "review"; [k: string]: unknown }
+  | SimWsIncoming;
 
 interface PendingOp {
   cseq: number;
@@ -247,6 +346,7 @@ export class RemoteSession implements DocSession {
   private client = 0;
   private ws: WebSocket | null = null;
   private listeners = new Set<Listener>();
+  private simListeners = new Set<(msg: SimWsIncoming) => void>();
   private hist: HistoryEntry[] = [];
   private users = new Map<number, Collaborator>();
   private myRole: ReturnType<DocSession["role"]> = "viewer";
@@ -487,6 +587,12 @@ export class RemoteSession implements DocSession {
       case "review":
         this.onReview?.(m);
         return;
+      case "sim_roles":
+      case "sim_state":
+      case "sim_control":
+      case "sim_full":
+        for (const l of this.simListeners) l(m);
+        return;
     }
     this.emit();
   }
@@ -520,6 +626,17 @@ export class RemoteSession implements DocSession {
   status() { return this.state; }
   // Every change to `pending` (apply, ack, reject, rebase) ends in emit(), so subscribers see this flip.
   saving() { return this.pending.length > 0; }
+  clientId() { return this.client; }
+  sendSim(msg: SimWsOutgoing): boolean {
+    if (this.closed || this.terminalErr != null) return false;
+    return this.send(msg);
+  }
+  onSimMessage(cb: (msg: SimWsIncoming) => void): () => void {
+    this.simListeners.add(cb);
+    return () => {
+      this.simListeners.delete(cb);
+    };
+  }
 
   private canMutate(): boolean {
     if (this.closed || this.terminalErr != null) return false;

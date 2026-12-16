@@ -186,7 +186,7 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
 
       {canTalk && (
         // Who hears and speaks comes first: it decides whether the Gemini key below is used for talking at all.
-        <Section title={phrase("Talk")} hint={phone ? "Speak to the assistant with the Talk button next to the message box." : "Speak to the assistant with the Talk button on the 3D view."}>
+        <Section title={phrase("Talk")} hint={phone ? "Speak to the assistant with the Talk button next to the message box." : "Speak to the assistant with the Talk button on any workspace or in the Assistant toolbar."}>
           <RadioCards
             label="How Talk works"
             value={voice.engine === "eleven" && !offerEleven ? "live" : voice.engine}

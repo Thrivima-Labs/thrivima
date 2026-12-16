@@ -17,6 +17,14 @@ const doc: Document = {
       tab("cam", "Manufacture", "f", { type: "cam", collections: { setups: { s: { source: { tab: "gone", part: "p" } } } } }),
       tab("new", "Screw cover", "g", { type: "part_studio", variables: {}, features: {} }),
       tab("scad", "Spacer", "h", { type: "scad", source: "// OpenSCAD\ncube(1);\n" }),
+      tab("sim", "Drop test", "i", {
+        type: "sim",
+        collections: {
+          config: { main: { assembly_tab: "asm" } },
+          props: { p1: { id: "p1", name: "Cube" }, p2: { id: "p2", name: "Table" } },
+          runs: { r1: { id: "r1", duration: 2 } },
+        },
+      }),
     ].map((t) => [t.id, t]),
   ),
 };
@@ -30,6 +38,8 @@ describe("what a document says about its elements", () => {
     expect(facts.get("drw")?.detail).toBe("1 sheet, 2 views");
     expect(facts.get("cam")?.detail).toBe("1 setup");
     expect(facts.get("scad")?.detail).toBe("1 line of code");
+    expect(facts.get("sim")?.detail).toBe("2 props, 1 run");
+    expect(facts.get("sim")?.empty).toBe(false);
     expect(facts.get("new")?.empty).toBe(true);
     expect(facts.get("ps2")?.empty).toBe(false);
   });
@@ -38,8 +48,9 @@ describe("what a document says about its elements", () => {
     expect(facts.get("asm")?.uses).toEqual(["ps1", "ps2"]);
     expect(facts.get("drw")?.uses).toEqual(["ps1"]);
     expect(facts.get("bom")?.uses).toEqual(["asm"]);
+    expect(facts.get("sim")?.uses).toEqual(["asm"]);
     expect(facts.get("ps1")?.usedBy).toEqual(["asm", "drw"]);
-    expect(facts.get("asm")?.usedBy).toEqual(["bom"]);
+    expect(facts.get("asm")?.usedBy).toEqual(["bom", "sim"]);
   });
 
   it("leaves another document's parts out and counts a source that is gone", () => {

@@ -39,7 +39,7 @@ export const VOICE_CORE: ReadonlySet<string> = new Set([
   // one-step shortcuts
   "create_box", "create_hole", "create_cutout", "extrude_profile", "chamfer", "fillet",
   // parts, the app, pictures
-  "set_part", "set_part_properties", "set_feature_color", "list_commands", "run_command", "generate_image",
+  "set_part", "set_part_properties", "set_feature_color", "list_commands", "run_command", "open_tab", "generate_image",
 ]);
 
 /** Declared in a shorter form, the full declaration kept for tool_schema. */

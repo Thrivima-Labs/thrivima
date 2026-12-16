@@ -354,7 +354,7 @@ export function VoiceBar({ scope, relay, partOf, workspace, blockedReason, selec
         {layer}
         <div className="ai-voice-row">
           {ready ? (
-            <Button variant="primary" size="md" icon={Mic} disabled={!workspace || !!blockedReason} disabledReason={blockedReason ?? "Voice works in a Component."} onClick={() => void start()}>
+            <Button variant="primary" size="md" icon={Mic} disabled={!workspace || !!blockedReason} disabledReason={blockedReason ?? "Voice is not available in this view."} onClick={() => void start()}>
               {phrase("Start talking")}
             </Button>
           ) : (

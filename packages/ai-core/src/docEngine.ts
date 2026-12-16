@@ -77,6 +77,8 @@ import { deformTools } from "./deformTools";
 import { dfmTools, type DfmHost } from "./dfm";
 // R7-J
 import { teleopTools } from "./teleop";
+import { normalizeSimConfig, SIM_COLLECTIONS } from "./sim";
+import { simTools, type SimRunner } from "./simTools";
 import { activeSection, sectionPlane, sectionTools } from "./sectionView";
 import { appearanceTools } from "./appearance";
 // R8-A: thread and hole standards
@@ -182,6 +184,8 @@ export interface DocHost {
   /** R7-I: manufacturability checks from the server's kernel (dfm.ts); who waives. */
   dfm?: DfmHost["dfm"];
   author?: DfmHost["author"];
+  /** Physics simulation runner (MuJoCo) & view renderer for `sim` tabs (simTools.ts). */
+  simRunner?: SimRunner;
 }
 
 export interface DrawingDoc {
@@ -256,7 +260,7 @@ function orderedTabs(doc: Document): Tab[] {
   return Object.values(doc.tabs).sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id.localeCompare(b.id)));
 }
 
-const TYPE_WORDS: Record<string, string> = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "BOM", scad: "OpenSCAD" };
+const TYPE_WORDS: Record<string, string> = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "BOM", scad: "OpenSCAD", sim: "Simulation" };
 
 export function findTab(doc: Document, key: unknown, type?: string | string[]): { tab?: Tab; error?: string } {
   const types = type ? (Array.isArray(type) ? type : [type]) : null;
@@ -995,7 +999,7 @@ export function createDocEngine(host: DocHost): DocEngine {
     // ------------------------------------------------------------ tabs
     {
       name: "list_tabs",
-      description: "The document's tabs in order: id, name and type (part_studio, assembly, drawing, bom, scad), with what each holds.",
+      description: "The document's tabs in order: id, name and type (part_studio, assembly, drawing, bom, scad, sim), with what each holds.",
       parameters: obj({}),
       async run() {
         return {
@@ -1008,7 +1012,9 @@ export function createDocEngine(host: DocHost): DocEngine {
                 ? { instances: Object.keys(c.instances ?? {}).length, mates: Object.keys(c.mates ?? {}).length }
                 : t.kind.type === "drawing"
                   ? { sheets: Object.keys(c.sheets ?? {}).length }
-                  : {};
+                  : t.kind.type === "sim"
+                    ? { props: Object.keys(c[SIM_COLLECTIONS.props] ?? {}).length, programs: Object.keys(c[SIM_COLLECTIONS.programs] ?? {}).length, runs: Object.keys(c[SIM_COLLECTIONS.runs] ?? {}).length }
+                    : {};
             // The view state an agent cannot see otherwise: a section on means some of the model is cut away on screen.
             const sec = t.kind.type === "part_studio" || t.kind.type === "assembly" ? activeSection(t) : null;
             const section = sec?.on ? { section: { on: true, removes_along: sectionPlane(sec).normal, constant: Math.round(sectionPlane(sec).constant * 1e4) / 1e4, scope: sec.scope.kind === "all" ? "all" : sec.scope.bodies } } : {};
@@ -1019,19 +1025,19 @@ export function createDocEngine(host: DocHost): DocEngine {
     },
     {
       name: "create_tab",
-      description: "Add a tab: a Component (then model in it with create_sketch and the add_<kind> tools, passing tab), an Assembly, a BOM (of an assembly), an OpenSCAD tab, or an empty Drawing (create_drawing makes one with views). Goes at the end, or after another tab.",
+      description: "Add a tab: a Component (then model in it with create_sketch and the add_<kind> tools, passing tab), an Assembly, a BOM (of an assembly), an OpenSCAD tab, a Simulation tab (create_sim binds & configures one), or an empty Drawing (create_drawing makes one with views). Goes at the end, or after another tab.",
       parameters: obj({
-        type: { type: "string", enum: ["part_studio", "assembly", "drawing", "bom", "scad"], description: "What kind of tab" },
+        type: { type: "string", enum: ["part_studio", "assembly", "drawing", "bom", "scad", "sim"], description: "What kind of tab" },
         name: str("Tab name; default like \"Component 2\""),
         after: str("Put it after this tab (id or name)"),
-        assembly: str("For a BOM: the assembly it lists (default the first)"),
+        assembly: str("For a BOM or Simulation: the assembly it uses (default the first)"),
       }, ["type"]),
       mutates: true,
       async run(args) {
         const doc = host.doc();
         const type = String(args.type);
         const tabs = orderedTabs(doc);
-        const label = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "BOM", scad: "OpenSCAD" }[type] ?? type;
+        const label = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "BOM", scad: "OpenSCAD", sim: "Simulation" }[type] ?? type;
         const name = typeof args.name === "string" && args.name.trim() ? args.name.trim() : nextName(label, tabs.map((t) => t.name));
         if (tabs.some((t) => t.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: `There is already a tab named ${show(name)}; pick another name or use that tab.` };
         let order: string;
@@ -1050,6 +1056,14 @@ export function createDocEngine(host: DocHost): DocEngine {
           const { tab: asm, error } = findTab(doc, args.assembly, "assembly");
           if (!asm && typeof args.assembly === "string") return { ok: false, error: `assembly: ${error}` };
           kind = { type: "bom", collections: asm ? { settings: { main: { assembly: asm.id } } } : {} };
+        } else if (type === "sim") {
+          if (typeof args.assembly === "string") {
+            const { tab: asm, error } = findTab(doc, args.assembly, "assembly");
+            if (!asm) return { ok: false, error: `assembly: ${error}` };
+            kind = { type: "sim", collections: { [SIM_COLLECTIONS.config]: { main: normalizeSimConfig({ assembly_tab: asm.id }) } } };
+          } else {
+            kind = { type: "sim", collections: {} };
+          }
         } else kind = { type: type as "assembly" | "drawing", collections: {} };
         const id = nowId(host, type === "part_studio" ? "ps" : type.slice(0, 3));
         return commit({ op: "create_tab", tab: { id, name, order, kind } }, `Added ${label} ${name}`, { tab: { id, name, type } });
@@ -1233,13 +1247,16 @@ export function createDocEngine(host: DocHost): DocEngine {
           : { document: here.id, tab: ps.id, part: "", configuration: cfg };
         const regen = await regenOfSource(src);
         if (!regen) return { ok: false, error: otherId ? `${ps.name} in ${doc.name} could not be rebuilt here, so its part can't be inserted.` : "This server has no geometry kernel, so parts cannot be inserted." };
-        const bodies = withPartNames(regen.bodies.filter((b) => b.kind !== "surface"), ps.kind);
+        const allBodies = withPartNames(regen.bodies, ps.kind);
+        const solids = allBodies.filter((b) => b.kind !== "surface");
+        const bodies = solids.length ? solids : allBodies.filter((b) => (b.mesh?.positions.length ?? 0) >= 9 || !!b.bbox);
         if (!bodies.length) return { ok: false, error: `${ps.name} has no solid part yet; model one first.` };
         let body = bodies[0];
         if (typeof args.part === "string") {
           const k = args.part.replace(/^body:/, "");
-          const hit = bodies.find((b) => b.id === k) ?? bodies.find((b) => b.name?.toLowerCase() === k.toLowerCase());
-          if (!hit) return { ok: false, error: `part: ${ps.name} has no part ${show(args.part)}; parts: ${bodies.map((b) => `${b.name} (${b.id})`).join(", ")}.` };
+          const pool = allBodies.length ? allBodies : bodies;
+          const hit = pool.find((b) => b.id === k) ?? pool.find((b) => b.name?.toLowerCase() === k.toLowerCase());
+          if (!hit) return { ok: false, error: `part: ${ps.name} has no part ${show(args.part)}; parts: ${pool.map((b) => `${b.name} (${b.id})`).join(", ")}.` };
           body = hit;
         }
         // Without a position the part goes where its Component has it (the origin), so parts modelled in place
@@ -2460,6 +2477,8 @@ export function createDocEngine(host: DocHost): DocEngine {
   tools.push(...dfmTools(host));
   // R7-J: leader → follower teleoperation (teleop.ts).
   tools.push(...teleopTools(ctx));
+  // Physics simulation (MuJoCo) tools (simTools.ts).
+  tools.push(...simTools({ ...ctx, findTab }));
   // Display opacity of instances and parts (appearance.ts).
   tools.push(...appearanceTools({
     doc: () => host.doc(),

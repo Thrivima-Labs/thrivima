@@ -147,6 +147,7 @@ const TITLES: Record<string, string> = {
   get_feature_catalog: "Read the feature catalogue",
   list_commands: "List commands",
   run_command: "Run a command",
+  open_tab: "Open tab",
   [SCHEMA_TOOL]: "Look up a tool",
 };
 

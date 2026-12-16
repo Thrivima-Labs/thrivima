@@ -22,6 +22,7 @@ pub mod plugin;
 pub mod proxy;
 pub mod regen_disk;
 pub mod session;
+pub mod sim_hub;
 pub mod state;
 pub mod store;
 // Two-step verification codes (api/two_factor.rs).
@@ -53,6 +54,10 @@ pub use plugin::{CloudPlugin, NoopPlugin};
 pub struct AppState {
     pub db: store::Db,
     pub hub: session::Hub,
+    /// Multi-viewer live simulation rooms (role/queue/state relay).
+    pub sim_hub: sim_hub::SimHub,
+    /// Short-lived CORS+CORP bundle store for `live.mujoco.org`.
+    pub sim_bundles: api::sim::SimBundleStore,
     pub config: Arc<Config>,
     pub geometry: Arc<dyn GeometryService>,
     /// Encrypts secrets stored in the database.
@@ -149,8 +154,65 @@ pub fn app(state: AppState) -> Router {
     let router = router
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .layer(TraceLayer::new_for_http())
-        .layer(cors);
+        .layer(SimBundleExemptCorsLayer { cors });
     state.plugin.wrap_router(&state, router)
+}
+
+/// Applies the credentialed `CorsLayer` to all routes EXCEPT the public
+/// `/api/sim/live-bundle/{token}/{*path}` asset endpoints, which emit their own
+/// `Access-Control-Allow-Origin: *` and `Cross-Origin-Resource-Policy: cross-origin`
+/// headers for `https://live.mujoco.org` (and handle `OPTIONS` preflight directly).
+#[derive(Clone)]
+struct SimBundleExemptCorsLayer {
+    cors: CorsLayer,
+}
+
+#[derive(Clone)]
+struct SimBundleExemptCors<S> {
+    inner: S,
+    cors: tower_http::cors::Cors<S>,
+}
+
+impl<S: Clone> tower::Layer<S> for SimBundleExemptCorsLayer {
+    type Service = SimBundleExemptCors<S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        let cors = self.cors.layer(inner.clone());
+        SimBundleExemptCors { inner, cors }
+    }
+}
+
+impl<S, ReqBody, ResBody> tower::Service<axum::http::Request<ReqBody>>
+    for SimBundleExemptCors<S>
+where
+    S: tower::Service<
+            axum::http::Request<ReqBody>,
+            Response = axum::http::Response<ResBody>,
+        >,
+    ResBody: Default,
+{
+    type Response = axum::http::Response<ResBody>;
+    type Error = S::Error;
+    type Future = futures_util::future::Either<
+        S::Future,
+        tower_http::cors::ResponseFuture<S::Future>,
+    >;
+
+    fn poll_ready(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        futures_util::ready!(self.inner.poll_ready(cx))?;
+        self.cors.poll_ready(cx)
+    }
+
+    fn call(&mut self, req: axum::http::Request<ReqBody>) -> Self::Future {
+        if req.uri().path().starts_with("/api/sim/live-bundle/") {
+            futures_util::future::Either::Left(self.inner.call(req))
+        } else {
+            futures_util::future::Either::Right(self.cors.call(req))
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -318,6 +380,8 @@ pub async fn start_with_plugin(
     let state = AppState {
         db,
         hub,
+        sim_hub: sim_hub::SimHub::new(),
+        sim_bundles: api::sim::SimBundleStore::new(),
         config: Arc::new(config.clone()),
         geometry,
         secrets: Arc::new(secrets),
@@ -341,6 +405,7 @@ pub async fn start_with_plugin(
         tracing::warn!("GC_WEBHOOK_ALLOW_PRIVATE is on: webhooks may reach private and loopback addresses (development only)");
     }
     webhooks::spawn_worker(state.clone());
+    state.sim_hub.spawn_idle_sweep();
     if let Some(days) = config.trash_retention_days {
         spawn_trash_purge(state.clone(), days.max(0));
     }

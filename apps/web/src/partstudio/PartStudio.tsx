@@ -44,7 +44,7 @@ import { orderedFeatures, type CameraState, type Collaborator, type Document, ty
 import { local } from "../kernel/local";
 import { openHelp } from "../learn/help";
 import {
-  formatMass, friendlyError, IconButton, isAbortError, lastToast, Menu, openContextMenuAt, Panel, plural, ProgressBar, relativeTime, ResizableDock, runCommand, Segmented, Select, StudioLayout, useMediaQuery, usePhone, toast, useCommands, useDockPanel, usePersistentState,
+  formatMass, friendlyError, IconButton, isAbortError, lastToast, Menu, openContextMenuAt, Panel, plural, ProgressBar, relativeTime, ResizableDock, runCommand, Segmented, Select, StudioLayout, useMediaQuery, usePhone, toast, useCommands, useDock, useDockPanel, usePersistentState,
   type Command, type LengthUnit, type MenuItem, type ResizableDockHandle,
 } from "../ui";
 import { Configuration, Part } from "../ui/icons/cad/core";
@@ -54,6 +54,9 @@ import type { Highlight, PickKind, SketchVisibility, ViewBody, ViewportProps } f
 import { PickLabel, type PickLabelContent } from "./PickLabel";
 import { buildViewContext, presetMessage, type ViewContextInput } from "@graphicad/ai-core";
 import { createFolderOp, featureFolders, fileFeaturesOp, folderOf as filingOf, groupByTypeOp, renameFolderOp, suppressFoldersOp, ungroupOp } from "@graphicad/ai-core";
+import { collectSimFeedbackForDoc, type SimComponentFeedback, type SimLinkFeedback } from "@graphicad/ai-core/src/sim";
+import { buildSimFeaLoadOp } from "../tabs/sim/simCadFeedback";
+import { setAnalysisState } from "./analysis/state";
 import { partDeleteOps, planPartDelete } from "@graphicad/ai-core/src/partDelete";
 import { fixedParts, guardFixed, orientPose, poseOf, poseParams, refOwner, thenPose, type OrientRequest } from "@graphicad/ai-core/src/orient";
 import { SKETCH_PICK_KINDS } from "../viewport/picking";
@@ -191,6 +194,8 @@ interface Props {
   navPreset: NavPreset;
   /** @deprecated Help goes through openHelp (C7); kept so the shells compile unchanged. */
   onOpenLearn?: (topic: string) => void;
+  /** Switch to another tab in the same document (e.g. linked Assembly or Simulation tab). */
+  onOpenTab?: (tabId: string) => void;
   /** Current selection (refs), e.g. for anchoring comments. */
   onSelectionChange?: (refs: string[]) => void;
   /** Camera of the collaborator being followed. */
@@ -329,7 +334,8 @@ function constructionOf(f: Feature): Set<string> {
   return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 }
 
-export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectionChange, followCamera, canExport: canExportProp, exportBlockedReason, onExactExport, exactExportReason }: Props) {
+export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab, onSelectionChange, followCamera, canExport: canExportProp, exportBlockedReason, onExactExport, exactExportReason }: Props) {
+  const dock = useDock();
   const exportAllowed = canExportProp !== false;
   const exportBlocked = exportAllowed ? null : (exportBlockedReason ?? "You don't have permission to export this document.");
   const [, force] = useState(0);
@@ -3603,6 +3609,29 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectio
     if (result && !isLocal) reportElement(`${doc.id}:${tabId}`, { errors: errorIds.length, busy });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.id, tabId, !!result, isLocal, errorIds.length, busy]);
+  const simFeedback = useMemo(() => collectSimFeedbackForDoc(doc).forComponent(tabId), [doc, tabId]);
+  const transferSimLoadToFea = useCallback(
+    (fb: SimComponentFeedback, link: SimLinkFeedback) => {
+      if (readOnly || isLocal) return;
+      const body = result?.bodies.find((b) => b.id === link.part_id) ?? result?.bodies[0] ?? null;
+      const built = buildSimFeaLoadOp({
+        simTabId: fb.simTabId,
+        runId: fb.runId,
+        link,
+        body,
+      });
+      if (apply(built.op)) {
+        toast({
+          tone: "success",
+          title: `Transferred ${built.forceN} N load to FEA`,
+          description: `From ${fb.simTabName} (${link.part_name}). Opening Stress (FEA).`,
+        });
+        setAnalysisState({ mode: "stress", on: true });
+        dock.open("analysis");
+      }
+    },
+    [readOnly, isLocal, result?.bodies, apply, dock],
+  );
   const status = sketching ? (
     <div className="ps-sketch-statusbar ps-sketch-status-host" ref={setStatusHost} {...(phone ? HIDES_CHAT : {})} />
   ) : (
@@ -3624,6 +3653,10 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectio
       // One hint at a time: the strip has it when nothing is selected; this chip is about the selection.
       next={stripHint ? null : next}
       mass={validSystemMassG != null ? { text: formatMass(validSystemMassG), unweighed } : null}
+      simFeedback={simFeedback}
+      onOpenTab={onOpenTab}
+      onTransferSimLoadToFea={transferSimLoadToFea}
+      feaTransferReason={readOnly ? "View only" : isLocal ? NEEDS_SERVER : null}
       units={units}
       menu={(item) => menuFor({ kind: "status", item })}
       chip={phone}

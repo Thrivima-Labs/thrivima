@@ -32,7 +32,8 @@ export type TabKind =
   | { type: "assembly"; collections: Record<string, Record<string, unknown>> }
   | { type: "drawing"; collections: Record<string, Record<string, unknown>> }
   | { type: "bom"; collections: Record<string, Record<string, unknown>> }
-  | { type: "cam"; collections: Record<string, Record<string, unknown>> };
+  | { type: "cam"; collections: Record<string, Record<string, unknown>> }
+  | { type: "sim"; collections: Record<string, Record<string, unknown>> };
 
 export interface Tab {
   id: string;

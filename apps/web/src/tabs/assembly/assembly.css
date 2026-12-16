@@ -312,6 +312,17 @@
 .dt-joint-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 24px; font-size: var(--text-sm); }
 .dt-joint-name { flex: 1 1 auto; min-width: 0; font-weight: var(--weight-medium); }
 .dt-joint-limit-flag { display: inline-flex; align-items: center; gap: 4px; color: var(--warning); font-size: var(--text-xs); }
+.dt-joint-sim-badge {
+  display: inline-flex; align-items: center; flex: none;
+  height: 20px; padding: 0 var(--sp-1_5);
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--bg-raised); color: var(--text-secondary);
+  font-size: var(--text-xs); line-height: 1; white-space: nowrap; cursor: pointer;
+}
+.dt-joint-sim-badge:hover { background: var(--bg-hover); color: var(--text); }
+.dt-joint-sim-badge:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dt-joint-sim-badge.is-stale { border-color: var(--warning); background: var(--warning-soft); color: var(--text); }
+.dt-joint-sim-badge.is-saturated { border-color: var(--danger); background: var(--danger-soft); color: var(--text); font-weight: var(--weight-semibold); }
 .dt-joint-drive { display: flex; align-items: center; gap: var(--sp-2); }
 .dt-joint-drive > .ui-slider { flex: 1 1 auto; min-width: 0; }
 .dt-joint-drive .dt-drive-value { width: 84px; flex: none; }

@@ -1,6 +1,7 @@
 /**
- * Push to talk: on the Part Studio and Assembly views (where the Talk button
- * is), holding a key (Space unless rebound) listens and letting go ends the
+ * Push to talk: across workspaces where Push to talk is active (Component,
+ * Assembly, Simulation, Drawing, Manufacture when not playing, OpenSCAD),
+ * holding a key (Space unless rebound) listens and letting go ends the
  * turn, so Gemini answers. What is said while the key is down is one turn,
  * taken as said, also in a session already listening hands-free. On by
  * default; Preferences, Keyboard turns it off (`graphicad.pref.pushToTalk`),

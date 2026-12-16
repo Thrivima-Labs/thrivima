@@ -17,7 +17,7 @@
  */
 import { phrase } from "../../i18n";
 import {
-  Anchor, Ban, Car, Layers, CircleAlert, CircleHelp, Copy, Eraser, Eye, EyeOff, FileUp, FlipVertical2, Boxes, Focus, Gamepad2, Link2, Link2Off, ShieldAlert, Bot, Palette, Pause, Pencil, Play, Redo2, RotateCw, Scan, Tags, TextCursorInput, Trash2, Undo2, Cpu, ChevronRight, Sparkles, SquareMenu, ImagePlus, Wand2,
+  Activity, Anchor, Ban, Car, Layers, CircleAlert, CircleHelp, Copy, Eraser, Eye, EyeOff, FileUp, FlipVertical2, Boxes, Focus, Gamepad2, Link2, Link2Off, ShieldAlert, Bot, Palette, Pause, Pencil, Play, Redo2, RotateCw, Scan, Tags, TextCursorInput, Trash2, Undo2, Cpu, ChevronRight, Sparkles, SquareMenu, ImagePlus, Wand2,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -133,6 +133,8 @@ import {
   type MateWorld, type PendingMarker, type SnapKind,
 } from "../mateFrame";
 import { offWhen } from "../offWhen";
+import { collectSimFeedbackForDoc } from "@graphicad/ai-core/src/sim";
+import { buildCreateSimTabOp, mapAssemblySimJointPeaks } from "../sim/simCadFeedback";
 import { useUndoToast } from "../undoToast";
 import "./assembly.css";
 // R7-J: leader → follower teleoperation, loaded when a tab is paired or its Teleop tab opens.
@@ -171,6 +173,8 @@ export interface AssemblyTabProps {
   ) => Promise<void>;
   /** The branch this tab is open on (server documents); the Board & enclosure panel works on it. */
   branch?: string;
+  /** Switch to another tab in the same document (e.g. linked Simulation or Component tab). */
+  onOpenTab?: (tabId: string) => void;
 }
 
 /** One pick of the mate dialog: a face (or an existing connector when editing), its connector in the instance's own coordinates. */
@@ -219,7 +223,7 @@ interface TriadSpec { key: string; style: "preselect" | "select" | "select-2" | 
 
 const NUMERIC_COLLATOR = new Intl.Collator(undefined, { numeric: true });
 
-export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, regenBatchFor, branch }: AssemblyTabProps) {
+export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, regenBatchFor, branch, onOpenTab }: AssemblyTabProps) {
   const [, force] = useState(0);
   useEffect(() => session.subscribe(() => force((n) => n + 1)), [session]);
   const doc = session.doc();
@@ -3090,6 +3094,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     stopAnimation: () => window.dispatchEvent(new CustomEvent("graphicad:play-trajectory", { detail: { stop: true } })),
     showExploded,
     openAutoMate: (scope) => openAutoMateRef.current(scope),
+    onOpenTab,
     undo: () => session.undo(),
     reveal: (ids) => {
       const have = new Set(asmLive.current.instances.map((i) => i.id));
@@ -3123,7 +3128,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     },
     stats: () => ({ instances: asmLive.current.instances.length, mates: asmLive.current.mates.length, selected: selRef.current.size }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [tabId, session, readOnly, editReason, regenFor, showExploded]);
+  }), [tabId, session, readOnly, editReason, regenFor, showExploded, onOpenTab]);
   const askSurface = useMemo(() => assemblySurface(asmHost), [asmHost, instances.length, mates.length, selected.size]);
   useAgentSurfacePanel(askSurface, [instances.length, mates.length, selected.size, readOnly], {
     description: "Open the assistant: change the assembly by asking (mates, joints, poses, animations, the exploded view) or ask about it; each request is one undo step",
@@ -3517,6 +3522,22 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
         return [{ id: m.id, at: worldFrame(a.instance, connectorFrame(a)).origin, icon: mateKindInfo(m.kind).icon, label: m.name, state, joint: { kind: m.kind, flip: m.flip, frame: worldFrame(a.instance, connectorFrame(a)) } }];
       });
 
+  // ------------------------------------------------------------- closed-loop simulation feedback
+  const simFeedback = useMemo(() => collectSimFeedbackForDoc(doc).forAssembly(tabId), [doc, tabId]);
+  const primarySim = simFeedback[0] ?? null;
+  const simJointPeaks = useMemo(() => mapAssemblySimJointPeaks(simFeedback, jointMates), [simFeedback, jointMates]);
+  const openOrCreateSim = () => {
+    if (primarySim) {
+      onOpenTab?.(primarySim.simTabId);
+      return;
+    }
+    if (readOnly) return;
+    const created = buildCreateSimTabOp(doc, tabId, hasDrive, local.orderKeyBetween);
+    if (session.apply(created.op, { label: `Created ${created.tabName}` })) {
+      onOpenTab?.(created.tabId);
+    }
+  };
+
   // ------------------------------------------------------------- toolbar
   const lastInfo = mateKindInfo(lastKind);
   const toolbarGroups: ToolbarGroup[] = [
@@ -3685,7 +3706,39 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
         },
       ],
     },
-    robotTools.toolbar,
+    {
+      ...robotTools.toolbar,
+      items: [
+        ...robotTools.toolbar.items,
+        primarySim
+          ? {
+              id: "simulation",
+              label: "Simulation",
+              icon: Activity,
+              priority: 2,
+              description: primarySim.diverged
+                ? `${primarySim.simTabName}: last simulation diverged — open Simulation`
+                : primarySim.tippedOver
+                  ? `${primarySim.simTabName}: tipped over in last run — open Simulation`
+                  : primarySim.stale
+                    ? `${primarySim.simTabName}: CAD changed since last sim — open Simulation`
+                    : primarySim.runId
+                      ? `${primarySim.simTabName}: up to date — open Simulation`
+                      : `Open ${primarySim.simTabName}`,
+              ...offWhen(!onOpenTab ? "Tab navigation unavailable" : null),
+              onClick: openOrCreateSim,
+            }
+          : {
+              id: "simulate",
+              label: "Simulate",
+              icon: Activity,
+              priority: 2,
+              description: "Create a MuJoCo 4.1 physics simulation tab linked to this assembly",
+              ...offWhen(editReason ?? (!onOpenTab ? "Tab navigation unavailable" : null)),
+              onClick: openOrCreateSim,
+            },
+      ],
+    },
   ];
 
   // ------------------------------------------------------------- status
@@ -4086,6 +4139,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
       }}
       startRename={newPose} onRenameStarted={() => setNewPose(null)}
       onSetZero={robotTools.setZero} onCalibration={robotTools.setCalibration}
+      simJointPeaks={simJointPeaks} onOpenSim={onOpenTab}
       menuExtra={(j) => (teleopBus.current.store as { jointMenu?: ((j: JointView) => MenuItem[]) | null } | undefined)?.jointMenu?.(j) ?? []}
       missing={(pose) => Object.keys(pose.values).filter((id) => !jointViews.some((j) => j.mate.id === id)).length} />
   );

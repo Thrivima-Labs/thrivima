@@ -2,16 +2,38 @@
   "name": "@graphicad/mcp",
   "version": "0.1.0",
   "description": "MCP server for GraphiCAD: lets Claude Code, Claude Desktop, Cursor and other MCP clients build and change parametric CAD models on a GraphiCAD server, with every change validated and verified.",
-  "keywords": ["mcp", "model-context-protocol", "cad", "parametric", "graphicad", "claude", "ai-agents", "3d"],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "cad",
+    "parametric",
+    "graphicad",
+    "claude",
+    "ai-agents",
+    "3d"
+  ],
   "homepage": "https://github.com/Thrivima-Labs/thrivima/blob/main/docs/mcp.md",
   "bugs": "https://github.com/Thrivima-Labs/thrivima/issues",
-  "repository": { "type": "git", "url": "git+https://github.com/Thrivima-Labs/thrivima.git", "directory": "packages/mcp" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Thrivima-Labs/thrivima.git",
+    "directory": "packages/mcp"
+  },
   "type": "module",
   "license": "Apache-2.0",
-  "bin": { "graphicad-mcp": "bin/graphicad-mcp.mjs" },
-  "engines": { "node": ">=22.18" },
-  "publishEngines": { "node": ">=20.10" },
-  "publishConfig": { "access": "public", "directory": "dist" },
+  "bin": {
+    "graphicad-mcp": "bin/graphicad-mcp.mjs"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "publishEngines": {
+    "node": ">=20.10"
+  },
+  "publishConfig": {
+    "access": "public",
+    "directory": "dist"
+  },
   "scripts": {
     "start": "node bin/graphicad-mcp.mjs",
     "build": "node scripts/build.mjs",
@@ -24,6 +46,7 @@
     "@graphicad/ai-core": "workspace:^",
     "@graphicad/wasm": "workspace:^",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@mujoco/mujoco": "^4.1.0",
     "manifold-3d": "^3.5.4"
   },
   "devDependencies": {

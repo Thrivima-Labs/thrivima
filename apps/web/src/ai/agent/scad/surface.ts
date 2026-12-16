@@ -21,6 +21,7 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export function scadSurface(h: ScadSurfaceHost): AgentSurface {
   const ro = h.readOnlyReason();
   const st = h.stats();
+  const workspace: NonNullable<AgentSurface["workspace"]> = async (o) => (await import("./workspace")).scadWorkspace(h)(o);
   return {
     key: h.conversationKey(),
     tabId: h.tabId,
@@ -32,9 +33,10 @@ export function scadSurface(h: ScadSurfaceHost): AgentSurface {
     emptyHint: "Describe a model or a change: \"a parametric box 80 × 50 × 30 mm with 2 mm walls and a lid\". It writes the code, renders and checks each step, and you can undo it all at once.",
     showLabel: "Show in code",
     placeholder: st.lines ? "Add four M3 mounting holes 5 mm from the corners…" : "A 60 × 40 × 10 mm plate with rounded corners and four M4 holes…",
+    workspace,
     run: async (o) => {
-      const [{ runAgent }, { scadWorkspace }] = await Promise.all([import("../loop"), import("./workspace")]);
-      return runAgent({ ...o, workspace: scadWorkspace(h) });
+      const { runAgent } = await import("../loop");
+      return runAgent({ ...o, workspace });
     },
     undo: () => h.undo(),
     undoReason: (c) => ro ?? (scadFingerprint(h.source()) !== c.fingerprint ? "The code changed since; use Edit › Undo to step back." : null),

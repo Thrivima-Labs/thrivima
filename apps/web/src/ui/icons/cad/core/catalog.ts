@@ -11,6 +11,7 @@ import { Coil, Rib, Spring, WrapEmboss } from "./form"; // R7-E
 import { CompositeCurve, DerivedPart, FrameMembers, Helix, Pipe, Sketch3d } from "./curves";
 import { AssemblyTab, BomTab, DrawingTab, OpenScadTab, PartStudioTab } from "./elements";
 import { ManufactureTab } from "../../../../cam/icons";
+import { SimTabIcon } from "../../../../tabs/sim/icons";
 import { CircularPattern, CurvePattern, LinearPattern, Mirror } from "./pattern";
 import { Decal, ReferenceCanvas, ReferencePlane } from "./reference";
 import { ConvertToSheetMetal, EdgeFlange, Fold, Hem, Jog, SheetForm, SheetMetalBase, SketchedBend, Unfold } from "./sheetMetal";
@@ -132,6 +133,7 @@ export const ELEMENT_KIND_ICONS = {
   bom: BomTab,
   scad: OpenScadTab,
   cam: ManufactureTab,
+  sim: SimTabIcon,
 } as const satisfies Record<string, CadIcon>;
 
 /** The `type` of a document tab (doc/types.ts TabKind). */

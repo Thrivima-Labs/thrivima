@@ -46,7 +46,12 @@ export interface ScadKind {
   source: string;
 }
 
-export type TabKind = PartStudioKind | ScadKind;
+export interface DataTabKind {
+  type: "assembly" | "drawing" | "bom" | "cam" | "sim";
+  collections: Record<string, Record<string, unknown>>;
+}
+
+export type TabKind = PartStudioKind | ScadKind | DataTabKind;
 
 export interface Tab {
   id: TabId;
@@ -675,7 +680,7 @@ export interface RefInfo {
 export interface TabRef {
   id: string;
   name: string;
-  type: "part_studio" | "scad" | "assembly" | "drawing" | "bom" | "cam";
+  type: "part_studio" | "scad" | "assembly" | "drawing" | "bom" | "cam" | "sim";
 }
 
 export interface FeatureRef {
@@ -728,7 +733,7 @@ export interface DocDiff {
   entries: {
     tab_id: string;
     tab_name: string;
-    tab_type: "part_studio" | "assembly" | "drawing" | "bom" | "cam";
+    tab_type: "part_studio" | "assembly" | "drawing" | "bom" | "cam" | "sim";
     collection: string;
     id: string;
     old: unknown | null;
@@ -1870,4 +1875,224 @@ export interface ElevenSttToken {
   /** Listening already counted (the platform's key); the browser reports the rest. */
   first_listen_s: number;
   remaining_s: number | null;
+}
+
+// ---------------------------------------------------------------- physics simulation (sim tab)
+
+export type SimCollisionMode = "mesh" | "box" | "auto";
+export type SimPropShape = "box" | "cylinder" | "sphere" | "ramp" | "table";
+export type SimActuatorMode = "position" | "velocity" | "torque";
+export type SimProgramUnit = "deg" | "mm" | "rad" | "m" | "deg/s" | "mm/s" | "rad/s" | "m/s" | "nm" | "n";
+
+/** Simulation tab `config/main` entry. */
+export interface SimConfig {
+  /** ID of the linked Assembly tab. */
+  assembly_tab: string;
+  /** Gravity vector in m/s² (default `[0, 0, -9.81]`). */
+  gravity: [number, number, number];
+  /** Physics integrator timestep in seconds (default `0.002`, clamped `0.0005..0.02`). */
+  timestep: number;
+  /** Solver iterations per step (default `50`). */
+  iterations: number;
+  /** True gives the root link a `<freejoint/>` (auto-true when the assembly has a mobile drive). */
+  floating_base: boolean;
+  /** Include a ground floor plane at z = 0 (default `true`). */
+  floor: boolean;
+  /** MuJoCo floor friction `[sliding, torsional, rolling]` (default `[1.0, 0.005, 0.0001]`). */
+  floor_friction: [number, number, number];
+  /** Default joint damping (N·m·s/rad or N·s/m, default `0.2`). */
+  joint_damping: number;
+  /** Default joint armature / rotor inertia (kg·m² or kg, default `0.01`). */
+  joint_armature: number;
+  /** Collision geometry mode: `"mesh"`, `"box"`, or `"auto"` (default `"auto"`). */
+  collision_mode: SimCollisionMode;
+  /** Default simulation duration in seconds (default `4.0`). */
+  duration: number;
+}
+
+/** A prop object placed in the simulation scene (`props` collection). */
+export interface SimProp {
+  id: string;
+  name: string;
+  shape: SimPropShape;
+  /**
+   * Full dimensions in mm:
+   * - `box` / `ramp` / `table`: `[lx, ly, lz]`
+   * - `cylinder`: `[diameter, diameter, height]`
+   * - `sphere`: `[diameter, diameter, diameter]`
+   */
+  size: [number, number, number];
+  /** World position in mm (Z-up): center for box/cylinder/sphere; base center (bottom at `pos[2]`) for ramp/table. */
+  pos: [number, number, number];
+  /** Euler XYZ rotation in degrees (default `[0, 0, 0]`). */
+  rot_deg?: [number, number, number];
+  /** True adds `<freejoint/>` so the prop falls, slides, and can be pushed or grasped. */
+  dynamic: boolean;
+  /** Mass in kg for dynamic props (default `0.25`). */
+  mass_kg?: number;
+  /** MuJoCo friction `[sliding, torsional, rolling]` (default `[0.9, 0.005, 0.0001]`). */
+  friction?: [number, number, number];
+  /** Hex colour string, e.g. `"#e07a5f"`. */
+  color?: string;
+}
+
+export interface SimProgramKeyframe {
+  /** Time in seconds. */
+  t: number;
+  /** Target value in `SimProgram.unit` (or canonical SI if `unit` omitted). */
+  value: number;
+}
+
+export interface SimProgramSine {
+  /** Amplitude in `SimProgram.unit` (or canonical SI if `unit` omitted). */
+  amp: number;
+  /** Frequency in Hz. */
+  freq_hz: number;
+  /** DC offset in `SimProgram.unit` (default `0`). */
+  offset?: number;
+  /** Initial phase in degrees (default `0`). */
+  phase_deg?: number;
+}
+
+/** Joint actuator trajectory/controller entry (`programs` collection). */
+export interface SimProgram {
+  id: string;
+  name: string;
+  /** Mate ID or joint name in the linked assembly. */
+  joint: string;
+  mode: SimActuatorMode;
+  /** Unit of `constant`, `keyframes[].value`, and `sine` values; omitted means canonical SI. */
+  unit?: SimProgramUnit;
+  kp?: number;
+  kv?: number;
+  force_limit?: number;
+  constant?: number;
+  keyframes?: SimProgramKeyframe[];
+  sine?: SimProgramSine;
+}
+
+/** Peak joint metrics collected across a simulation run. */
+export interface SimJointPeak {
+  joint: string;
+  mode: string;
+  peak_torque: number;
+  peak_speed: number;
+  min_pos: number;
+  max_pos: number;
+  rated_effort?: number;
+  saturated: boolean;
+}
+
+/** Aggregated contact summary between two geoms during a simulation run. */
+export interface SimContactEvent {
+  geom_a: string;
+  geom_b: string;
+  count: number;
+  peak_force_n: number;
+  first_t: number;
+  last_t: number;
+}
+
+/** Displacement of a prop from start to end of a simulation run (mm). */
+export interface SimPropDisplacement {
+  prop: string;
+  start_mm: [number, number, number];
+  end_mm: [number, number, number];
+  delta_mm: [number, number, number];
+  max_z_mm: number;
+}
+
+/** Base stability and centre-of-mass metrics across a simulation run. */
+export interface SimStability {
+  max_base_tilt_deg: number;
+  tipped_over: boolean;
+  min_com_z_mm: number;
+  final_com_mm: [number, number, number];
+}
+
+export interface SimJointTelemetry {
+  pos: number[];
+  torque: number[];
+}
+
+export interface SimTelemetry {
+  t: number[];
+  joints: Record<string, SimJointTelemetry>;
+  total_contact_force_n: number[];
+  com_z_mm: number[];
+}
+
+export interface SimFrame {
+  /** Timestamp in seconds. */
+  t: number;
+  /** Body name → `[x, y, z, qw, qx, qy, qz]` (metres, unit quaternion wxyz). */
+  bodies: Record<string, [number, number, number, number, number, number, number]>;
+}
+
+/** Per-link physics feedback mapping MuJoCo body forces and joint torques back to CAD Components. */
+export interface SimLinkFeedback {
+  body: string;
+  part_studio_tab: string;
+  part_id: string;
+  part_name: string;
+  instance_ids: string[];
+  mass_kg: number;
+  peak_contact_force_n: number;
+  contact_count: number;
+  adjacent_joints: {
+    joint: string;
+    peak_torque: number;
+    rated_effort?: number;
+    saturated: boolean;
+  }[];
+  warnings: string[];
+}
+
+/** Persisted summary of one completed physics simulation run (`runs` collection). */
+export interface SimRunSummary {
+  id: string;
+  timestamp: number;
+  duration: number;
+  steps: number;
+  diverged: boolean;
+  diagnostic?: string;
+  joint_peaks: SimJointPeak[];
+  contacts: SimContactEvent[];
+  prop_displacements: SimPropDisplacement[];
+  stability: SimStability;
+  /** Joint name → final value in deg (revolute/continuous) or mm (prismatic), ready for `apply_sim_pose`. */
+  final_joints: Record<string, number>;
+  /** Downsampled (≤ 120 samples) time-series telemetry. */
+  telemetry: SimTelemetry;
+  /** Optional compact body-pose keyframes for playback and `capture_sim_view`. */
+  frames?: SimFrame[];
+  /** Deterministic hash of the CAD document inputs (assembly, components, materials, variables) at run time. */
+  cad_hash?: string;
+  /** Per-link physics feedback keyed by MuJoCo body name. */
+  link_feedback?: Record<string, SimLinkFeedback>;
+}
+
+/** A connected participant in a live multi-viewer simulation room (`sim_hub.rs`). */
+export interface SimParticipant {
+  /** WebSocket client connection id. */
+  client: number;
+  /** User id. */
+  id: string;
+  name: string;
+  color: string;
+  /** True when this participant is a Python SDK / external physics bridge. */
+  is_bridge: boolean;
+  /** Present on spectator entries: whether the participant can request control. */
+  can_edit?: boolean;
+}
+
+/** Multi-viewer live simulation room role state (`sim_roles` WebSocket message). */
+export interface SimRoleState {
+  tab: string;
+  controller: SimParticipant | null;
+  queue: SimParticipant[];
+  spectators: SimParticipant[];
+  spectator_count: number;
+  max_spectators: number;
+  bridge_connected: boolean;
 }

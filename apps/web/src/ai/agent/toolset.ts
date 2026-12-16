@@ -5,7 +5,7 @@
  * TOOL_DEFS lists, now staged and verified like the rest), and the command
  * bridge to the C4 registry for UI actions.
  */
-import { asFunctionTool, createDocEngine, createEngine, failureText, runTool, standardsKernel, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
+import { asFunctionTool, createDocEngine, createEngine, failureText, runTool, SIM_TOOL_NAMES, standardsKernel, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
 import { local } from "../../kernel/local";
 import { libraryTools } from "@graphicad/ai-core/src/library";
 import { listCommands, normalizeParams, runCommand, type CommandInfo } from "../../ui/commands";
@@ -23,6 +23,7 @@ import { manufactureTools } from "@graphicad/ai-core/src/manufacture";
 import { genTools } from "@graphicad/ai-core/src/gen/tools";
 import { parametricTools } from "@graphicad/ai-core/src/gen/parametricTools";
 import { genHostFor, parametricHostFor } from "./genHost";
+import { openTabTool } from "./openTabTool";
 import { requestAd } from "../ads/adRequest";
 
 /** Commands the assistant may not run, and why. */
@@ -206,6 +207,8 @@ const DOC_TOOLS_HERE = new Set([
   "add_section_view", "add_detail_view", "add_view_break", "add_broken_out_section", "add_balloons", "add_gdt", "add_datum_symbol", "add_leader_note",
   "add_dimension", "add_note", "add_center_mark", "add_centerline", "add_bolt_circle", "delete_annotation", "get_drawing_layout", "arrange_annotations",
   "add_hole_table", "add_inspection_balloons", "pmi_to_drawing", "get_view_edges", "set_title_block", "check_drawing_references", "review_drawing",
+  // Physics Simulation (MuJoCo 4.1 WASM, ai-core simTools.ts).
+  ...SIM_TOOL_NAMES,
 ]);
 
 /**
@@ -293,6 +296,13 @@ export function docTools(tx: AgentTransaction): ToolDef[] {
       const t = tx.doc().tabs[tab];
       return t?.kind.type === "scad" ? scadMesh(t.kind.source) : null;
     },
+    // Physics Simulation: spawns a short-lived MuJoCo 4.1 WASM worker on demand and terminates it in finally.
+    simRunner: {
+      async run(input) {
+        const { createBrowserSimRunner } = await import("../../tabs/sim/simClient");
+        return createBrowserSimRunner().run(input);
+      },
+    },
   };
   return createDocEngine(host).tools().filter((t) => DOC_TOOLS_HERE.has(t.name));
 }
@@ -357,7 +367,18 @@ export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAtt
   const gen = gs
     ? [...genTools(genHostFor(tx, gs)), ...parametricTools(parametricHostFor(tx, gs))].filter((t) => !taken.has(t.name))
     : [];
-  const extra = [...docs, ...handOff, ...gen, ...legacyTools(tx, taken), ...commandTools(), ...imageTools(tx), ...libraryToolsFor(tx), ...attachmentTools(tx, attachments), ...accountTools(tx)];
+  const extra = [
+    ...docs,
+    ...handOff,
+    ...gen,
+    ...legacyTools(tx, taken),
+    ...commandTools(),
+    openTabTool({ doc: () => tx.doc(), currentTabId: tx.tabId() }),
+    ...imageTools(tx),
+    ...libraryToolsFor(tx),
+    ...attachmentTools(tx, attachments),
+    ...accountTools(tx),
+  ];
   const all = [...core, ...extra];
   const byName = new Map(all.map((t) => [t.name, t] as const));
   return {

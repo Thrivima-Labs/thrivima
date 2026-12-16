@@ -34,6 +34,7 @@ import { standardsKernel, type StandardsKernel } from "@graphicad/ai-core";
 import type { ContactMesh, LinkProposal, PartContact, RobotInput, RobotOutput } from "@graphicad/ai-core/src/assemblyTools";
 import { toRegenView } from "./host";
 import { camKernel } from "./camKernel";
+import { createSimKernel } from "./simKernel";
 import { kernel, loadKernel } from "./kernel";
 import { localFilesEnabled, localPath } from "./localFiles";
 import { wasmFile } from "./wasmFile";
@@ -372,6 +373,13 @@ export class RemoteDocHost implements DocHost {
   camSections = async (req: Parameters<NonNullable<DocHost["camSections"]>>[0]) =>
     (await this.rest.camGeometry(this.document, this.branch, req)).sections;
 
+  /** Physics simulation: real MuJoCo 4.1 WASM + headless viewRender snapshots. */
+  simRunner = createSimKernel({
+    regenTab: (tab, configuration) => this.regenTab(tab, configuration),
+    solveAssembly: (asm) => this.assembly.solve(asm),
+    linkedDoc: (document, version) => this.linkedDoc(document, version),
+  });
+
   // R7-F: analysis and PMI from the server's kernel (ai-core analysis.ts).
   analyze = (req: Record<string, unknown>) => this.rest.analysis(this.document, this.branch, req);
   pmiRequest = (req: Record<string, unknown>) => this.rest.pmi(this.document, this.branch, req);
@@ -420,8 +428,9 @@ function describeOnly(): DocHost {
     regenTab: async () => null,
     orderKeyBetween: () => "V",
     newId: (p) => `${p}x`,
-    // Listed so the CAM tools are described; nothing loads until one runs.
+    // Listed so the CAM & Sim tools are described; nothing loads until one runs.
     cam: camKernel,
+    simRunner: createSimKernel(),
     standards: standardsNode, // R8-A
   };
 }

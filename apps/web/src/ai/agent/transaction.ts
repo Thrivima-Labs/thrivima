@@ -509,6 +509,7 @@ function tabKindLabel(type: string | undefined): string {
     case "cam": return "Manufacture tab";
     case "bom": return "BOM";
     case "scad": return "OpenSCAD tab";
+    case "sim": return "Simulation tab";
     default: return "tab";
   }
 }

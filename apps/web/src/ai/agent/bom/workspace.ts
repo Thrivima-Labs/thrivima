@@ -13,6 +13,7 @@ import { readAttachmentTools, type ChatAttachment } from "../attachments";
 import type { ChangeSummary } from "../changes";
 import type { AgentWorkspace } from "../loop";
 import { collectionTxHost, summarizeCollectionChanges } from "../tabHost";
+import { openTabTool } from "../openTabTool";
 import { docTools } from "../toolset";
 import { AgentTransaction } from "../transaction";
 
@@ -45,7 +46,7 @@ Rules:
 const BOM_VOICE_RULES = `## Voice
 You are talking with the user out loud while they look at their Bill of Materials (BOM).
 - Answer in one or two short spoken sentences. Never read out ids, JSON or long tables; state totals, part counts, costs or materials concisely.
-- Act with the BOM tools (get_bom, set_bom_properties, set_bom_settings, create_bom, add_bom_table, open_dfm_rollup), then say what you did in one sentence. Only say it is done when the tool returned ok.
+- Act with the BOM tools (get_bom, set_bom_properties, set_bom_settings, create_bom, add_bom_table, open_dfm_rollup, open_tab), then say what you did in one sentence. Only say it is done when the tool returned ok.
 - Confirm any large bulk changes or currency/cost updates that sound ambiguous before applying.`;
 
 const BOM_VOICE_OFF = /^(list_tabs|list_attachments|read_attachment)$/;
@@ -112,6 +113,7 @@ export async function bomWorkspace(h: BomAgentHost, o: { signal?: AbortSignal; a
         return { ok: true, summary: "Opening the Manufacturability roll-up." };
       },
     },
+    openTabTool({ doc: () => tx.doc(), currentTabId: h.tabId, after }),
   ];
 
   const tools = [...docTools(tx).filter((t) => BOM_TOOLS.has(t.name)), ...bomExtra, ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx)];

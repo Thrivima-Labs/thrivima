@@ -112,7 +112,7 @@ import { failAll, geminiGenerate, makeAdImages, newAdEntry, pickPart, serverGene
 import { hasServerEleven, hasServerGemini, probeServerGemini, subscribeServerGemini } from "../voice/voiceSettings";
 import { displayPartName, partsMap } from "../../partstudio/partProps";
 import { maybeAutoNameDocument } from "./autoName";
-import { onVoiceWish, requestVoiceStop, subscribeVoiceStatus, voiceIsOn, voiceStatus } from "../voice/launch";
+import { onVoiceWish, requestVoice, requestVoiceStop, subscribeVoiceStatus, voiceIsOn, voiceStatus } from "../voice/launch";
 import { usePhoneChat } from "../phoneChat";
 import { describeRef } from "../../partstudio/references";
 import { clearIfSent, editChatDraft, imeEnter, opensChat, phoneDrafts, phoneStatus, restoreIfEmpty, seenIn, watchDraftEdits, type DraftEdit, type ModelState } from "./phoneStatus";
@@ -1158,7 +1158,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     else void send(text);
   };
 
-  // Voice (Gemini Live): Components only; each spoken request lands in this chat like a typed one.
+  // Voice (Gemini Live / ElevenLabs): every workspace with a voice factory; each spoken request lands in this chat like a typed one.
   const voiceWorkspace: WorkspaceFactory | null = given ? (given.workspace ?? null) : api ? (o) => partStudioWorkspace(asAgentHost(api), o) : null;
   // Which of the two ways to ask is set up: talking (Gemini) and typing (a text model).
   const canTalk = !!voiceWorkspace;
@@ -1331,7 +1331,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
 
   // ------------------------------------------------------------- phone (docs/design/mobile-chat.md §4.2, §4.3)
   const expanded = !!phone?.expanded;
-  const vstatus = useSyncExternalStore(subscribeVoiceStatus, voiceStatus);
+  const vstatus = useSyncExternalStore(subscribeVoiceStatus, voiceStatus, voiceStatus);
   const voiceOn = voiceIsOn(vstatus);
   const [probed, setProbed] = useState(geminiAnswered);
   useEffect(() => {
@@ -1449,6 +1449,17 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
   );
   const toolbarButtons = (
     <>
+      {!phone && canTalk && (
+        <IconButton
+          label={voiceOn ? "End voice" : "Talk"}
+          icon={voiceOn ? PhoneOff : Mic}
+          size={24}
+          pressed={voiceOn}
+          disabled={!voiceOn && busy}
+          disabledReason="Wait for the assistant to finish."
+          onClick={() => (voiceOn ? requestVoiceStop() : requestVoice())}
+        />
+      )}
       <IconButton label="Settings" icon={Settings2} size={24} pressed={screen === "settings"} onClick={() => setScreen((s) => (s === "settings" ? "chat" : "settings"))} />
       <ChatHistory item={item} current={key} busy={busy} />
       <IconButton

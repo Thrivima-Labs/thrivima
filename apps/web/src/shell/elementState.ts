@@ -71,6 +71,16 @@ function read(tab: Tab, docId: string): { detail: string; empty: boolean; source
       const setups = values(k.collections.setups);
       return { detail: count(setups.length, "setup", "setups"), empty: setups.length === 0, sources: setups.map((s) => sourceTab(field(s, "source"), docId)).filter((s): s is string => !!s) };
     }
+    case "sim": {
+      const assembly = str(field(field(k.collections.config, "main"), "assembly_tab"));
+      const props = values(k.collections.props);
+      const runs = values(k.collections.runs);
+      return {
+        detail: `${count(props.length, "prop", "props")}, ${count(runs.length, "run", "runs")}`,
+        empty: !assembly && props.length === 0 && runs.length === 0,
+        sources: assembly ? [assembly] : [],
+      };
+    }
   }
 }
 
@@ -151,7 +161,7 @@ export interface ElementState {
   busy: boolean;
 }
 
-export const KIND_WORD: Record<Tab["kind"]["type"], string> = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "Bill of materials", cam: "Manufacture", scad: "OpenSCAD file" };
+export const KIND_WORD: Record<Tab["kind"]["type"], string> = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "Bill of materials", cam: "Manufacture", scad: "OpenSCAD file", sim: "Simulation" };
 
 const list = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`);
 

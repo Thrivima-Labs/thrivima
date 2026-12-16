@@ -48,6 +48,9 @@ export * from "./media";
 export * from "./dfm";
 // R7-J: leader → follower teleoperation: the mapping, calibration and the tools.
 export * from "./teleop";
+// Physics simulation (MuJoCo): data model, MJCF compiler, prop geometry, and agent tools.
+export * from "./sim";
+export { simTools, SIM_TOOL_NAMES, type SimRunner, type SimRunOutput, type SimToolContext } from "./simTools";
 // Section views: the stored state, the plane and the MCP tools.
 export * from "./sectionView";
 // Display opacity of instances and parts: the rules and the MCP tools.

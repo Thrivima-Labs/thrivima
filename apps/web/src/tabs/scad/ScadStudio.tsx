@@ -54,6 +54,7 @@ import { readTabState, readTabUploads, writeTabState, writeTabUploads } from "./
 import { useAgentSurfacePanel } from "../../ai/AssistantPanel";
 import { aiPreviewKey, peekAiPreview, setAiPreview, useActiveBranch, useAiPreview } from "../../ai/agent/previewStore";
 import { scadSurface, type ScadSurfaceHost } from "../../ai/agent/scad/surface";
+import { VoiceLauncher } from "../../ai/voice/VoiceLauncher";
 import "./scad.css";
 
 let sharedKernel: KernelClient | null = null;
@@ -386,6 +387,7 @@ export function ScadStudio({ session, tabId, theme, navPreset }: ScadTabProps) {
       },
       conversationKey: () => `${session.doc().id}:${tabId}`,
       docId: () => session.doc().id,
+      doc: () => session.doc(),
       undo: () => session.undo(),
       revealLine: (line) => latest.current.revealLine(line),
       stats: () => {
@@ -837,6 +839,7 @@ export function ScadStudio({ session, tabId, theme, navPreset }: ScadTabProps) {
               theme={theme}
               showViewControls
             />
+            <VoiceLauncher drawing={false} />
             {focusLine && (
               <div className="dt-scad-focus" role="status">
                 <TextSelect size={16} strokeWidth={1.75} absoluteStrokeWidth aria-hidden="true" />

@@ -28,6 +28,7 @@ import {
   schemaResult,
   SCHEMA_TOOL,
   signature,
+  SIM_TOOL_NAMES,
   unwrapUse,
   USE_TOOL,
   type JsonSchema,
@@ -135,7 +136,18 @@ const CAD_CONCEPTS: readonly { triggers: readonly string[]; boost: readonly stri
   { triggers: ["surface", "loft", "sweep", "patch", "fill", "knit", "trim", "thicken", "dome", "wrap", "helix", "spring", "coil"], boost: ["add_sweep", "add_loft", "add_surface_extrude", "add_surface_loft", "add_boundary_surface", "add_fill", "add_knit", "add_trim", "add_thicken", "add_dome", "add_wrap", "add_helix", "add_spring", "add_coil"] },
   { triggers: ["branch", "version", "merge", "diff", "compare", "review", "history", "git"], boost: ["create_branch", "list_branches", "create_version", "get_history", "compare", "merge_branch", "request_review", "merge_review"] },
   { triggers: ["mate", "assembly", "instance", "subassembly", "explode", "rigid", "connector"], boost: ["insert_instance", "insert_subassembly", "add_mate", "add_mate_connector", "solve_assembly", "get_assembly", "add_explode_step", "create_rigid_group", "add_as_built_joint"] },
+  {
+    triggers: [
+      "mujoco", "physics", "simulate", "simulation", "gravity", "drop",
+      "grasp", "contact", "friction", "torque", "ramp", "table",
+      "prop", "tip", "rover", "robot", "mjcf", "actuator", "rl", "policy", "waveform",
+      "closed loop", "tune", "optimize", "stale", "cad link", "sim to fea", "transfer load",
+    ],
+    boost: [...SIM_TOOL_NAMES],
+  },
 ];
+
+const SIM_TOOL_SET = new RegExp(`^(${SIM_TOOL_NAMES.join("|")})$`);
 
 const DOMAIN_MATCH: Record<string, RegExp> = {
   sheet_metal: /sheet_metal|flange|hem|bend|jog|unfold|fold|sheet_form|emboss|flat_pattern|nest_sheets|cut_preflight|cut_list/,
@@ -143,6 +155,7 @@ const DOMAIN_MATCH: Record<string, RegExp> = {
   assembly: /assembly|instance|mate|relation|joint|pose|animation|rigid_group|interference|explode|fastener|path_drive|cam_coupling|motion|urdf|teleop|mobile_base|odometry/,
   cam: /setup|cam_operation|toolpath|simulate|post_gcode|tool_library|recognize_holes|auto_program/,
   fea: /fea|print_orientation/,
+  sim: SIM_TOOL_SET,
   parametric: /parametric|gen_study|gen_candidate|shape_study|shape_candidate|try_variables|design_table|configuration/,
   surface: /surface|loft|sweep|thicken|knit|trim|fill|dome|deform|unstitch|untrim|reverse_normal|wrap|helix|pipe|composite_curve|sketch3d/,
   electronics: /board|enclosure|aperture|panel_dxf/,
@@ -159,7 +172,7 @@ export function searchTools(all: readonly ToolDef[], declared: ReadonlySet<strin
   const query = typeof args.query === "string" ? args.query.toLowerCase().trim() : "";
   const domain = typeof args.domain === "string" ? args.domain.toLowerCase().trim() : "";
   if (!query && !domain) {
-    return { ok: false, error: 'Give query (e.g. "sheet metal flange", "cooling vent", "collision") or domain ("sheet_metal", "drawing", "assembly", "cam", "fea", "parametric", "surface", "electronics", "tree", "version").' };
+    return { ok: false, error: 'Give query (e.g. "sheet metal flange", "cooling vent", "collision", "mujoco physics") or domain ("sheet_metal", "drawing", "assembly", "cam", "fea", "sim", "parametric", "surface", "electronics", "tree", "version").' };
   }
   const pool = domain && DOMAIN_MATCH[domain] ? all.filter((t) => DOMAIN_MATCH[domain].test(t.name)) : all;
   const limit = Math.max(1, Math.min(20, typeof args.limit === "number" ? Math.floor(args.limit) : 8));
@@ -255,7 +268,7 @@ export function searchTools(all: readonly ToolDef[], declared: ReadonlySet<strin
     return {
       ok: false,
       unbound: true,
-      error: `No tool matches ${JSON.stringify(query || domain)}. Try other words ("thread", "sheet metal", "collision", "drawing view", "pareto") or a domain ("sheet_metal", "drawing", "assembly", "cam", "fea", "parametric", "surface", "electronics", "tree").`,
+      error: `No tool matches ${JSON.stringify(query || domain)}. Try other words ("thread", "sheet metal", "collision", "drawing view", "pareto", "mujoco physics") or a domain ("sheet_metal", "drawing", "assembly", "cam", "fea", "sim", "parametric", "surface", "electronics", "tree", "version").`,
     };
   }
   const own = (t: ToolDef): ToolDef => {
@@ -290,15 +303,15 @@ export function everydayTools(all: McpTools): McpTools {
   const declared = new Set(core.map((t) => t.name));
   // tool_schema answers for the unlisted tools and for the sketch tools' full forms.
   const more = new Map<string, ToolDef>([...rest, ...core.filter((t) => EVERYDAY[t.name])].map((t) => [t.name, t]));
-  const others = `the ${rest.length} other tools (holes and threads, sweeps and lofts, planes, sheet metal, surfaces, assemblies and mates, drawings, BOMs, CAM, FEA, branches and reviews…)`;
+  const others = `the ${rest.length} other tools (holes and threads, sweeps and lofts, planes, sheet metal, surfaces, assemblies and mates, drawings, BOMs, CAM, FEA, physics simulation (MuJoCo), branches and reviews…)`;
   const tools: ToolDef[] = [
     ...listed,
     meta(
       SEARCH_TOOL,
-      `Hybrid BM25 + CAD-synonym search across ${others}. Pass include_schema: true to get full parameters for top 3 matches in the same call, or domain ("sheet_metal", "drawing", "assembly", "cam", "fea", "parametric", "surface", "electronics", "tree", "version").`,
+      `Hybrid BM25 + CAD-synonym search across ${others}. Pass include_schema: true to get full parameters for top 3 matches in the same call, or domain ("sheet_metal", "drawing", "assembly", "cam", "fea", "sim", "parametric", "surface", "electronics", "tree", "version").`,
       obj({
-        query: { type: "string", description: 'Intent or CAD words, e.g. "sheet metal flange", "cooling vent", "collision", "pareto optimize"' },
-        domain: { type: "string", enum: ["sheet_metal", "drawing", "assembly", "cam", "fea", "parametric", "surface", "electronics", "tree", "version"], description: "Optional domain pack filter" },
+        query: { type: "string", description: 'Intent or CAD words, e.g. "sheet metal flange", "cooling vent", "collision", "pareto optimize", "mujoco drop test"' },
+        domain: { type: "string", enum: ["sheet_metal", "drawing", "assembly", "cam", "fea", "sim", "parametric", "surface", "electronics", "tree", "version"], description: "Optional domain pack filter" },
         include_schema: { type: "boolean", description: "true: include compact schemas & examples for top 3 matches in this same reply (saves a tool_schema round-trip)" },
         limit: { type: "integer", minimum: 1, maximum: 20, description: "Most matches (default 8)" },
       }),

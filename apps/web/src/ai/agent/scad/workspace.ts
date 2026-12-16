@@ -10,10 +10,12 @@
  */
 import { asFunctionTool, runTool, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
 import type { Diagnostic, Part } from "@graphicad/geometry";
+import { orderedTabs, type Document } from "../../../doc/types";
 import type { EvaluateResult } from "../../../kernel/protocol";
 import { readAttachmentTools, type ChatAttachment } from "../attachments";
 import type { ChangeSummary } from "../changes";
 import type { AgentWorkspace, WorkspaceFactory } from "../loop";
+import { openTabTool } from "../openTabTool";
 import { scadFingerprint } from "./fingerprint";
 import { scadSystemPrompt } from "./prompt";
 
@@ -39,6 +41,8 @@ export interface ScadAgentHost {
   files?(): string[];
   /** The view as an image (PNG, base64), after framing the model. */
   viewImage?(): Promise<{ media_type: string; data: string } | null>;
+  /** The document holding this tab, for cross-tab navigation (`open_tab`). */
+  doc?(): Document;
 }
 
 /** Lines of code the context carries whole; longer programs are outlined and read with read_code. */
@@ -54,13 +58,14 @@ const TITLES: Record<string, string> = {
   insert_code: "Insert code",
   render: "Render",
   view_model: "Look at the model",
+  open_tab: "Open tab",
 };
 
 const SCAD_VOICE_RULES = `## Voice
 You are talking with the user out loud while they look at their OpenSCAD program and 3D preview.
 - Answer in one or two short spoken sentences. Never read out raw code, line numbers or JSON; describe the model changes, sizes and any render errors plainly.
 - Numbers you heard may be misheard: when a dimension sounds unusual, confirm it before applying.
-- Use read_code, edit_code, insert_code, write_code, render and view_model, then say what you did in one sentence. Only say it is done when the tool returned ok.`;
+- Use read_code, edit_code, insert_code, write_code, render, view_model and open_tab, then say what you did in one sentence. Only say it is done when the tool returned ok.`;
 
 const SCAD_VOICE_OFF = /^(list_attachments|read_attachment)$/;
 export const scadVoiceTool = (name: string) => !SCAD_VOICE_OFF.test(name);
@@ -233,6 +238,7 @@ export class ScadWorkspace implements AgentWorkspace {
     if (files.length) ctx.uploaded_files = files;
     const ro = this.host.readOnlyReason();
     if (ro) ctx.read_only = ro;
+    if (this.host.doc) ctx.document_tabs = orderedTabs(this.host.doc()).map((t) => ({ id: t.id, name: t.name, type: t.kind.type }));
     return `${prompt}\n\n<model_context>\n${JSON.stringify(ctx)}\n</model_context>`;
   }
 
@@ -388,6 +394,9 @@ export class ScadWorkspace implements AgentWorkspace {
           return { ok: true, summary: "The view, framed to fit.", image: img };
         },
       });
+    }
+    if (this.host.doc) {
+      tools.push(openTabTool({ doc: () => this.host.doc!(), currentTabId: this.host.tabId }));
     }
     tools.push(...readAttachmentTools(this.opts.attachments ?? []));
     return tools;

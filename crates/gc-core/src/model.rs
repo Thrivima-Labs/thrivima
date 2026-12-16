@@ -102,6 +102,8 @@ pub enum TabKind {
     Bom(DataTab),
     /// CAM (Manufacture): setups, tools, operations and posts as collections.
     Cam(DataTab),
+    /// Physics Simulation (MuJoCo): scenes, actuators, sensors and runs as collections.
+    Sim(DataTab),
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -143,7 +145,7 @@ impl PartStudio {
     }
 }
 
-/// Entity collections for assembly, drawing, BOM and Component tabs:
+/// Entity collections for assembly, drawing, BOM, CAM, Simulation and Component tabs:
 /// `collection → id → JSON`. Editing whole entities with `Op::SetEntry` gives
 /// per-entity last-writer-wins merges and per-user undo, like features.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

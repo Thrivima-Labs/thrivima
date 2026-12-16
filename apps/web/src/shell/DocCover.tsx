@@ -16,6 +16,8 @@ const KIND_NAME: Record<string, string> = {
   drawing: "Drawing",
   bom: "Bill of materials",
   scad: "OpenSCAD",
+  cam: "Manufacture",
+  sim: "Simulation",
 };
 
 export function kindName(kind: string): string {

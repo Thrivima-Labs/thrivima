@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { isImportedTab, moveWithinGroup, navGroups } from "./navGroups";
 
-const t = (id: string, kind: "part_studio" | "assembly" | "drawing" | "bom" | "scad" | "cam", extra: { library?: boolean; imported?: boolean } = {}) => ({ id, kind, ...extra });
+const t = (id: string, kind: "part_studio" | "assembly" | "drawing" | "bom" | "scad" | "cam" | "sim", extra: { library?: boolean; imported?: boolean } = {}) => ({ id, kind, ...extra });
 
 describe("navGroups", () => {
   it("sorts mixed elements into fixed groups and keeps document order inside each", () => {
-    const tabs = [t("d1", "drawing"), t("c1", "part_studio"), t("a1", "assembly"), t("c2", "part_studio"), t("s1", "scad"), t("b1", "bom"), t("m1", "cam")];
+    const tabs = [t("d1", "drawing"), t("c1", "part_studio"), t("a1", "assembly"), t("c2", "part_studio"), t("s1", "scad"), t("b1", "bom"), t("m1", "cam"), t("sim1", "sim")];
     const groups = navGroups(tabs);
-    expect(groups.map((g) => g.id)).toEqual(["components", "assemblies", "drawings", "boms", "code", "manufacture"]);
+    expect(groups.map((g) => g.id)).toEqual(["components", "assemblies", "simulations", "drawings", "boms", "code", "manufacture"]);
     expect(groups[0].items.map((x) => x.id)).toEqual(["c1", "c2"]);
+    expect(groups[2].items.map((x) => x.id)).toEqual(["sim1"]);
   });
 
   it("puts imports and standard parts last, folded, and hides empty groups", () => {

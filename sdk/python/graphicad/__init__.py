@@ -18,10 +18,21 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-__all__ = ["Client", "PartStudio", "GraphiCADError"]
+if TYPE_CHECKING:
+    from .sim import SimBridge, SimControlEvent
+
+__all__ = ["Client", "PartStudio", "GraphiCADError", "SimBridge", "SimControlEvent"]
 __version__ = "0.1.0"
+
+
+def __getattr__(name: str) -> Any:
+    if name in ("SimBridge", "SimControlEvent"):
+        from . import sim
+
+        return getattr(sim, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class GraphiCADError(Exception):
@@ -34,7 +45,8 @@ class Client:
     """Thin REST client for gc-server (see services/gc-server/README.md)."""
 
     def __init__(self, base_url: str, token: str | None = None, timeout: float = 60.0):
-        self.base = base_url.rstrip("/") + "/api"
+        self.base_url = base_url.rstrip("/")
+        self.base = self.base_url + "/api"
         self.token = token
         self.timeout = timeout
 

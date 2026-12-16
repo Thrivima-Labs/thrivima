@@ -33,6 +33,8 @@ mod projects;
 mod public;
 mod releases;
 mod reviews;
+// Physics simulation (MuJoCo Live bundle hosting).
+pub mod sim;
 // Two-step verification (TOTP) and outgoing webhooks.
 pub mod two_factor;
 mod vc;
@@ -488,6 +490,16 @@ pub fn router() -> Router<AppState> {
         .route(
             "/ws/documents/{id}/branches/{branch}",
             get(crate::ws::handler),
+        )
+        // Physics simulation: short-lived CORS+CORP MuJoCo Live bundle hosting
+        .route(
+            "/sim/live-bundle",
+            post(sim::create_live_bundle)
+                .layer(axum::extract::DefaultBodyLimit::max(sim::MAX_BODY_BYTES)),
+        )
+        .route(
+            "/sim/live-bundle/{token}/{*path}",
+            get(sim::get_live_bundle_file).options(sim::options_live_bundle_file),
         )
         // BYOK AI proxy, chat history & saved keys
         .route("/ai/chat", post(ai::chat))

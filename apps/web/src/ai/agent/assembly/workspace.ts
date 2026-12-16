@@ -20,6 +20,7 @@ import { docTools } from "../toolset";
 import { accountTools } from "../accountTools";
 import { readAttachmentTools, type ChatAttachment } from "../attachments";
 import { AgentTransaction } from "../transaction";
+import { openTabTool } from "../openTabTool";
 import { asmFingerprint } from "./fingerprint";
 import { ASSEMBLY_SYSTEM, ASSEMBLY_VOICE_RULES } from "./prompt";
 
@@ -42,6 +43,8 @@ export interface AsmAgentHost {
   showExploded(fraction: number): void;
   /** Open the interactive Auto-Mate proposal review panel on the assembly (optionally scoped to selected parts). */
   openAutoMate?(scope?: "selected" | "all"): void;
+  /** Switch to another tab in this document (Simulation, Component, Drawing, BOM, …). */
+  onOpenTab?(tabId: string): void;
 }
 
 /** The document tools that make sense in an assembly; the Component's own tools stay in Components. */
@@ -77,6 +80,7 @@ const TITLES: Record<string, string> = {
   stop_animation: "Stop the animation",
   show_exploded: "Show the exploded view",
   open_auto_mate: "Run Auto-Mate analysis",
+  open_tab: "Open tab",
   generate_image: "Make a picture",
 };
 
@@ -292,6 +296,7 @@ export async function assemblyWorkspace(h: AsmAgentHost, o: { signal?: AbortSign
           } satisfies ToolDef,
         ]
       : []),
+    openTabTool({ doc: () => tx.doc(), currentTabId: h.tabId, openTab: h.onOpenTab, after }),
   ];
   const tools = [...docTools(tx).filter((t) => ASSEMBLY_TOOLS.has(t.name)), ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
   const byName = new Map(tools.map((t) => [t.name, t] as const));

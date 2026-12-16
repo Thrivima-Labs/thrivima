@@ -30,7 +30,15 @@ export function emptyTabKind(kind: TabKindType): TabKind {
 /** "Component 2", "model2.scad": the next number after the tabs of that kind. */
 export function defaultTabName(kind: TabKindType, tabs: readonly Pick<Tab, "name" | "kind">[]): string {
   const n = tabs.filter((t) => t.kind.type === kind).length + 1;
-  const base = { part_studio: `Component ${n}`, scad: `model${n}.scad`, assembly: `Assembly ${n}`, bom: `BOM ${n}`, drawing: `Drawing ${n}`, cam: `Manufacture ${n}` }[kind];
+  const base = {
+    part_studio: `Component ${n}`,
+    scad: `model${n}.scad`,
+    assembly: `Assembly ${n}`,
+    bom: `BOM ${n}`,
+    drawing: `Drawing ${n}`,
+    cam: `Manufacture ${n}`,
+    sim: `Simulation ${n}`,
+  }[kind];
   return uniqueName(base, tabs.map((t) => t.name), kind === "scad" ? ".scad" : "");
 }
 
