@@ -54,7 +54,7 @@ function readCadFile(path: string): { name: string; bytes: Uint8Array } {
   const mem = readMemoryFile(path);
   if (mem) return mem;
   const p = localPath(path);
-  if (!/\.(step|stp|p21|iges|igs)$/i.test(p)) throw new Error(`${basename(p)} is not a STEP (.step, .stp) or IGES (.iges, .igs) file`);
+  if (!/\.(step|stp|p21|iges|igs|stl)$/i.test(p)) throw new Error(`${basename(p)} is not a STEP (.step, .stp), IGES (.iges, .igs) or STL (.stl) file`);
   const st = statSync(p);
   if (!st.isFile()) throw new Error(`${p} is not a file`);
   return { name: basename(p), bytes: new Uint8Array(readFileSync(p)) };
@@ -311,8 +311,8 @@ function documentTools(rest: Rest): ToolDef[] {
     },
     {
       name: "analyze_file",
-      description: "Upload a local STEP or IGES file to a document (nothing in the document changes) and describe what is inside: its distinct parts with ids, sizes and instance counts, sub-assemblies, the file's unit and warnings. Use the part ids with import_file mode part.",
-      parameters: obj({ document_id: DOC_ARGS.document_id, path: { type: "string", minLength: 1, description: "Local path of the .step, .stp, .iges or .igs file" }, heal: { type: "boolean", description: "Heal before counting (default true)" } }, ["document_id", "path"]),
+      description: "Upload a local STEP, IGES or STL file to a document (nothing in the document changes) and describe what is inside: its distinct parts with ids, sizes and instance counts, sub-assemblies, the file's unit and warnings. Use the part ids with import_file mode part.",
+      parameters: obj({ document_id: DOC_ARGS.document_id, path: { type: "string", minLength: 1, description: "Local path of the .step, .stp, .iges, .igs or .stl file" }, heal: { type: "boolean", description: "Heal before counting (default true)" } }, ["document_id", "path"]),
       async run(args) {
         const f = readCadFile(String(args.path));
         const up = await rest.uploadBlob(String(args.document_id), f.name, f.bytes);
@@ -322,15 +322,16 @@ function documentTools(rest: Rest): ToolDef[] {
     },
     {
       name: "import_file",
-      description: "Import a local STEP or IGES file into a document, exactly as the app's import dialog does, as one undoable change. mode assembly (default for multi-part files): a Component per distinct part (or one for all with studios single) and an Assembly with every instance placed as in the file, sub-assemblies as folders, the first instance fixed. mode parts: every distinct part once in one Component. mode part: one part (product from analyze_file).",
+      description: "Import a local STEP, IGES or STL file into a document, exactly as the app's import dialog does, as one undoable change. mode assembly (default for multi-part files): a Component per distinct part (or one for all with studios single) and an Assembly with every instance placed as in the file, sub-assemblies as folders, the first instance fixed. mode parts: every distinct part once in one Component. mode part: one part (product from analyze_file).",
       parameters: obj(
         {
           document_id: DOC_ARGS.document_id,
           branch: DOC_ARGS.branch,
-          path: { type: "string", minLength: 1, description: "Local path of the .step, .stp, .iges or .igs file" },
+          path: { type: "string", minLength: 1, description: "Local path of the .step, .stp, .iges, .igs or .stl file" },
           mode: { type: "string", enum: ["assembly", "parts", "part"], description: "What to make (default: assembly when the file places more than one instance, else part)" },
           studios: { type: "string", enum: ["per_part", "single"], description: "Assembly mode: a Component per part (default up to 24 parts) or one for all" },
           product: { type: "string", description: "Mode part: the product id (analyze_file parts[].id); default the first part" },
+          unit: { type: "string", enum: ["auto", "mm", "cm", "in", "m"], description: "Unit of coordinates in an STL file (default mm; STEP and IGES carry their own unit)" },
           heal: { type: "boolean", description: "Heal on import (default true)" },
           colors: { type: "boolean", description: "Keep the file's colours (default true)" },
           y_up: { type: "boolean", description: "Assembly mode: the file's Y axis points up (Fusion, SolidWorks); the assembly is turned to stand on Z (default false)" },
@@ -361,6 +362,7 @@ function documentTools(rest: Rest): ToolDef[] {
             mode,
             studios: (args.studios as "per_part" | "single" | undefined) ?? (parts.length > 24 ? "single" : "per_part"),
             product: (args.product as string | undefined) ?? a.products[parts[0]]?.id,
+            unit: args.unit as "auto" | "mm" | "cm" | "in" | "m" | undefined,
             heal,
             colors: args.colors !== false,
             yUp: args.y_up === true,

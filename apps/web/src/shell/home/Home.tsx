@@ -76,7 +76,8 @@ import {
   usePhone,
 } from "../../ui";
 import { askAssistant } from "../../ai/ask";
-import { type MessageKey, t as tr, useI18n } from "../../i18n";
+import { cloud } from "../../cloud/registry";
+import { phrase, type MessageKey, t as tr, useI18n } from "../../i18n";
 import { elementKindIcon } from "../../ui/icons/cad/core";
 import type { ShellCommand } from "../commandMeta";
 import { copyAndSay, openShellContextMenu } from "../contextMenu";
@@ -401,7 +402,7 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
   const commands: ShellCommand[] = [
     {
       id: "home.import", label: "Import file…", group: "navigate", icon: FileUp, keywords: ["step", "stp", "iges", "igs", "cad", "upload", "open"],
-      description: "Make a new document from a STEP or IGES file: its parts, or the whole assembly.",
+      description: "Make a new document from a STEP, IGES or STL file: its parts, mesh, or the whole assembly.",
       enabled: () => !importReason, disabledReason: () => importReason, run: () => importInput.current?.click(),
     },
     { id: "home.new.document", label: "New document", group: "navigate", icon: FilePlus2, keywords: ["create", "blank", "untitled"], description: "Make an untitled document with a Component. Add an OpenSCAD file from the + beside the tabs.", run: () => void create("document") },
@@ -479,19 +480,31 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
     />
   ));
   const trashItem = <NavItem icon={Trash2} label={viewTitle("trash")} current={view.kind === "trash"} onSelect={() => setView({ kind: "trash" })} />;
+  const hasCloudPlans = server && Boolean(cloud.openBilling);
   const startCards = (
     <section className="sh-home-start" aria-label={t("home.startSomething")}>
-      {START.map((s) => (
-        <button key={s.kind} type="button" className="sh-start" onClick={() => void create(s.kind)} disabled={!!creating} aria-busy={creating === s.kind || undefined}>
-          <span className="sh-start-icon">
-            <Icon icon={s.icon} size={20} tone="duo" />
-          </span>
-          <span className="sh-start-text">
-            <span className="sh-start-label">{startLabel(s.kind)}</span>
-            <span className="sh-start-desc">{startDescription(s.kind)}</span>
-          </span>
-        </button>
-      ))}
+      {START.map((s) => {
+        const isSample = s.kind === "sample" || s.kind === "organizer";
+        const sampleTitle = isSample
+          ? hasCloudPlans
+            ? "Opens a new editable copy in your documents. Built-in samples don't count toward the free document limit."
+            : "Opens a new editable copy in your documents."
+          : undefined;
+        return (
+          <button key={s.kind} type="button" className="sh-start" title={sampleTitle} onClick={() => void create(s.kind)} disabled={!!creating} aria-busy={creating === s.kind || undefined}>
+            <span className="sh-start-icon">
+              <Icon icon={s.icon} size={20} tone="duo" />
+            </span>
+            <span className="sh-start-text">
+              <span className="sh-start-head">
+                <span className="sh-start-label">{startLabel(s.kind)}</span>
+                {isSample && <span className="sh-start-tag">{phrase(hasCloudPlans ? "Free sample" : "Sample")}</span>}
+              </span>
+              <span className="sh-start-desc">{startDescription(s.kind)}</span>
+            </span>
+          </button>
+        );
+      })}
     </section>
   );
 

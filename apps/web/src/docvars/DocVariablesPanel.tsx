@@ -16,7 +16,7 @@ import { local } from "../kernel/local";
 import { Button, ContextMenu, EmptyState, IconButton, InlineEdit, Input, Popover, Table, Tooltip, toast, type MenuItem } from "../ui";
 import { why } from "../partstudio/disabled";
 import { ExprInput } from "../partstudio/ExprInput";
-import { nameProblem, valueParts } from "../partstudio/variables";
+import { nameProblem, normalizeVariableExpr, valueParts } from "../partstudio/variables";
 import { renameDocVariable } from "./renameRefs";
 import { docVariables, docVariableUsers, shadowingStudios, type DocVarUse } from "./scope";
 import "../partstudio/variablesPanel.css";
@@ -141,7 +141,7 @@ export function DocVariablesPanel({ doc, readOnlyReason, apply }: Props) {
                       </Tooltip>
                     </th>
                     <td className="ps-var-expr">
-                      <ExprRow name={name} expr={vars[name]} variables={vars} readOnly={readOnly} onSet={set} />
+                      <ExprRow name={name} expr={vars[name]} dim={v?.dim} lengthUnit={doc.units || "mm"} variables={vars} readOnly={readOnly} onSet={set} />
                     </td>
                     {v?.error ? (
                       <td className="ps-var-error">
@@ -223,7 +223,7 @@ function RenameChoice({ pending, onChoose, onCancel }: { pending: { from: string
 }
 
 /** One expression cell: applies on Enter or when focus leaves; Esc puts the old text back. */
-function ExprRow({ name, expr, variables, readOnly, onSet }: { name: string; expr: string; variables: Record<string, string>; readOnly: boolean; onSet: (n: string, e: string | null) => void }) {
+function ExprRow({ name, expr, dim, lengthUnit, variables, readOnly, onSet }: { name: string; expr: string; dim?: string; lengthUnit: string; variables: Record<string, string>; readOnly: boolean; onSet: (n: string, e: string | null) => void }) {
   const [text, setText] = useState(expr);
   const [seen, setSeen] = useState(expr);
   if (seen !== expr) {
@@ -231,9 +231,14 @@ function ExprRow({ name, expr, variables, readOnly, onSet }: { name: string; exp
     setText(expr);
   }
   const commit = () => {
-    const t = text.trim();
-    if (t && t !== expr) onSet(name, t);
-    else setText(expr);
+    const raw = text.trim();
+    const t = raw ? normalizeVariableExpr(raw, expr, dim, lengthUnit) : "";
+    if (t && t !== expr) {
+      setText(t);
+      onSet(name, t);
+    } else {
+      setText(expr);
+    }
   };
   // The other document variables complete here; never the row's own name (a loop).
   const others = useMemo(() => Object.fromEntries(Object.entries(variables).filter(([k]) => k !== name)), [variables, name]);

@@ -29,9 +29,9 @@ export interface Created {
   tabId?: string;
 }
 
-export async function createServerDocument(me: Me, { name = "Untitled document", template = "part_studio", projectId }: { name?: string; template?: ServerTemplate; projectId?: string } = {}): Promise<Created> {
+export async function createServerDocument(me: Me, { name = "Untitled document", template = "part_studio", projectId, sample }: { name?: string; template?: ServerTemplate; projectId?: string; sample?: boolean } = {}): Promise<Created> {
   const project = await ensureProject(me, projectId);
-  const d = await api<DocDetail>("POST", "/documents", { project_id: project, name, template });
+  const d = await api<DocDetail>("POST", "/documents", { project_id: project, name, template, ...(sample ? { sample: true } : {}) });
   return { id: d.id };
 }
 
@@ -47,7 +47,7 @@ const postOp = (docId: string, op: unknown) => api("POST", `/documents/${docId}/
  * document gets the sample's source.
  */
 export async function createServerSample(me: Me, { name = "Enclosure (sample)", projectId }: { name?: string; projectId?: string } = {}): Promise<Created> {
-  const { id } = await createServerDocument(me, { name, template: "part_studio_scad", projectId });
+  const { id } = await createServerDocument(me, { name, template: "part_studio_scad", projectId, sample: true });
   const scad = orderedTabs(await head(id)).find((t: Tab) => t.kind.type === "scad");
   if (!scad) return { id };
   await postOp(id, { op: "set_scad_source", tab: scad.id, source: SAMPLE_ENCLOSURE });
@@ -58,7 +58,7 @@ export async function createServerSample(me: Me, { name = "Enclosure (sample)", 
 /** The guest tour's desk organizer (shell/home/organizerSample.ts) as a new document: its one Component, whole. */
 export async function createServerOrganizer(me: Me, { projectId }: { projectId?: string } = {}): Promise<Created> {
   const tab = await organizerTab();
-  const { id } = await createServerDocument(me, { name: ORGANIZER_NAME, template: "blank", projectId });
+  const { id } = await createServerDocument(me, { name: ORGANIZER_NAME, template: "blank", projectId, sample: true });
   await postOp(id, { op: "create_tab", tab });
   return { id, tabId: tab.id };
 }

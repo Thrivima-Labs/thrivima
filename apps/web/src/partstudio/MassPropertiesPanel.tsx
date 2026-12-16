@@ -32,14 +32,17 @@ interface Props {
   units: LengthUnit;
   /** Why there is nothing to weigh: no kernel (local mode). */
   offline?: string | null;
+  /** Number of failing features in the last rebuild: hide misleading partial mass when > 0. */
+  rebuildErrors?: number;
   showMarker: boolean;
   onShowMarker(on: boolean): void;
   onDensity?: (id: string, density: number | null) => void;
   faceName?: (ref: string) => string;
 }
 
-export function MassPropertiesPanel({ report, selected, names, units, offline, showMarker, onShowMarker, onDensity, faceName }: Props) {
+export function MassPropertiesPanel({ report, selected, names, units, offline, rebuildErrors = 0, showMarker, onShowMarker, onDensity, faceName }: Props) {
   if (offline) return <EmptyState size="sm" icon={ServerOff} title={phrase("Mass properties need a Thrivima server")} description={offline} />;
+  if (rebuildErrors > 0) return <EmptyState size="sm" icon={Scale} title={phrase("Rebuild has feature errors")} description="Fix the failing features to see accurate mass, centre of mass and inertia." />;
   if (!report || !report.count) return <EmptyState size="sm" icon={Scale} title={phrase("No parts yet")} description="Extrude a sketch to make a part; its mass, centre of mass and inertia show here." />;
   return (
     <MassReportView
@@ -66,11 +69,12 @@ export function CopyMassButton({ report, units }: { report: MassReport | null; u
 }
 
 /** Registers the panel in the dock (C5) for the Component's parts and selection, and draws the centre of gravity. */
-export function useMassPropertiesPanel({ rows, selection, units, offline, overlay, theme, onDensity, describe }: {
+export function useMassPropertiesPanel({ rows, selection, units, offline, rebuildErrors = 0, overlay, theme, onDensity, describe }: {
   rows: readonly PartRow[];
   selection: ReadonlySet<string>;
   units: LengthUnit;
   offline: string | null;
+  rebuildErrors?: number;
   overlay?: OverlayContext | null;
   theme?: "dark" | "light";
   /** Absent when the document is read-only. */
@@ -94,19 +98,21 @@ export function useMassPropertiesPanel({ rows, selection, units, offline, overla
   const names = chosen.length === 1 ? chosen[0].body.name ?? chosen[0].body.id : `${chosen.length} parts`;
   const open = dock.active === MASS_PANEL;
 
+  const effectiveReport = rebuildErrors > 0 ? null : report;
+
   useDockPanel(
     {
       id: MASS_PANEL, label: "Mass properties", icon: Scale, group: "tab", order: 30,
-      description: "Mass, centre of mass, inertia, principal moments and tip-over stability of the selected parts, or of all of them.",
-      actions: () => <><CopyMassButton report={report} units={units} /><DownloadMassJson report={report} name={chosen.length === 1 ? names : "parts"} /></>,
+      description: "Mass, centre of mass, inertia, principal moments and stability of the selected parts, or of all of them.",
+      actions: () => <><CopyMassButton report={effectiveReport} units={units} /><DownloadMassJson report={effectiveReport} name={chosen.length === 1 ? names : "parts"} /></>,
       render: () => (
         <MassPropertiesPanel
-          report={report} selected={chosen.length > 0} names={names} units={units} offline={offline}
+          report={effectiveReport} selected={chosen.length > 0} names={names} units={units} offline={offline} rebuildErrors={rebuildErrors}
           showMarker={showMarker} onShowMarker={setShowMarker} onDensity={onDensity} faceName={describe}
         />
       ),
     },
-    [report, units, offline, showMarker, !!onDensity, names],
+    [effectiveReport, units, offline, rebuildErrors, showMarker, !!onDensity, names],
   );
   useCommands(
     "tab",
@@ -142,7 +148,7 @@ export function useMassPropertiesPanel({ rows, selection, units, offline, overla
       layer.current = null;
     };
   }, [overlay]);
-  const draw = !offline && showMarker && !!report?.com_mm && (open || chosen.length > 0);
+  const draw = !offline && rebuildErrors === 0 && showMarker && !!report?.com_mm && (open || chosen.length > 0);
   useEffect(() => {
     layer.current?.set(
       draw && report?.com_mm ? { com: report.com_mm, axes: report.principal?.axes ?? null, label: "CG", stability: open ? report.stability ?? null : null } : null,

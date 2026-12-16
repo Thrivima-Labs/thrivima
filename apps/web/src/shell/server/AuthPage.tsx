@@ -278,6 +278,11 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
             </button>
           )}
         </p>
+        {cloud.AuthPricingLine && (
+          <Suspense fallback={null}>
+            <cloud.AuthPricingLine variant="card" />
+          </Suspense>
+        )}
       </form>
     </AuthLayout>
   );
@@ -428,6 +433,11 @@ function AuthLayout({ children, onStart }: { children: ReactNode; onStart?: (to:
                 <m.p className="sh-auth-tagline" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8, delay: 0.95, ease: EASE }}>
                   {phrase("From imagination to manufacturable reality. Experience intelligent parametric CAD powered by AI.")}
                 </m.p>
+                {onStart && cloud.AuthPricingLine && (
+                  <Suspense fallback={null}>
+                    <cloud.AuthPricingLine variant="hero" />
+                  </Suspense>
+                )}
                 {onStart && cloud.AuthTourVideo && (
                   <Suspense fallback={null}>
                     <cloud.AuthTourVideo variant="card" />

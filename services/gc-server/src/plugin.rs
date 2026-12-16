@@ -19,6 +19,8 @@ use std::pin::Pin;
 pub struct TabCounts {
     pub components: i64,
     pub assemblies: i64,
+    /// True when the client is creating a built-in sample copy.
+    pub is_sample: bool,
 }
 
 /// Extension hooks implemented by cloud/enterprise distributions of `gc-server`.
@@ -102,6 +104,17 @@ pub trait CloudPlugin: Send + Sync + 'static {
         _user_id: &str,
         _org_id: Option<&str>,
         _tabs: &TabCounts,
+    ) -> ApiResult<()> {
+        Ok(())
+    }
+
+    /// Invoked inside the creating transaction right after a document row is inserted.
+    fn on_doc_created(
+        &self,
+        _conn: &Connection,
+        _doc_id: &str,
+        _user_id: &str,
+        _is_sample: bool,
     ) -> ApiResult<()> {
         Ok(())
     }

@@ -43,7 +43,7 @@ pub enum ImportError {
     NoFile,
     #[error("the file {0} is not stored on this server any more; replace it")]
     Missing(String),
-    #[error("{0} is not a STEP or IGES file")]
+    #[error("{0} is not a STEP, IGES or STL file")]
     NotCad(String),
     #[error("{0} could not be read: {1}")]
     Unreadable(String, String),
@@ -614,6 +614,7 @@ fn build(tree: ProductTree, format: CadFormat, file_size: usize, file_name: &str
         format: match format {
             CadFormat::Step => "step",
             CadFormat::Iges => "iges",
+            CadFormat::Stl => "stl",
         },
         unit: tree.unit.to_ascii_lowercase(),
         unit_mm: tree.unit_mm,
@@ -1420,10 +1421,10 @@ mod disk {
             return Err("sizes do not add up".into());
         }
         Ok(Parsed {
-            format: if meta.format == "iges" {
-                "iges"
-            } else {
-                "step"
+            format: match meta.format.as_str() {
+                "iges" => "iges",
+                "stl" => "stl",
+                _ => "step",
             },
             unit: meta.unit,
             unit_mm: meta.unit_mm.into(),

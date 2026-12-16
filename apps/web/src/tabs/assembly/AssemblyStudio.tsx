@@ -31,7 +31,15 @@ import { solveAssemblyAsync } from "./solveClient";
 import { openHelp } from "../../learn/help";
 import type { RegenBatchItem, RegenBody, RegenResult } from "../../partstudio/regen";
 import { displayPartName, PARTS_COLLECTION, parsePartProps } from "../../partstudio/partProps";
+import { Measure as MeasureIcon } from "../../partstudio/icons";
+import { spanOf, spanText, type SpanKind } from "../../partstudio/MeasurePanel";
+import { nextMeasureRefs } from "../../partstudio/sketchMeasure";
 import { downloadPartFiles } from "../../partstudio/exportBody";
+import {
+  describeAssemblyMeasureRef, highlightRefOf, measureAssemblyPair, measureAssemblySingle, normalizeAssemblyPick, parseAssemblyMeasureRef,
+  type AssemblyMeasureContext,
+} from "./assemblyMeasure";
+import { AssemblyMeasureOverlay } from "./AssemblyMeasureOverlay";
 import { assemblyPartFiles, instanceExportMenu } from "./instanceExport";
 import {
   Badge, EmptyState, IconButton, InlineEdit, NumberInput, openContextMenuAt, Panel, plural, ResizableDock, Segmented, Select, Slider, StatusBar, StatusItem, StudioLayout,
@@ -280,6 +288,11 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
   const [hoverBody, setHoverBody] = useState<string | null>(null);
   // While the Section panel waits for a flat face: the face under the pointer.
   const [sectionHover, setSectionHover] = useState<string | null>(null);
+  // Measure tool (assemblyMeasure.ts): pick any faces, edges, vertices or parts for world-space distance, ΔX/ΔY/ΔZ and angle.
+  const [measuring, setMeasuring] = useState(false);
+  const [measureRefs, setMeasureRefs] = useState<string[]>([]);
+  const [measureHover, setMeasureHover] = useState<string | null>(null);
+  const [measureKind, setMeasureKind] = useState<SpanKind>("min");
   const [chipHover, setChipHover] = useState<0 | 1 | null>(null);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -1303,6 +1316,9 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
   };
   const startMate = (kind: MateKind = lastKind, first?: DraftPick | null, asBuiltNow?: boolean) => {
     if (readOnly) return;
+    setMeasuring(false);
+    setMeasureRefs([]);
+    setMeasureHover(null);
     setMode("select");
     setSelected(new Set());
     setSelectedMate(null);
@@ -1480,6 +1496,11 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
   const onPick = (hit: PickHit | null, mods: { shift: boolean; ctrl: boolean }) => {
     if (draft) return onMatePick(hit);
     if (section.pick(hit)) return;
+    if (measuring) {
+      const ref = normalizeAssemblyPick(hit);
+      setMeasureRefs((prev) => nextMeasureRefs(prev, ref, mods.shift || mods.ctrl));
+      return;
+    }
     setSelectedMate(null);
     if (!hit?.body) {
       if (!mods.shift && !mods.ctrl) setSelected(new Set());
@@ -1507,8 +1528,15 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
       setHoverBody(null);
     } else {
       setHoverFace(null);
-      setHoverBody(section.picking ? null : hit?.body ?? null);
-      setSectionHover(section.picking && hit?.kind === "face" ? hit.ref : null);
+      if (measuring && !section.picking) {
+        setHoverBody(null);
+        setSectionHover(null);
+        setMeasureHover(normalizeAssemblyPick(hit));
+      } else {
+        setMeasureHover(null);
+        setHoverBody(section.picking ? null : hit?.body ?? null);
+        setSectionHover(section.picking && hit?.kind === "face" ? hit.ref : null);
+      }
     }
   };
   // Box selection of whole parts: a window takes the parts wholly inside it, a crossing every part it touches (plan 2.6).
@@ -1520,7 +1548,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     };
   }, [parts]);
   const onBoxSelect = (refs: string[], boxMode: "window" | "crossing", mods: { shift: boolean; ctrl: boolean }, rect?: { left: number; top: number; right: number; bottom: number }) => {
-    if (draft) return;
+    if (draft || measuring) return;
     const ov = viewport.current?.overlay();
     let ids: string[];
     if (boxMode === "window" && rect && ov) {
@@ -1567,6 +1595,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
   const dragLive = useRef({ instances, asmJson, set, setPoses, entry, readOnly, mode, mating: !!draft, driving: !!driving, slides, slidesAll });
   dragLive.current = { instances, asmJson, set, setPoses, entry, readOnly, mode, mating: !!draft, driving: !!driving, slides, slidesAll };
   const sectionPickingRef = useRef(false);
+  const measuringRef = useRef(false);
   useEffect(() => {
     if (!overlay) return;
     const dom = overlay.dom;
@@ -1617,7 +1646,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     } | null = null;
     const down = (e: PointerEvent) => {
       const live = dragLive.current;
-      if (e.button !== 0 || live.readOnly || live.mating || live.driving || ikOn.current || onCube(e) || overlay.overViewControls?.(e) || sectionPickingRef.current) return;
+      if (e.button !== 0 || live.readOnly || live.mating || live.driving || ikOn.current || onCube(e) || overlay.overViewControls?.(e) || sectionPickingRef.current || measuringRef.current) return;
       const hit = under(e);
       if (!hit) return;
       // The camera orbit listens on the same canvas: claiming the press keeps a drag on a part from also spinning the view.
@@ -1816,6 +1845,30 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     nameOf: (id) => nameOf(id),
   });
   sectionPickingRef.current = section.picking;
+  measuringRef.current = measuring;
+  const stopMeasure = () => {
+    setMeasuring(false);
+    setMeasureRefs([]);
+    setMeasureHover(null);
+  };
+  const startMeasure = (initial?: string[]) => {
+    if (!instances.length) return;
+    if (draft) cancelMate();
+    if (section.picking) section.setPicking(false);
+    setMode("select");
+    setSelectedMate(null);
+    setMeasureHover(null);
+    setMeasureKind("min");
+    setMeasureRefs(initial ?? (selInst.length === 2 ? selInst.map((i) => `body:${i.id}`) : []));
+    setMeasuring(true);
+  };
+  const toggleMeasure = () => {
+    if (measuring) stopMeasure();
+    else startMeasure();
+  };
+  useEffect(() => {
+    if (section.picking && measuring) stopMeasure();
+  }, [section.picking, measuring]);
   useEffect(() => {
     if (!overlay) return;
     if (section.picking) overlay.dom.style.cursor = "crosshair";
@@ -1904,11 +1957,12 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
   const setHidden = (list: Instance[], hidden: boolean) => set(list.map((i) => entry("instances", i.id, { ...i, hidden })));
   const rename = (inst: Instance, name: string) => set([entry("instances", inst.id, { ...inst, name })]);
 
-  /** Esc backs out one level: the mate dialog, then drag mode or a mate's motion, then the selection (plan section 2.6). */
+  /** Esc backs out one level: the mate dialog, then measure, then drag mode or a mate's motion, then the selection (plan section 2.6). */
   const escape = () => {
     if (robotTools.escape()) return;
     if (posePlaying) stopPose();
     else if (draft) cancelMate();
+    else if (measuring) stopMeasure();
     else if (driving) stopDriving();
     else if (mode !== "select") setMode("select");
     else {
@@ -2821,9 +2875,9 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
       run: () => setRenaming(selectedMate ?? selInst[0]?.id ?? null),
     },
     {
-      id: "select.clear", label: draft ? "Cancel the mate" : mode === "move" ? "Stop dragging parts" : driving ? "Stop the motion" : "Clear selection", group: "select", shortcut: "Escape",
-      icon: Eraser, description: "Backs out one level: the mate dialog, then dragging or a mate's motion, then the selection",
-      enabled: () => !!draft || mode !== "select" || !!driving || selected.size > 0 || !!selectedMate, disabledReason: () => "Nothing is selected", run: escape,
+      id: "select.clear", label: draft ? "Cancel the mate" : measuring ? "Close measure" : mode === "move" ? "Stop dragging parts" : driving ? "Stop the motion" : "Clear selection", group: "select", shortcut: "Escape",
+      icon: Eraser, description: "Backs out one level: the mate dialog, then measure, dragging or a mate's motion, then the selection",
+      enabled: () => !!draft || measuring || mode !== "select" || !!driving || selected.size > 0 || !!selectedMate, disabledReason: () => "Nothing is selected", run: escape,
     },
     {
       id: "assembly.insert", label: "Insert part", group: "feature", icon: InsertPart, keywords: ["assembly", "add", "instance", "part"],
@@ -2832,7 +2886,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     },
     {
       id: "assembly.insertFile", label: "Insert from file…", group: "feature", icon: FileUp, keywords: ["assembly", "import", "step", "stp", "iges", "igs", "cad", "upload"],
-      description: "Brings in a STEP or IGES file's parts as Components and places every instance where the file puts it",
+      description: "Brings in a STEP, IGES or STL file's parts as Components and places every instance where the file puts it",
       enabled: () => !insertFileReason, disabledReason: () => insertFileReason, run: insertFromFile,
     },
     ...insertSources().map((src): Command => ({
@@ -2853,7 +2907,18 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     {
       id: "assembly.drag", label: "Drag parts", group: "feature", icon: DragParts, keywords: ["assembly", "move"],
       description: "Drag a part in the view. Mates hold, and a fixed part stays fixed where you drop it",
-      enabled: () => !readOnly, disabledReason: () => editReason, run: () => setMode(mode === "move" ? "select" : "move"),
+      enabled: () => !readOnly, disabledReason: () => editReason,
+      run: () => {
+        if (mode !== "move") stopMeasure();
+        setMode(mode === "move" ? "select" : "move");
+      },
+    },
+    {
+      id: "assembly.measure", label: "Measure", group: "view", icon: MeasureIcon, shortcut: "M",
+      keywords: ["measure", "distance", "angle", "gap", "clearance", "length", "area", "diameter", "radius", "ruler", "inspect"],
+      description: "Measure distance, ΔX/ΔY/ΔZ, angle, area, length or diameter between faces, edges, vertices or parts",
+      enabled: () => instances.length > 0, disabledReason: () => "Insert a part first",
+      run: toggleMeasure,
     },
     {
       id: "assembly.fix", label: selInst.length && selInst.every((i) => i.fixed) ? "Unfix" : "Fix", group: "feature", icon: Anchor,
@@ -2948,7 +3013,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
       description: "Switches between each part's own material and a distinct tint per instance", run: () => setColourByInstance(!colourByInstance),
     },
   ];
-  useCommands("tab", commands, [readOnly, selInst.length, mode, !!draft, selected.size > 0, selectedMate, lastKind, mateReason, colourByInstance, !!driving, robotTools.exportReason, labelMode, colourByLink, groups.length, instances.length,
+  useCommands("tab", commands, [readOnly, selInst.length, mode, !!draft, measuring, selected.size > 0, selectedMate, lastKind, mateReason, colourByInstance, !!driving, robotTools.exportReason, labelMode, colourByLink, groups.length, instances.length,
     robotTools.ik, robotTools.reachStatus, robotTools.trajOpen, jointMates.length, ...dic.commandDeps]);
 
   // ------------------------------------------------------------- context menus (UX-B, UX-C)
@@ -3114,6 +3179,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     if (axis && !readOnly && instances.length > 1) {
       suggested.push({ label: "Add joint on its axis", icon: mateKindInfo("revolute").icon, onSelect: () => startMate("revolute", axis, true) });
     }
+    if (list.length === 2) suggested.push({ label: "Measure distance", icon: MeasureIcon, shortcut: "M", onSelect: () => startMeasure(list.map((i) => `body:${i.id}`)) });
     if (list.length > 1 && !readOnly) suggested.push({ label: "Auto-mate selected parts…", icon: Wand2, onSelect: () => openAutoMate("selected") });
     if (list.length > 1 && !readOnly) suggested.push({ label: "Make rigid group", icon: Boxes, onSelect: () => makeGroup(list) });
     if (list.length === 2 && !readOnly) {
@@ -3128,6 +3194,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     const own: MenuItem[] = [
       { label: list.every((i) => i.fixed) ? "Unfix" : "Fix in place", icon: Anchor, onSelect: () => setFixed(list, !list.every((i) => i.fixed)), ...offWhen(editReason) },
       { label: "Zoom to", icon: Scan, onSelect: () => viewport.current?.zoomToSelection() },
+      { label: "Measure", icon: MeasureIcon, shortcut: "M", onSelect: () => startMeasure(list.length === 2 ? list.map((i) => `body:${i.id}`) : []) },
       ...(list.length === 1 ? inContext.menuFor(inst) : []),
       ...dic.menuFor(),
       { label: "Isolate", icon: Focus, onSelect: () => setHidden(instances.filter((i) => !list.includes(i) && !i.hidden), true), ...offWhen(editReason) },
@@ -3191,7 +3258,8 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     const own: MenuItem[] = [
       { label: "Insert part", icon: InsertPart, onSelect: () => setInsertOpen(true), ...offWhen(editReason) },
       { label: "Add mate", icon: mateKindInfo(lastKind).icon, onSelect: () => startMate(), ...offWhen(mateReason) },
-      { label: mode === "move" ? "Stop dragging parts" : "Drag parts", icon: DragParts, onSelect: () => setMode(mode === "move" ? "select" : "move"), ...offWhen(editReason) },
+      { label: measuring ? "Stop measuring" : "Measure", icon: MeasureIcon, shortcut: "M", onSelect: toggleMeasure, ...offWhen(!instances.length ? "Insert a part first" : null) },
+      { label: mode === "move" ? "Stop dragging parts" : "Drag parts", icon: DragParts, onSelect: () => { if (mode !== "move") stopMeasure(); setMode(mode === "move" ? "select" : "move"); }, ...offWhen(editReason) },
       { label: colourByInstance ? "Colour by material" : "Colour by instance", icon: Palette, onSelect: () => setColourByInstance(!colourByInstance) },
       { label: "Fit view", icon: Scan, shortcut: "F", onSelect: () => viewport.current?.fit() },
       ...(instances.length ? [{ label: "Generate image", icon: ImagePlus, onSelect: () => void runCommand("assistant.advertise") }] : []),
@@ -3225,6 +3293,53 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     setExplodeOpen(true);
   };
 
+  // ------------------------------------------------------------- measurement (assemblyMeasure.ts)
+  const measureCtx: AssemblyMeasureContext = useMemo(
+    () => ({ instById, poseOf, bodyOf, subLeavesOf: (id) => subDraws.out.get(id) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [instById, poseOf, parts, drawnBodies, subDraws.out],
+  );
+  const validMeasureRefs = useMemo(
+    () =>
+      measureRefs.filter((r) => {
+        const p = parseAssemblyMeasureRef(r);
+        const inst = p ? instById.get(p.instanceId) : undefined;
+        return !!inst && !inst.suppressed && !inst.hidden;
+      }),
+    [measureRefs, instById],
+  );
+  const asmMeasurePair = useMemo(
+    () => (measuring && !draft && validMeasureRefs.length === 2 ? measureAssemblyPair(validMeasureRefs[0], validMeasureRefs[1], measureCtx) : null),
+    [measuring, draft, validMeasureRefs, measureCtx],
+  );
+  const asmPreviewPair = useMemo(
+    () =>
+      measuring && !draft && validMeasureRefs.length === 1 && measureHover && measureHover !== validMeasureRefs[0]
+        ? measureAssemblyPair(validMeasureRefs[0], measureHover, measureCtx)
+        : null,
+    [measuring, draft, validMeasureRefs, measureHover, measureCtx],
+  );
+  const asmSingleRef = measuring && !draft ? (validMeasureRefs.length === 1 ? validMeasureRefs[0] : validMeasureRefs.length === 0 ? measureHover : null) : null;
+  const asmSingle = useMemo(
+    () => (asmSingleRef ? measureAssemblySingle(asmSingleRef, measureCtx, units) : null),
+    [asmSingleRef, measureCtx, units],
+  );
+  const asmMeasureNames = useMemo(
+    () => validMeasureRefs.map((r) => describeAssemblyMeasureRef(r, measureCtx)),
+    [validMeasureRefs, measureCtx],
+  );
+  const asmHoverName = useMemo(
+    () => (measuring && !draft && measureHover ? describeAssemblyMeasureRef(measureHover, measureCtx) : null),
+    [measuring, draft, measureHover, measureCtx],
+  );
+  // Quick distance between two selected parts even outside Measure mode.
+  const quickSelIds = !measuring && !draft && selInst.length === 2 ? `${selInst[0].id}|${selInst[1].id}` : "";
+  const quickSelPair = useMemo(
+    () => (quickSelIds ? measureAssemblyPair(`body:${selInst[0].id}`, `body:${selInst[1].id}`, measureCtx) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [quickSelIds, measureCtx],
+  );
+
   // ------------------------------------------------------------- highlights, triads, markers
   const highlights = useMemo(() => {
     const out: { refs: string[]; style: "select" | "select-2" | "error" | "preselect" }[] = [];
@@ -3234,6 +3349,11 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
       if (draft.picks[1]) out.push({ refs: [draft.picks[1].ref], style: err ? "error" : "select-2" });
       // Stored connectors (editing) have no face: the whole part shows the pick colour.
       for (const [k, p] of draft.picks.entries()) if (p?.connectorId) out.push({ refs: [`body:${p.instance}`], style: err ? "error" : k ? "select-2" : "select" });
+      return out;
+    }
+    if (measuring) {
+      if (validMeasureRefs[0]) out.push({ refs: [highlightRefOf(validMeasureRefs[0])], style: "select" });
+      if (validMeasureRefs[1]) out.push({ refs: [highlightRefOf(validMeasureRefs[1])], style: "select-2" });
       return out;
     }
     if (flash) out.push({ refs: [`body:${flash[0]}`], style: "select" }, { refs: [`body:${flash[1]}`], style: "select-2" });
@@ -3262,12 +3382,12 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     out.push(...dic.highlights);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, preview?.result.state, flash, hoverMate, selectedMate, mates, connectors, clash?.picked, clash?.clashes, clashIds, review?.hover, review?.proposal, autoMate?.hover, autoMate?.previewId, autoMate?.proposals, dic.highlights]);
+  }, [draft, measuring, validMeasureRefs, preview?.result.state, flash, hoverMate, selectedMate, mates, connectors, clash?.picked, clash?.clashes, clashIds, review?.hover, review?.proposal, autoMate?.hover, autoMate?.previewId, autoMate?.proposals, dic.highlights]);
   // While a field waits for a pick, the face or edge under the cursor pre-highlights (UX-F step 2); one already picked keeps its pick colour.
   const freshHover = candidate;
   const hoverRefForView = draft
     ? chipHover != null ? draft.picks[chipHover]?.ref ?? null : freshHover?.ref ?? null
-    : section.picking ? sectionHover : hoverBody ? `body:${hoverBody}` : null;
+    : section.picking ? sectionHover : measuring ? (measureHover ? highlightRefOf(measureHover) : null) : hoverBody ? `body:${hoverBody}` : null;
 
   // Triads (viewport/mateTriads.ts): every mate's connectors, the picks and the hover while adding one, and where the parts will land.
   const triadLayer = useRef<MateTriadLayer | null>(null);
@@ -3526,6 +3646,11 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
       label: "Motion",
       items: [
         {
+          id: "measure", label: "Measure", icon: MeasureIcon, shortcut: "M", priority: 2, pressed: measuring,
+          description: "Measure distance, ΔX/ΔY/ΔZ, angle, area, length or diameter between faces, edges, vertices or parts",
+          ...offWhen(!instances.length ? "Insert a part first" : null), onClick: toggleMeasure,
+        },
+        {
           id: "interference", label: "Interference", icon: ShieldAlert, priority: 2,
           description: "Finds parts that overlap, in the whole assembly or the selection, and lists the pairs",
           ...offWhen(instances.length < 2 ? "Insert two parts or more first" : null), onClick: openInterference,
@@ -3535,7 +3660,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
           description: "Imports a PCB, builds an enclosure around it, checks clearances and exports a panel",
           ...offWhen(session.kind !== "remote" ? "Board and enclosure need a Thrivima server" : null), onClick: () => setEnclosureOpen(true),
         },
-        { id: "drag", label: "Drag parts", icon: DragParts, priority: 2, pressed: mode === "move", description: "Drag a part in the view. Mates hold, and a fixed part stays fixed where you drop it.", ...offWhen(editReason), onClick: () => setMode(mode === "move" ? "select" : "move") },
+        { id: "drag", label: "Drag parts", icon: DragParts, priority: 2, pressed: mode === "move", description: "Drag a part in the view. Mates hold, and a fixed part stays fixed where you drop it.", ...offWhen(editReason), onClick: () => { if (mode !== "move") stopMeasure(); setMode(mode === "move" ? "select" : "move"); } },
         {
           id: "explode", label: "Explode", priority: 3, kind: "custom",
           render: () => (
@@ -3588,6 +3713,12 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
       : preview?.result.state === "error"
         ? "This mate cannot be made: change the picks or the type · Esc cancels"
         : `${mateKindInfo(draft.kind).label} mate: Enter adds it · Esc cancels`
+    : measuring
+      ? validMeasureRefs.length === 0
+        ? "Measure: click a face, edge, vertex or part · Esc closes"
+        : validMeasureRefs.length === 1
+          ? "Measure: click a second item for distance & angle (click empty space to clear) · Esc closes"
+          : "Measure: click another item for a new measurement, Shift-click to chain · Esc closes"
     : mode === "move"
       ? "Drag a part. Mates hold, and a fixed part stays fixed where you drop it · Esc stops"
       : driving
@@ -3658,8 +3789,12 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
   const anchor = useRef<string | null>(null);
   /** Click, shift-click (a range from the last row clicked) and ctrl-click, on any row. */
   const selectRow = (row: TreeRow, mods: { shift: boolean; ctrl: boolean }) => {
-    setSelectedMate(null);
     const ids = rowInstances(row);
+    if (measuring && row.kind === "instance" && ids[0]) {
+      setMeasureRefs((prev) => nextMeasureRefs(prev, `body:${ids[0]}`, mods.shift || mods.ctrl));
+      return;
+    }
+    setSelectedMate(null);
     if (mods.shift && anchor.current) {
       const range = rangeSelection(treeRows, anchor.current, row.key);
       setSelected((s) => new Set(mods.ctrl ? [...s, ...range] : range));
@@ -4190,7 +4325,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
         </ResizableDock>
       }
       canvas={
-        <div ref={canvasRef} className={`dt-asm-canvas${draft ? " is-mating" : ""}`} onPointerMove={trackPointer} onPointerLeave={() => setPointer(null)}
+        <div ref={canvasRef} className={`dt-asm-canvas${draft ? " is-mating" : measuring ? " is-measuring" : ""}`} onPointerMove={trackPointer} onPointerLeave={() => setPointer(null)}
           data-mate-step={draft ? (preview?.result.state === "error" ? "error" : draft.picks[1] && draft.picks[0] ? "preview" : draft.picks[0] ? "second" : "first") : undefined}
           // What the view shows, for tests and agents reading the page: the pre-highlighted ref, each highlight as style:ref, the connector triads.
           data-hover={hoverRefForView ?? undefined}
@@ -4212,11 +4347,11 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
             openContextMenuAt(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2), inst ? instanceMenu(inst, null) : canvasMenu());
           }}>
           <VoiceLauncher drawing={false} />
-          <Viewport ref={viewport} bodies={bodies} loading={loading} hidden={EMPTY} selected={draft ? EMPTY : selected} hover={hoverRefForView}
+          <Viewport ref={viewport} bodies={bodies} loading={loading} hidden={EMPTY} selected={draft || measuring ? EMPTY : selected} hover={hoverRefForView}
             highlights={section.highlights.length ? [...highlights, ...section.highlights] : highlights}
             section={section.view} onSectionClear={section.clear}
             sectionPicking={section.picking} onSectionPickFace={section.setPicking} onSectionFlip={section.flipSide} onSectionSlide={section.slide}
-            pickFilter={section.picking && !draft ? SECTION_PICK : FACES_EDGES} pickModel={pickModel} pickingEnabled onPick={(h, mods) => (mode === "move" ? undefined : onPick(h, mods))}
+            pickFilter={section.picking && !draft ? SECTION_PICK : measuring && !draft ? MEASURE_PICK : FACES_EDGES} pickModel={pickModel} pickingEnabled onPick={(h, mods) => (mode === "move" ? undefined : onPick(h, mods))}
             onHover={onHover} onContextMenu={onCanvasMenu} onBoxSelect={mode === "move" ? undefined : onBoxSelect}
             onDoubleClick={draft || mode === "move" ? () => undefined : undefined}
             navPreset={navPreset} theme={theme} onReady={setOverlay} showViewControls insets={insets} originPlanes="never"
@@ -4231,6 +4366,22 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
             <div ref={hintRef} className={`dt-pick-hint${hoverFace?.valid ? "" : " is-invalid"}`} style={{ transform: hintTransform(pointer, hintSize.current, canvasRef.current) }} role="status">
               {pickHint}
             </div>
+          )}
+          {measuring && !draft && (
+            <AssemblyMeasureOverlay
+              pair={asmMeasurePair}
+              previewPair={asmPreviewPair}
+              single={asmSingle}
+              names={asmMeasureNames}
+              hoverName={asmHoverName}
+              units={units}
+              overlay={overlay}
+              theme={theme}
+              active={measureKind}
+              onActive={setMeasureKind}
+              onClear={() => setMeasureRefs([])}
+              onClose={stopMeasure}
+            />
           )}
           {draft && draftInfo && (
             <MateDialog
@@ -4381,7 +4532,31 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
             </StatusItem>
           ) : undefined}
           center={
-            robotTools.reachStatus ? <StatusItem title={phrase("The tool's reach: its joints swept through their limits")}>{robotTools.reachStatus}</StatusItem>
+            measuring && asmMeasurePair ? (
+              <StatusItem title={asmMeasureNames.join(" to ")}>
+                <span className="num">
+                  Min {spanText(asmMeasurePair.min, units)}
+                  {asmMeasurePair.center ? ` · Centre ${spanText(asmMeasurePair.center, units)}` : ""}
+                  {asmMeasurePair.angle != null ? ` · ${asmMeasurePair.angle.toFixed(2)}°` : ""}
+                </span>
+              </StatusItem>
+            ) : measuring && asmPreviewPair ? (
+              <StatusItem title={phrase("Hover preview distance")}>
+                <span className="num">
+                  Preview {spanText(asmPreviewPair.min, units)}
+                  {asmPreviewPair.angle != null ? ` · ${asmPreviewPair.angle.toFixed(2)}°` : ""}
+                </span>
+              </StatusItem>
+            ) : measuring && asmSingle ? (
+              <StatusItem title={asmMeasureNames[0] ?? asmHoverName ?? undefined}>
+                {asmMeasureNames[0] ?? asmHoverName} · <span className="num">{asmSingle.text}</span>
+              </StatusItem>
+            ) : robotTools.reachStatus ? <StatusItem title={phrase("The tool's reach: its joints swept through their limits")}>{robotTools.reachStatus}</StatusItem>
+            : selInst.length === 2 && quickSelPair ? (
+              <StatusItem onClick={() => startMeasure(selInst.map((i) => `body:${i.id}`))} title={phrase("Open Measure for these two parts")}>
+                2 parts selected · <span className="num">Min {spanText(spanOf(quickSelPair, "min"), units)}</span>
+              </StatusItem>
+            )
             : selInst.length > 1 ? <StatusItem>{plural(selInst.length, "part", "parts")} selected</StatusItem>
             : one && oneBox ? <StatusItem title={`Overall size of ${displayName(one.name)}`}>{displayName(one.name)} · <span className="num">{formatSize(boxSize(oneBox), units)}</span></StatusItem>
               : solve?.warnings?.length ? <StatusItem tone="warning" title={solve.warnings.join("\n")}>{solve.warnings[0]}</StatusItem> : null
@@ -4417,6 +4592,7 @@ function limitsFor(kind: MateKind, l: { min: number | null; max: number | null }
 }
 const EMPTY_MAP: Record<string, never> = {};
 const FACES_EDGES = new Set(["face", "edge"] as const);
+const MEASURE_PICK = new Set(["face", "edge", "vertex"] as const);
 const SECTION_PICK = new Set(["face"] as const);
 
 /** Where the cursor hint goes: below right of the cursor, or flipped to the left or above where it would leave the canvas. */

@@ -107,10 +107,24 @@ impl Regen {
         let format = match p.choice("format") {
             "step" => Some(CadFormat::Step),
             "iges" => Some(CadFormat::Iges),
+            "stl" => Some(CadFormat::Stl),
             _ => None,
         };
         let parsed =
             import::parse(hash, p.bool("heal"), file, format, None).map_err(|e| e.to_string())?;
+        // STL carries no unit header; honour explicit unit overrides in millimetres.
+        let unit_param = p.choice("unit");
+        let (stl_scale, shown_unit): (f64, &str) = if parsed.format == "stl" {
+            match unit_param {
+                "cm" => (10.0, "centimetre"),
+                "in" => (25.4, "inch"),
+                "m" => (1000.0, "metre"),
+                _ => (1.0, &parsed.unit),
+            }
+        } else {
+            (1.0, &parsed.unit)
+        };
+        let scaled = (stl_scale - 1.0).abs() > 1e-12;
         let shown = if file.is_empty() { "the file" } else { file };
         let product = p.text("product").trim();
         let geometry = |k: usize| parsed.products[k].has_geometry();
@@ -222,7 +236,15 @@ impl Regen {
                 }
             };
             let moved = !is_identity(&pick.transform);
-            let shape = if moved {
+            let shape = if scaled {
+                let mut m = pick.transform;
+                for r in 0..3 {
+                    for c in 0..4 {
+                        m[r * 4 + c] *= stl_scale;
+                    }
+                }
+                occ(base.transform(&m))?.shape
+            } else if moved {
                 occ(base.located(&pick.transform))?
             } else {
                 base
@@ -236,11 +258,16 @@ impl Regen {
                 name = format!("{name} ({n})");
             }
             let solids = shape.count(TopoKind::Solid);
-            let derived = parsed
-                .derived(pick.product, &decoded[&pick.product])
+            let derived = (!scaled)
+                .then(|| parsed.derived(pick.product, &decoded[&pick.product]))
+                .flatten()
                 .filter(|_| solids == 1);
             let mesh = (
-                import::import_deflection(&decoded[&pick.product]),
+                import::import_deflection(if scaled {
+                    &shape
+                } else {
+                    &decoded[&pick.product]
+                }),
                 import::IMPORT_ANGLE,
             );
             let m = pick.transform;
@@ -329,7 +356,7 @@ impl Regen {
                 "file": file,
                 "size": parsed.file_size,
                 "format": parsed.format,
-                "unit": parsed.unit,
+                "unit": shown_unit,
                 "products": parts,
                 "instances": parsed
                     .leaves

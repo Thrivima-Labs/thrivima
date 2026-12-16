@@ -24,6 +24,8 @@ export interface ChatEntry {
   changes?: ChangeSummary | null;
   /** Why nothing was kept (stopped, failed, limit). */
   rolledBack?: string;
+  /** Actionable tip when a run ended without edits (e.g. pick a face with @ or retry with another model). */
+  noChangeHint?: string;
   /** The model asked to confirm a deletion. */
   confirm?: boolean;
   /** The change card's Undo was used. */

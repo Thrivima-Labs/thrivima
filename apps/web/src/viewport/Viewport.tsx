@@ -2844,7 +2844,7 @@ function screenBoxesOfRefs(c: Ctx, refs: ReadonlySet<string>): { ref: string; x0
 function boundsOfRefs(c: Ctx, refs: ReadonlySet<string>): THREE.Sphere | undefined {
   const box = new THREE.Box3();
   const v = new THREE.Vector3();
-  const anyVertex = [...refs].some((r) => r.startsWith("vertex:"));
+  const anyVertex = [...refs].some((r) => r.startsWith("vertex:") || r.includes("/vertex:"));
   for (const o of c.objects.values()) {
     if (!o.group.visible) continue;
     if (hasBodyRef(refs, bodyKey(o.body))) {

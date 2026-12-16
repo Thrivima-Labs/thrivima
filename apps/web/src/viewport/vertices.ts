@@ -9,7 +9,7 @@ export { bodyVertices, facesOfEdgeRef, type BodyVertex } from "@graphicad/ai-cor
 
 /** The point (body space) of a vertex ref among these edges, or null. */
 export function vertexPoint(edges: readonly { ref: string; points?: ArrayLike<number> }[] | undefined, ref: string): [number, number, number] | null {
-  if (!ref.startsWith("vertex:")) return null;
+  if (!ref.startsWith("vertex:") && !ref.includes("/vertex:")) return null;
   return bodyVertices(edges).find((v) => v.ref === ref)?.point ?? null;
 }
 

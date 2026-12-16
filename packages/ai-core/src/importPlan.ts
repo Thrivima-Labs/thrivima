@@ -1,5 +1,5 @@
 /**
- * Turns the analysis of an uploaded STEP or IGES file into the document
+ * Turns the analysis of an uploaded STEP, IGES or STL file into the document
  * change that imports it: Components with `import` features and, for an
  * assembly, an Assembly tab with every instance placed where the file puts
  * it. The web import dialog and the MCP `import_file` tool both use it, so
@@ -42,6 +42,8 @@ export interface ImportPlanOptions {
   product?: string;
   heal?: boolean;
   colors?: boolean;
+  /** Unit of coordinates in an STL file (STEP and IGES carry their own unit). */
+  unit?: "auto" | "mm" | "cm" | "in" | "m";
   /**
    * Assembly mode: the file's Y axis points up (Fusion, SolidWorks and many
    * other exports), so the assembly is turned +90° about X to stand on Z.
@@ -126,7 +128,7 @@ function normalized(v: number[]): number[] {
 /** "SO101 Assembly.step" → "SO101 Assembly". */
 export function fileStem(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name;
-  return base.replace(/\.(step|stp|p21|iges|igs)$/i, "") || "Import";
+  return base.replace(/\.(step|stp|p21|iges|igs|stl)$/i, "") || "Import";
 }
 
 function unique(name: string, used: Set<string>): string {
@@ -172,6 +174,7 @@ export function planImport(o: ImportPlanOptions): ImportPlan {
       blob: { t: "text", v: o.hash },
       file_name: { t: "text", v: file },
       format: { t: "choice", v: "auto" },
+      ...(o.unit && o.unit !== "auto" ? { unit: { t: "choice", v: o.unit } } : {}),
       product: { t: "text", v: product },
       placement: { t: "choice", v: placement },
       heal: { t: "bool", v: o.heal ?? true },

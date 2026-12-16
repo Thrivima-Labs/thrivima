@@ -124,9 +124,21 @@ describe("several files on one message", () => {
     }
     expect(urls.slice(0, 8)).toEqual(MIXED.map((a) => `/api/documents/doc1/attachments/${a.hash}/read`));
     expect(urls[8]).toBe("/api/documents/doc1/attachments/hash8/read");
-    const stl = await imp.run({ id: "a6" });
-    expect(stl).toMatchObject({ ok: false });
-    expect(String(stl.error)).toMatch(/STL mesh: Thrivima imports solids from STEP or IGES/);
+    const pdf = await imp.run({ id: "a7" });
+    expect(pdf).toMatchObject({ ok: false });
+    expect(String(pdf.error)).toMatch(/not a STEP, IGES or STL file/);
+    // STL attachments are importable (calls blobs/{hash}/analyze).
+    const analyzeUrls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      analyzeUrls.push(url);
+      return new Response(JSON.stringify({ error: { message: "mock stop" } }), { status: 400, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      await imp.run({ id: "a6" });
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(analyzeUrls).toEqual(["/api/documents/doc1/blobs/hash6/analyze"]);
   });
 
   it("uploads at most four at once", async () => {

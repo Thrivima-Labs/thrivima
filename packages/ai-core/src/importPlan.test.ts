@@ -116,4 +116,18 @@ describe("planImport", () => {
     const inv = rigidInverse(m);
     expect(inv[3] * 1 + 0).toBeCloseTo(-2, 9);
   });
+
+  it("strips .stl extensions and carries explicit STL unit overrides", () => {
+    const stlAnalysis: ImportAnalysisLike = {
+      file_name: "motor_mount.STL",
+      products: [{ id: "stl:0", display_name: "motor_mount", kind: "part", solids: 1, shells: 0, faces: 0 }],
+      instances: [{ path: "0", parent: null, product: "stl:0", name: "motor_mount" }],
+      leaves: [{ path: "0", product: "stl:0", transform: T(0, 0, 0) }],
+    };
+    const p = planImport({ analysis: stlAnalysis, hash: "hstl", mode: "part", product: "stl:0", unit: "in", documentId: "d", tabs, ...host() });
+    const ops = opsOf(p.op);
+    const feat = ops.find((o) => o.op === "add_feature");
+    expect(feat && feat.op === "add_feature" ? feat.feature.params.unit : null).toEqual({ t: "choice", v: "in" });
+    expect(ops[0]).toMatchObject({ op: "create_tab", tab: { name: "motor_mount" } });
+  });
 });

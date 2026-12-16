@@ -96,6 +96,7 @@ export interface CloudExtensions {
   AuthNavExtras?: ComponentType;
   AuthFooter?: ComponentType;
   AuthTourVideo?: ComponentType<{ variant: "card" | "line" }>;
+  AuthPricingLine?: ComponentType<{ variant?: "hero" | "card" }>;
   useAuthReferral?: () => AuthReferralState;
   SsoLoginButton?: ComponentType<{ email: string; emphasized?: boolean }>;
   orgEnterpriseTabs?: OrgCloudTab[];

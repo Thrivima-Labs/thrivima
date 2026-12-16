@@ -115,6 +115,13 @@
 .ai-note--warn { color: var(--text-secondary); }
 .ai-note--warn > svg { color: var(--warning); }
 .ai-note--danger { color: var(--danger); }
+.ai-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1_5);
+  width: 100%;
+  margin-top: var(--sp-1);
+}
 
 .ai-quick {
   display: flex;

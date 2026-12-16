@@ -452,7 +452,7 @@ export function FeatureDialog(p: Props) {
 }
 
 const VALUE_KINDS = new Set(["length", "angle", "scalar", "count", "text"]);
-const IMPORT_OWN = new Set(["blob", "file_name", "product"]);
+const IMPORT_OWN = new Set(["blob", "file_name", "product", "unit"]);
 const DERIVED_OWN = new Set(["document", "version", "tab", "configuration", "source_name"]);
 
 /** A list row's extras (RefOption), and `note`, said after its name ("used by Extrude 1"). */

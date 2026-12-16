@@ -38,6 +38,7 @@ pub mod primitives;
 pub mod scad;
 mod shape;
 pub mod sheet; // R7-B: sheet metal
+pub mod stl;
 pub mod surfaces; // R7-A
 pub mod surfacing; // blend, match, fair, Coons boundary
 pub mod topology;

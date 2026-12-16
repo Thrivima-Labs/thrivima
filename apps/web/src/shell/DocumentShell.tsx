@@ -54,6 +54,7 @@ import type { AppPrefs } from "./prefs";
 import { duplicateTab, moveOrderKey, neighbourTab, newTab, type TabKindType } from "./tabs";
 import { useThumbnailCapture, type ThumbnailUploadTarget } from "./thumbnails";
 import { documentUndoLabel } from "./undoLabel";
+import { registerActiveDocTitle } from "./docTitle";
 import { stopNameTypeahead, takeNameTypeahead } from "./nameTypeahead";
 import { askTarget } from "./phone/chatModel";
 import { PhoneChatBar } from "./phone/PhoneChatBar";
@@ -175,7 +176,7 @@ function Shell(p: DocumentShellProps) {
       id: "import",
       icon: FileUp,
       label: "Import file…",
-      description: "Parts or a whole assembly from a STEP or IGES file",
+      description: "Parts or a whole assembly from a STEP, IGES or STL file",
       disabledReason: importOff,
       onSelect: () => requestImport({ target: { kind: "new" } }),
     },
@@ -311,6 +312,19 @@ function Shell(p: DocumentShellProps) {
   // ---------------------------------------------------------------- commands (C4, UX-D)
 
   const readOnly = p.readOnlyReason;
+  const docNameRef = useRef(p.name);
+  docNameRef.current = p.name;
+  const onDocRenameRef = useRef(p.onRename);
+  onDocRenameRef.current = p.onRename;
+  const canRenameDoc = !!p.onRename;
+  useEffect(() => {
+    if (!canRenameDoc) return;
+    return registerActiveDocTitle({
+      docId: doc.id,
+      getName: () => docNameRef.current,
+      rename: (next) => onDocRenameRef.current?.(next),
+    });
+  }, [doc.id, canRenameDoc]);
   // Tab commands act on the open tab, or on the tab an agent names by id (UX-D).
   const tabArg = { type: "string" as const, format: "id", description: "The tab's id; without it, the open tab." };
   const target = (args: unknown) => {
@@ -347,7 +361,7 @@ function Shell(p: DocumentShellProps) {
       group: "navigate",
       icon: FileUp,
       keywords: ["step", "stp", "iges", "igs", "cad", "upload", "open", "assembly"],
-      description: "Bring parts or a whole assembly in from a STEP or IGES file.",
+      description: "Bring parts or a whole assembly in from a STEP, IGES or STL file.",
       enabled: () => !importOff,
       disabledReason: () => importOff ?? null,
       run: () => requestImport({ target: { kind: "new" } }),

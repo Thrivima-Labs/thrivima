@@ -1705,7 +1705,7 @@ export interface ImportAnalysis {
   hash: string;
   file_name: string;
   size: number;
-  format: "step" | "iges";
+  format: "step" | "iges" | "stl";
   /** The file's unit as written; geometry is always millimetres. */
   unit: string;
   unit_mm: number;

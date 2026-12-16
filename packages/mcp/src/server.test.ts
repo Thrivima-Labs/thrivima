@@ -150,7 +150,7 @@ describe("MCP server (mocked REST)", () => {
     expect(String(bad.error)).toMatch(/not a STEP/);
   });
 
-  it("R7-G2: lists and reads several stored files of every kind, and says why an STL is not imported", async () => {
+  it("R7-G2: lists, reads and imports stored files including STL attachments", async () => {
     const doc = await call("create_document", { name: "Attachments", template: "blank" });
     const id = (doc.document as { id: string }).id;
     const names = ["photo.png", "bracket.jpg", "render.webp", "plate.step", "block.igs", "case.stl", "servo.pdf", "motor.pdf"];
@@ -166,7 +166,9 @@ describe("MCP server (mocked REST)", () => {
     for (const f of files) expect(await call("read_attachment", { document_id: id, hash: f.hash })).toMatchObject({ ok: true, name: f.name });
     expect(await call("read_attachment", { document_id: id, hash: files.find((f) => f.name === "servo.pdf")!.hash, pages: "1-2" })).toMatchObject({ ok: true, kind: "pdf", range: "1-2" });
     const stl = await call("import_attachment", { document_id: id, hash: files.find((f) => f.kind === "mesh")!.hash });
-    expect(stl.ok).toBe(false);
-    expect(String(stl.error)).toMatch(/STL mesh: Thrivima imports solids from STEP or IGES/);
+    expect(stl.ok).toBe(true);
+    const pdf = await call("import_attachment", { document_id: id, hash: files.find((f) => f.kind === "pdf")!.hash });
+    expect(pdf.ok).toBe(false);
+    expect(String(pdf.error)).toMatch(/not a STEP, IGES or STL file/);
   });
 });

@@ -4,7 +4,7 @@
 
 use gc_core::model::{Document, Feature, ParamValue, PartStudio, Tab, TabKind};
 use gc_features::import::{self, Blobs};
-use gc_features::regen::{edge_names, regenerate, to_json, to_step, Regen};
+use gc_features::regen::{edge_names, regenerate, to_json, to_step, BodyKind, Regen};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -277,7 +277,7 @@ fn clear_errors() {
     );
     assert_eq!(
         status(&rg).1.unwrap(),
-        "notes.txt is not a STEP or IGES file"
+        "notes.txt is not a STEP, IGES or STL file"
     );
     let h = "test-empty";
     let empty = b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n";
@@ -392,4 +392,155 @@ fn drawings_of_imported_bodies() {
         holes.iter().all(|c| c.0.contains("F1.import.")),
         "{holes:?}"
     );
+}
+
+fn box_triangles(x0: f32, y0: f32, z0: f32, x1: f32, y1: f32, z1: f32) -> Vec<[[f32; 3]; 3]> {
+    let p = [
+        [x0, y0, z0],
+        [x1, y0, z0],
+        [x1, y1, z0],
+        [x0, y1, z0],
+        [x0, y0, z1],
+        [x1, y0, z1],
+        [x1, y1, z1],
+        [x0, y1, z1],
+    ];
+    vec![
+        [p[0], p[2], p[1]],
+        [p[0], p[3], p[2]],
+        [p[4], p[5], p[6]],
+        [p[4], p[6], p[7]],
+        [p[0], p[1], p[5]],
+        [p[0], p[5], p[4]],
+        [p[2], p[3], p[7]],
+        [p[2], p[7], p[6]],
+        [p[0], p[4], p[7]],
+        [p[0], p[7], p[3]],
+        [p[1], p[2], p[6]],
+        [p[1], p[6], p[5]],
+    ]
+}
+
+fn encode_binary_stl(header: &str, tris: &[[[f32; 3]; 3]]) -> Vec<u8> {
+    let mut out = vec![0u8; 84 + 50 * tris.len()];
+    let hb = header.as_bytes();
+    out[..hb.len().min(80)].copy_from_slice(&hb[..hb.len().min(80)]);
+    out[80..84].copy_from_slice(&(tris.len() as u32).to_le_bytes());
+    for (i, t) in tris.iter().enumerate() {
+        let base = 84 + i * 50 + 12;
+        for (v, pt) in t.iter().enumerate() {
+            for (a, &c) in pt.iter().enumerate() {
+                let o = base + v * 12 + a * 4;
+                out[o..o + 4].copy_from_slice(&c.to_le_bytes());
+            }
+        }
+    }
+    out
+}
+
+fn encode_ascii_stl(solids: &[(&str, Vec<[[f32; 3]; 3]>)]) -> Vec<u8> {
+    let mut s = String::new();
+    for (name, tris) in solids {
+        s.push_str(&format!("solid {name}\n"));
+        for t in tris {
+            s.push_str("  facet normal 0 0 0\n    outer loop\n");
+            for p in t {
+                s.push_str(&format!("      vertex {} {} {}\n", p[0], p[1], p[2]));
+            }
+            s.push_str("    endloop\n  endfacet\n");
+        }
+        s.push_str(&format!("endsolid {name}\n"));
+    }
+    s.into_bytes()
+}
+
+#[test]
+fn binary_and_ascii_stl_import_heal_and_unit_scale() {
+    // 1. Binary STL whose 80-byte header misleadingly starts with "solid " (famous real-world trap).
+    let bin = Arc::new(encode_binary_stl(
+        "solid binary_box",
+        &box_triangles(0.0, 0.0, 0.0, 20.0, 10.0, 5.0),
+    ));
+    let h = "test-stl-bin";
+    let d = import_doc(h, "bracket.stl", vec![]);
+    let rg = regen_with(&d, h, Some(bin.clone()));
+    assert_eq!(status(&rg).0, "ok", "{:?}", status(&rg));
+    assert_eq!(rg.bodies.len(), 1);
+    assert_eq!(rg.bodies[0].kind, BodyKind::Solid);
+    assert_eq!(rg.bodies[0].name, "bracket");
+    // Coplanar triangles on each box side merge into 6 clean planar B-rep faces.
+    assert_eq!(rg.bodies[0].faces.len(), 6);
+    let vol = rg.bodies[0].shape.volume().unwrap();
+    assert!((vol - 1000.0).abs() < 1e-2, "vol={vol}");
+
+    // 2. Unit override ("in"): a 1 x 2 x 3 inch STL scales to 25.4 x 50.8 x 76.2 mm.
+    let inch_bin = Arc::new(encode_binary_stl(
+        "inch_block",
+        &box_triangles(0.0, 0.0, 0.0, 1.0, 2.0, 3.0),
+    ));
+    let h_in = "test-stl-in";
+    let d_in = import_doc(
+        h_in,
+        "block_in.stl",
+        vec![("unit", ParamValue::Choice("in".into()))],
+    );
+    let rg_in = regen_with(&d_in, h_in, Some(inch_bin));
+    assert_eq!(status(&rg_in).0, "ok", "{:?}", status(&rg_in));
+    let sz = rg_in.bodies[0]
+        .shape
+        .bounding_box()
+        .unwrap()
+        .unwrap()
+        .size();
+    assert!(
+        (sz[0] - 25.4).abs() < 1e-2 && (sz[1] - 50.8).abs() < 1e-2 && (sz[2] - 76.2).abs() < 1e-2,
+        "{sz:?}"
+    );
+    let j_in = to_json(&rg_in, 0.0);
+    assert_eq!(j_in["features"]["F1"]["data"]["format"], "stl");
+    assert_eq!(j_in["features"]["F1"]["data"]["unit"], "inch");
+
+    // 3. Multi-component binary STL splits disconnected shells into 2 separate solids.
+    let mut two_boxes = box_triangles(0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+    two_boxes.extend(box_triangles(30.0, 0.0, 0.0, 40.0, 10.0, 10.0));
+    let h2 = "test-stl-two-comp";
+    let rg2 = regen_with(
+        &import_doc(h2, "pair.stl", vec![]),
+        h2,
+        Some(Arc::new(encode_binary_stl("pair", &two_boxes))),
+    );
+    assert_eq!(status(&rg2).0, "ok", "{:?}", status(&rg2));
+    assert_eq!(rg2.bodies.len(), 2);
+    assert!(rg2.bodies.iter().all(|b| b.kind == BodyKind::Solid));
+
+    // 4. Multi-solid ASCII STL produces 2 named products.
+    let ascii = Arc::new(encode_ascii_stl(&[
+        ("BasePlate", box_triangles(0.0, 0.0, 0.0, 20.0, 20.0, 4.0)),
+        ("Cover", box_triangles(0.0, 0.0, 10.0, 20.0, 20.0, 14.0)),
+    ]));
+    let h_asc = "test-stl-ascii-multi";
+    let parsed = import::parse(h_asc, true, "enclosure.stl", None, Some(&ascii)).unwrap();
+    assert_eq!(parsed.format, "stl");
+    assert_eq!(parsed.leaves.len(), 2);
+    let rg_asc = regen_with(
+        &import_doc(h_asc, "enclosure.stl", vec![]),
+        h_asc,
+        Some(ascii),
+    );
+    assert_eq!(status(&rg_asc).0, "ok", "{:?}", status(&rg_asc));
+    assert_eq!(rg_asc.bodies.len(), 2);
+    let names: Vec<_> = rg_asc.bodies.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(names, vec!["BasePlate", "Cover"]);
+
+    // 5. Open STL mesh comes in cleanly as a Surface body with a warning.
+    let open = box_triangles(0.0, 0.0, 0.0, 10.0, 10.0, 10.0)[..10].to_vec();
+    let h_open = "test-stl-open";
+    let rg_open = regen_with(
+        &import_doc(h_open, "open_shell.stl", vec![]),
+        h_open,
+        Some(Arc::new(encode_binary_stl("open", &open))),
+    );
+    assert_eq!(status(&rg_open).0, "warning", "{:?}", status(&rg_open));
+    assert_eq!(rg_open.bodies.len(), 1);
+    assert_eq!(rg_open.bodies[0].kind, BodyKind::Surface);
 }

@@ -104,3 +104,29 @@ export function valueParts(value: number | null | undefined, dim: string | undef
   const number = String(Number(value.toFixed(4)));
   return { number, unit: dim === "length" ? "mm" : dim === "angle" ? "°" : "" };
 }
+
+const BARE_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+const NUMBER_WITH_UNIT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*([A-Za-z]+)$/;
+
+/**
+ * When editing an existing length or angle variable, keep its unit if the user
+ * types a bare number (e.g. typing "200" into `width = 170 mm` becomes "200 mm").
+ * Expressions, explicit units, and dimensionless (scalar) variables are kept as typed.
+ */
+export function normalizeVariableExpr(
+  next: string,
+  prevExpr: string,
+  prevDim?: string,
+  defaultLengthUnit = "mm",
+): string {
+  const trimmed = next.trim();
+  if (!trimmed || !BARE_NUMBER.test(trimmed)) return trimmed;
+  const prevUnit = NUMBER_WITH_UNIT.exec(prevExpr.trim())?.[1]?.toLowerCase();
+  if (prevUnit && UNIT_WORDS.has(prevUnit)) return `${trimmed} ${prevUnit}`;
+  if (prevDim === "length") {
+    const unit = UNIT_WORDS.has(defaultLengthUnit.toLowerCase()) ? defaultLengthUnit.toLowerCase() : "mm";
+    return `${trimmed} ${unit}`;
+  }
+  if (prevDim === "angle") return `${trimmed} deg`;
+  return trimmed;
+}

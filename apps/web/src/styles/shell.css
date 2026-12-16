@@ -723,7 +723,9 @@ button.sh-start:hover:not(:disabled) { border-color: var(--border-control); back
 .sh-start:disabled { opacity: 0.6; }
 .sh-start-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); }
 .sh-start-text { display: flex; flex-direction: column; min-width: 0; }
+.sh-start-head { display: flex; align-items: center; gap: var(--sp-1_5); min-width: 0; }
 .sh-start-label { overflow: hidden; font-size: var(--text-md); line-height: var(--text-md-lh); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.sh-start-tag { flex: none; padding: 1px 6px; border-radius: var(--r-full); background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-medium); white-space: nowrap; }
 .sh-start-desc { overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); text-overflow: ellipsis; white-space: nowrap; }
 
 /* Cards: the model's picture, the name, one line of detail; star and "…" over the picture. */

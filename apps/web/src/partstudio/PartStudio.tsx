@@ -3209,7 +3209,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectio
       description: "Named lengths and numbers the features can use. A parameter can be a name, such as width.",
       badge: () => Object.keys(ps.variables).length || null,
       badgeLabel: (n) => (n === 1 ? "1 variable" : `${n} variables`),
-      render: () => <VariablesPanel ps={ps} features={features} readOnly={readOnly} scope={scope} documentVariables={docVariables(doc)} footer={<InheritedVariables docVars={docVariables(doc)} local={ps.variables} features={features} onShowUsers={showVariableUsers} />} onShowUsers={showVariableUsers} onSet={(name, expr) => apply({ op: "set_variable", tab: tabId, name, expr })} />,
+      render: () => <VariablesPanel ps={ps} features={features} readOnly={readOnly} scope={scope} documentVariables={docVariables(doc)} units={units} footer={<InheritedVariables docVars={docVariables(doc)} local={ps.variables} features={features} onShowUsers={showVariableUsers} />} onShowUsers={showVariableUsers} onSet={(name, expr) => apply({ op: "set_variable", tab: tabId, name, expr })} />,
     },
     [JSON.stringify(ps.variables), JSON.stringify(docVariables(doc)), readOnly, ps.features],
   );
@@ -3327,6 +3327,9 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectio
   const fieldErrors = attempted && draft && draftDef ? validateDraft(draftDef, draft.params, evaluate) : {};
   const planeLabel = (f: Feature) => describe(refsOf(f.params.plane)[0] ?? "plane:top");
 
+  // Hide mass readouts whenever features fail to rebuild (e.g. a failed shell/cut leaves an un-hollowed block).
+  const massInvalid = errorIds.length > 0 || !!result?.offline || isLocal;
+  const validSystemMassG = massInvalid ? undefined : systemMassG;
   // The BOM material of each part, for its row and mass (S5's BOM data, read only).
   const props = useMemo(() => partProperties(doc), [doc]);
   // Properties (partProps.ts) first; a material the BOM gave the part (S5's data) is the fallback.
@@ -3335,10 +3338,10 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectio
     const bom = props[`${tabId}:${b.id}`]?.material;
     const material = own?.material ?? (typeof bom === "string" && bom ? bom : undefined);
     const density = densityOf(own) ?? (material ? MATERIALS[material] : undefined);
-    return { body: b, material, density, mass: massGrams(b.mass?.volume, density), color: own?.color ? rgbToHex(own.color) : undefined, fixed: !!own?.fixed };
+    return { body: b, material, density, mass: massInvalid ? undefined : massGrams(b.mass?.volume, density), color: own?.color ? rgbToHex(own.color) : undefined, fixed: !!own?.fixed };
   });
   useMassPropertiesPanel({
-    rows: partRows, selection, units, offline: isLocal ? OFFLINE_MESSAGE : null, overlay, theme: theme === "light" ? "light" : "dark", describe,
+    rows: partRows, selection, units, offline: isLocal ? OFFLINE_MESSAGE : null, rebuildErrors: errorIds.length, overlay, theme: theme === "light" ? "light" : "dark", describe,
     // A typed density overrides the material's; clearing it goes back to the material's.
     onDensity: readOnly ? undefined : (id, density) => {
       const value = serializePartProps({ ...(parts[id] ?? {}), density: density ?? undefined });
@@ -3562,11 +3565,13 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectio
         : "";
       const size = (bodies.length > 1 ? `${formatVolume(volumeMm3, units)} · ${bodies.length} parts` : formatVolume(volumeMm3, units)) + deltaStr;
       const openMass = () => void runCommand("panel.mass-properties");
-      cells.push(
-        systemMassG != null
-          ? { id: "mass", topic: "Mass", words: `Weighs ${formatMass(systemMassG)}`, numbers: unweighed ? `${size} · ${unweighed} without a material` : size, tone: "ok", rank: 3, hint: "Open Mass properties", open: openMass }
-          : { id: "mass", topic: "Mass", words: "No material yet", numbers: size, tone: "none", rank: 3, hint: "Open Mass properties", open: openMass },
-      );
+      if (!massInvalid) {
+        cells.push(
+          validSystemMassG != null
+            ? { id: "mass", topic: "Mass", words: `Weighs ${formatMass(validSystemMassG)}`, numbers: unweighed ? `${size} · ${unweighed} without a material` : size, tone: "ok", rank: 3, hint: "Open Mass properties", open: openMass }
+            : { id: "mass", topic: "Mass", words: "No material yet", numbers: size, tone: "none", rank: 3, hint: "Open Mass properties", open: openMass },
+        );
+      }
       if (!isLocal) {
         const openDfm = () => void runCommand("panel.dfm");
         cells.push(
@@ -3618,7 +3623,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectio
       subject={subject}
       // One hint at a time: the strip has it when nothing is selected; this chip is about the selection.
       next={stripHint ? null : next}
-      mass={systemMassG != null ? { text: formatMass(systemMassG), unweighed } : null}
+      mass={validSystemMassG != null ? { text: formatMass(validSystemMassG), unweighed } : null}
       units={units}
       menu={(item) => menuFor({ kind: "status", item })}
       chip={phone}
@@ -3877,7 +3882,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectio
           collapsible
           open={partsOpen}
           onOpenChange={setPartsOpen}
-          actions={systemMassG != null ? <span className="ps-parts-mass num" title={unweighed ? `Mass of the parts with a material; ${unweighed} without` : "Mass of every part"}>{formatMass(systemMassG)}</span> : undefined}
+          actions={validSystemMassG != null ? <span className="ps-parts-mass num" title={unweighed ? `Mass of the parts with a material; ${unweighed} without` : "Mass of every part"}>{formatMass(validSystemMassG)}</span> : undefined}
         >
           <PartsList
             parts={partRows}
@@ -4201,8 +4206,8 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onSelectio
           <PartProperties
             name={partEdit.name}
             draft={partEdit.draft}
-            partMassG={massGrams(bodies.find((b) => b.id === partEdit.id)?.mass?.volume, densityOf(partEdit.draft))}
-            systemMassG={systemMassG}
+            partMassG={massInvalid ? undefined : massGrams(bodies.find((b) => b.id === partEdit.id)?.mass?.volume, densityOf(partEdit.draft))}
+            systemMassG={validSystemMassG}
             unweighed={unweighed}
             readOnly={readOnly}
             validateName={(n) => (n.trim() ? partNameTaken(n, partEdit.id, bodies, parts) : null)}

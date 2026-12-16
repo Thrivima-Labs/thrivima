@@ -33,7 +33,7 @@ export interface ImportAnalysis {
   hash: string;
   file_name: string;
   size: number;
-  format: "step" | "iges";
+  format: "step" | "iges" | "stl";
   unit: string;
   unit_mm: number;
   healed: boolean;

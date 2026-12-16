@@ -3,15 +3,16 @@ import { canImport, isCadFileName, isDrawingFileName, isImportFileName, onImport
 
 describe("import bus", () => {
   it("knows CAD files by extension", () => {
-    for (const n of ["a.step", "B.STP", "c.iges", "d.IGS", " e.p21 "]) expect(isCadFileName(n), n).toBe(true);
-    for (const n of ["a.stl", "step", "a.step.txt", ""]) expect(isCadFileName(n), n).toBe(false);
+    for (const n of ["a.step", "B.STP", "c.iges", "d.IGS", " e.p21 ", "f.stl", "G.STL"]) expect(isCadFileName(n), n).toBe(true);
+    for (const n of ["a.obj", "step", "a.step.txt", ""]) expect(isCadFileName(n), n).toBe(false);
   });
 
   it("knows 2D drawings (DXF, and DWG only to refuse it) apart from models", () => {
     for (const n of ["plate.dxf", "B.DXF", "old.dwg"]) expect(isDrawingFileName(n) && isImportFileName(n) && !isCadFileName(n), n).toBe(true);
     for (const n of ["a.step", "a.dxf.txt", "dxf"]) expect(isDrawingFileName(n), n).toBe(false);
     expect(isImportFileName("a.stp")).toBe(true);
-    expect(isImportFileName("a.stl")).toBe(false);
+    expect(isImportFileName("a.stl")).toBe(true);
+    expect(isImportFileName("a.obj")).toBe(false);
   });
 
   it("delivers requests only while a document listens", () => {

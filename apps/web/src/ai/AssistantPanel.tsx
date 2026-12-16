@@ -243,9 +243,9 @@ export function AssistantPanel({ api }: { api: StudioApi }) {
     void send(draft);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && ((e.metaKey || e.ctrlKey) || (!e.shiftKey && !e.altKey))) {
       e.preventDefault();
-      void send(draft);
+      if (!busy && !api.readOnly && draft.trim()) void send(draft);
     }
   };
 

@@ -37,6 +37,8 @@ export function ImportFeaturePanel(p: Props) {
   const hash = text(p.params.blob);
   const name = text(p.params.file_name) || p.data?.file || "";
   const product = text(p.params.product);
+  const unit = text(p.params.unit) || "auto";
+  const isStl = p.data?.format === "stl" || /\.stl$/i.test(name);
   const doc = importDocument();
   const off = !doc ? IMPORT_LOCAL_REASON : p.readOnly ? "You can view this document but not change it" : undefined;
   const products = p.data?.products ?? [];
@@ -62,6 +64,22 @@ export function ImportFeaturePanel(p: Props) {
       <Field label="Product" hint="Import the whole file, or one part of it.">
         <Select aria-label={phrase("Product")} value={product || WHOLE} disabled={p.readOnly} onValueChange={(v) => p.onChange("product", { t: "text", v: v === WHOLE ? "" : v })} options={options} />
       </Field>
+      {isStl && (
+        <Field label="File unit" hint="Unit of the coordinates in this STL file.">
+          <Select
+            aria-label={phrase("File unit")}
+            value={unit === "auto" ? "mm" : unit}
+            disabled={p.readOnly}
+            onValueChange={(v) => p.onChange("unit", { t: "choice", v })}
+            options={[
+              { value: "mm", label: "Millimetres" },
+              { value: "cm", label: "Centimetres" },
+              { value: "in", label: "Inches" },
+              { value: "m", label: "Metres" },
+            ]}
+          />
+        </Field>
+      )}
       <div className="im-panel-actions">
         <Button
           variant="secondary"

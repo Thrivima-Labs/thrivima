@@ -645,12 +645,14 @@ pub fn catalog() -> Vec<FeatureDef> {
             kind: "import",
             label: "Import",
             category: "Import",
-            summary: "Bring in parts from a STEP or IGES file: one body per solid, named and coloured as in the file.",
+            summary: "Bring in parts from a STEP, IGES or STL file: one body per solid, named and coloured as in the file.",
             shortcut: None,
             params: vec![
                 p("blob", "File", ParamKind::Text, ParamValue::Text(String::new())).help("The uploaded file's content hash."),
                 p("file_name", "File name", ParamKind::Text, ParamValue::Text(String::new())),
-                p("format", "Format", opts(&[("auto", "Automatic"), ("step", "STEP"), ("iges", "IGES")]), choice("auto")),
+                p("format", "Format", opts(&[("auto", "Automatic"), ("step", "STEP"), ("iges", "IGES"), ("stl", "STL")]), choice("auto")),
+                p("unit", "File unit", opts(&[("auto", "Automatic"), ("mm", "Millimetres"), ("cm", "Centimetres"), ("in", "Inches"), ("m", "Metres")]), choice("auto"))
+                    .help("Unit of the coordinates in an STL file (STEP and IGES carry their own unit)."),
                 p("product", "Product", ParamKind::Text, ParamValue::Text(String::new()))
                     .help("A product id or instance path to import just that product. Empty imports the whole file."),
                 p("placement", "Bodies", opts(&[("instances", "Every instance, placed"), ("parts", "Each part once")]), choice("instances"))

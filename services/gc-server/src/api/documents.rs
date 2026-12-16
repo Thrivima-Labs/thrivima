@@ -154,9 +154,13 @@ pub struct CreateReq {
     /// blank | part_studio | part_studio_scad (Component + main.scad) | scad |
     /// default (same as part_studio_scad). Default: `part_studio`.
     pub template: Option<String>,
+    /// Built-in sample copy (e.g. Desk organizer or Enclosure sample).
+    #[serde(default)]
+    pub sample: bool,
 }
 
 /// Insert a document with `content` as the initial state of its `main` branch.
+#[allow(clippy::too_many_arguments)]
 async fn insert_doc(
     st: &AppState,
     uid: &str,
@@ -165,8 +169,9 @@ async fn insert_doc(
     description: &str,
     folder: &str,
     content: Document,
+    is_sample: bool,
 ) -> ApiResult<DocDetail> {
-    insert_doc_with(
+    insert_doc_with_sample(
         st,
         uid,
         project_id,
@@ -174,6 +179,7 @@ async fn insert_doc(
         description,
         folder,
         content,
+        is_sample,
         |_, _| Ok(()),
     )
     .await
@@ -190,6 +196,35 @@ pub(super) async fn insert_doc_with<F>(
     description: &str,
     folder: &str,
     content: Document,
+    fill: F,
+) -> ApiResult<DocDetail>
+where
+    F: FnOnce(&rusqlite::Connection, &Branch) -> ApiResult<()> + Send + 'static,
+{
+    insert_doc_with_sample(
+        st,
+        uid,
+        project_id,
+        name,
+        description,
+        folder,
+        content,
+        false,
+        fill,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_doc_with_sample<F>(
+    st: &AppState,
+    uid: &str,
+    project_id: &str,
+    name: &str,
+    description: &str,
+    folder: &str,
+    content: Document,
+    is_sample: bool,
     fill: F,
 ) -> ApiResult<DocDetail>
 where
@@ -227,9 +262,12 @@ where
                 &crate::plugin::TabCounts {
                     components,
                     assemblies,
+                    is_sample,
                 },
             )?;
             docs::insert_document(&tx, &content.id, &pid, &name, &desc, &folder, &uid)?;
+            st2.plugin
+                .on_doc_created(&tx, &content.id, &uid, is_sample)?;
             let main = vcs::create_branch(&tx, &content.id, "main", &uid, None, &content)?;
             fill(&tx, &main)?;
             let main = vcs::get_branch(&tx, &main.id)?;
@@ -263,6 +301,7 @@ pub async fn create(
         &req.description,
         &req.folder,
         content,
+        req.sample,
     )
     .await?;
     audit(

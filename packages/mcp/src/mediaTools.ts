@@ -114,7 +114,7 @@ export function mediaMcpTools(rest: Rest, tools: ToolDef[]): ToolDef[] {
     },
     {
       name: "list_attachments",
-      description: "Every file stored in a document, with its kind (image, pdf, sheet, text, cad, mesh) and format (PNG, PDF, STEP, IGES, STL, …): images (canvases, decals), STEP/IGES imports, and every file people attached to the in-app assistant chat, several per message too. Read each with read_attachment, import a STEP or IGES file with import_attachment (STL meshes are not importable as solids).",
+      description: "Every file stored in a document, with its kind (image, pdf, sheet, text, cad, mesh) and format (PNG, PDF, STEP, IGES, STL, …): images (canvases, decals), STEP/IGES/STL imports, and every file people attached to the in-app assistant chat, several per message too. Read each with read_attachment, import a STEP, IGES or STL file with import_attachment.",
       parameters: obj({ document_id: DOC }, ["document_id"]),
       async run(args) {
         const list = await rest.request<{ hash: string; name: string; mime: string; size: number; created_at: number }[]>("GET", `/documents/${args.document_id}/blobs`);
@@ -134,7 +134,7 @@ export function mediaMcpTools(rest: Rest, tools: ToolDef[]): ToolDef[] {
     },
     {
       name: "import_attachment",
-      description: "Import a STEP or IGES file already stored in the document (a file attached to the assistant chat, or uploaded before) exactly as import_file does: the same modes and options, one undoable change.",
+      description: "Import a STEP, IGES or STL file already stored in the document (a file attached to the assistant chat, or uploaded before) exactly as import_file does: the same modes and options, one undoable change.",
       parameters: (() => {
         const { path: _path, ...props } = (importFile?.parameters.properties ?? {}) as Record<string, JsonSchema>;
         void _path;
@@ -147,8 +147,7 @@ export function mediaMcpTools(rest: Rest, tools: ToolDef[]): ToolDef[] {
         const list = await rest.request<{ hash: string; name: string }[]>("GET", `/documents/${args.document_id}/blobs`);
         const f = list.find((x) => x.hash === hash);
         if (!f) return { ok: false, error: `No file ${String(hash)} in this document; list_attachments shows what is there.` };
-        if (/\.stl$/i.test(f.name)) return { ok: false, error: `${f.name} is an STL mesh: Thrivima imports solids from STEP or IGES, not triangle meshes. Use its size and volume (read_attachment) to model the part with features, or ask for a STEP or IGES export.` };
-        if (!/\.(step|stp|p21|iges|igs)$/i.test(f.name)) return { ok: false, error: `${f.name} is not a STEP or IGES file.` };
+        if (!/\.(step|stp|p21|iges|igs|stl)$/i.test(f.name)) return { ok: false, error: `${f.name} is not a STEP, IGES or STL file.` };
         const bin = await rest.binary("GET", `/documents/${args.document_id}/blobs/${encodeURIComponent(f.hash)}`);
         // import_file reads a path: hand it the same bytes in memory (the upload is idempotent by hash),
         // so this works on the hosted endpoint too, where tools cannot touch the disk.

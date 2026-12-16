@@ -8,7 +8,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { ApiError } from "../../api/http";
-import { runAgent } from "./loop";
+import { diagnoseNoChange, runAgent } from "./loop";
 import { textOf } from "./llm";
 import { blankDoc, fakeStudio, loadWasm, TAB } from "./fakeStudio";
 import { scriptedModel, type ScriptTurn } from "./scripted";
@@ -494,5 +494,63 @@ describe("document tools in the app (R5)", () => {
     expect(studio.session.history()).toHaveLength(1);
     studio.session.undo();
     expect(Object.keys(studio.session.doc().tabs)).toEqual([TAB]);
+  });
+});
+
+describe("no-change diagnostics and recovery hints", () => {
+  it("explains what blocked the edit instead of 'I didn't change anything' when a geometry step fails and the model ends silently", async () => {
+    const studio = fakeStudio();
+    studio.fail.rule = (f) => (f.kind === "fillet" ? "face reference not found" : null);
+    const out = await run(studio, [
+      { calls: [{ name: "add_fillet", args: { edges: ["face:missing.end"], radius: 4 } }] },
+      { say: "" },
+    ], "round the back edge");
+    expect(out.changes).toBeNull();
+    expect(out.reply).toMatch(/Couldn't apply the edit/i);
+    expect(out.reply).toMatch(/face:missing\.end.*does not exist/i);
+    expect(out.noChangeHint).toMatch(/@/);
+    expect(out.noChangeHint).toMatch(/another model/i);
+  });
+
+  it("explains when the model inspected the model without making edits and returned empty text", async () => {
+    const studio = fakeStudio();
+    const out = await run(studio, [
+      { calls: [{ name: "list_features" }] },
+      { say: "" },
+    ], "add an angled phone slot");
+    expect(out.changes).toBeNull();
+    expect(out.reply).toMatch(/inspected the model/i);
+    expect(out.noChangeHint).toMatch(/@/);
+  });
+
+  it("does not attach a failure tip to normal Q&A replies with no errors", async () => {
+    const studio = fakeStudio();
+    const out = await run(studio, [
+      { calls: [{ name: "list_features" }] },
+      { say: "There are no features yet." },
+    ], "what is in this part?");
+    expect(out.changes).toBeNull();
+    expect(out.reply).toBe("There are no features yet.");
+    expect(out.noChangeHint).toBeUndefined();
+  });
+
+  it("attaches a recovery tip when repeated failures roll back", async () => {
+    const studio = fakeStudio();
+    studio.fail.rule = (f) => (f.kind === "fillet" ? "cannot fillet" : null);
+    const bad = { calls: [{ name: "add_fillet", args: { edges: ["face:none.end"], radius: 9 } }] };
+    const out = await run(studio, [bad, bad, bad, bad, { say: "never reached" }]);
+    expect(out.rolledBack).toMatch(/so nothing was kept/);
+    expect(out.noChangeHint).toMatch(/@/);
+    expect(out.noChangeHint).toMatch(/another model/i);
+  });
+
+  it("diagnoseNoChange adapts tips when mentions are unsupported", () => {
+    const d = diagnoseNoChange(
+      [{ id: "s1", tool: "write_code", title: "Write code", status: "error", detail: "syntax error", mutates: true }],
+      { supportsMentions: false },
+    );
+    expect(d.summary).toContain("syntax error");
+    expect(d.tip).not.toContain("@");
+    expect(d.tip).toContain("another model");
   });
 });

@@ -111,6 +111,7 @@ import { renderProductShot } from "../ads/productShot";
 import { failAll, geminiGenerate, makeAdImages, newAdEntry, pickPart, serverGenerate, stylesOf, withTile, type AdEntry, type Generate } from "../ads/runAd";
 import { hasServerEleven, hasServerGemini, probeServerGemini, subscribeServerGemini } from "../voice/voiceSettings";
 import { displayPartName, partsMap } from "../../partstudio/partProps";
+import { maybeAutoNameDocument } from "./autoName";
 import { onVoiceWish, requestVoiceStop, subscribeVoiceStatus, voiceIsOn, voiceStatus } from "../voice/launch";
 import { usePhoneChat } from "../phoneChat";
 import { describeRef } from "../../partstudio/references";
@@ -535,16 +536,29 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     }
   }, [tier, item]);
   const inventory: KeyInventory = { account: account?.keys ?? null, policy: account?.policy ?? null, browser: browserKeys, talkKey: !!loadVoiceSettings().apiKey.trim(), serverGemini, models: loadGatewayModels(), platform: platform.models ?? [] };
-  const onPickModel = (id: string) => {
+  const allChoices = modelChoices(settings, inventory);
+  const currentChoiceId = (() => {
+    const preset = presetOf(settings);
+    const id = isPlatform(settings) ? platformChoiceId(settings.model.trim()) : preset === "custom" ? "current" : preset;
+    let cur = allChoices.find((c) => c.id === id) ?? allChoices.find((c) => c.id === "current");
+    if (cur?.source === "server" && !isPlatform(settings)) cur = allChoices.find((c) => c.id === platformChoiceId(platformModelFor(settings))) ?? cur;
+    return cur?.id ?? null;
+  })();
+  const altModels = allChoices.filter((c) => c.id !== currentChoiceId && c.source !== "missing");
+  const applyModelChoice = (id: string): AiSettings | null => {
     if (id === SETUP_MODEL) {
       openSettings("user");
-      return;
+      return null;
     }
     const next = pickModel(settings, id, inventory);
     setSettings(next.settings);
     saveAiSettings(next.settings);
     setBrowserKeys(next.browser);
     saveBrowserKeys(next.browser);
+    return next.settings;
+  };
+  const onPickModel = (id: string) => {
+    applyModelChoice(id);
   };
   // R7-G: files attached to the next message. R7-G2: several, each with its own state.
   const [pending, setPendingState] = useState<PendingAttachment[]>([]);
@@ -831,7 +845,8 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
    * One request to the typed Assistant; what it answered, for Talk to say when Talk relayed it. `wait`: the models
    * may still be loading (a phone's Send, a queued prompt), so give them up to 10 s before asking to set one up.
    */
-  const send = async (text: string, wait = false): Promise<RelayAnswer> => {
+  const send = async (text: string, wait = false, overrideSettings?: AiSettings): Promise<RelayAnswer> => {
+    const activeSettings = overrideSettings ?? settings;
     following.current = true; // a new message is read from its start
     const prompt = text.trim();
     if (!prompt) return { ok: false, reply: "", error: "There was nothing to ask." };
@@ -839,7 +854,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     sending.add(runKey);
     let begun: RelayAnswer | Begun;
     try {
-      begun = await begin(prompt, wait);
+      begun = await begin(prompt, wait, activeSettings);
     } finally {
       sending.delete(runKey);
     }
@@ -850,9 +865,9 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     // Made once the run exists, inside its try: a meter for a send that never ran would never be ended.
     let meter: AiUsageHandle | null = null;
     try {
-      const chosen = withGeminiKey(settings);
+      const chosen = withGeminiKey(activeSettings);
       // Each request's token counts, cached input included, go to cloud usage reporting if enabled.
-      const m = (meter = scripted ? null : aiUsageSession({ feature: "assistant", keySource: onServerKey(chosen) ? "server" : "own", model: settings.model }));
+      const m = (meter = scripted ? null : aiUsageSession({ feature: "assistant", keySource: onServerKey(chosen) ? "server" : "own", model: activeSettings.model }));
       const base = scripted ?? httpModel(chosen);
       const model: ChatModel = m ? (req) => base({ ...req, onUsage: (u) => (req.onUsage?.(u), m.addChat(u)) }) : base;
       const out = await surface.run({
@@ -891,6 +906,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         noticeIfAway(runKey, { tone: "warning", title: "stopped", text: out.limit.message });
         return { ok: false, reply: out.reply, error: out.limit.message };
       }
+      const retryableNoChange = Boolean(out.noChangeHint || (out.rolledBack && !out.stopped));
       setEntries((e) => [...e, {
         id: entryId(),
         role: "assistant",
@@ -898,11 +914,20 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         steps: out.steps,
         changes: out.changes,
         rolledBack: out.rolledBack,
+        noChangeHint: out.noChangeHint,
+        retryPrompt: retryableNoChange ? prompt : undefined,
         confirm: out.needsConfirmation,
         // The step budget ran out but the work was kept: offer to carry on from here.
         continuePrompt: out.stoppedByLimit ? continueText(prompt) : undefined,
         ...(out.fea ? { fea: out.fea } : {}),
       }]);
+      if (out.changes && !out.rolledBack) {
+        const snap = api?.snapshot();
+        const partNames = snap
+          ? (snap.result?.bodies ?? []).map((b) => displayPartName(b.name, partsMap(snap.ps)[b.id]))
+          : [];
+        maybeAutoNameDocument(surface.docId, { prompt, partNames });
+      }
       noticeIfAway(runKey, out.rolledBack ? { tone: "warning", title: "stopped", text: out.rolledBack } : { title: "finished", text: out.reply || out.changes?.title });
       if (out.rolledBack) return { ok: false, reply: out.reply, error: out.rolledBack };
       return { ok: true, reply: out.reply || (out.changes ? "Done." : "") };
@@ -929,9 +954,9 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
   };
 
   /** A send up to its run starting: the user's entry in the chat and the run, or why it stopped before that. */
-  const begin = async (prompt: string, wait: boolean): Promise<RelayAnswer | Begun> => {
+  const begin = async (prompt: string, wait: boolean, activeSettings: AiSettings = settings): Promise<RelayAnswer | Begun> => {
     const scripted = takeScript();
-    if (!scripted && !textReady(settings) && !(wait && (await settle(settings)))) {
+    if (!scripted && !textReady(activeSettings) && !(wait && (await settle(activeSettings)))) {
       // A panel left during the wait has no voice session to take them: the words stay, as below.
       if (wait && talkReady && mounted.current) {
         // Talk is set up and no text model is: Gemini takes typed words too, as the desktop's "Message Gemini" box.
@@ -1092,14 +1117,15 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         return;
       }
     }
-    // A phone keyboard has no Ctrl: Enter sends there, Shift+Enter is a new line, and an IME's Enter picks its word.
+    // Enter sends (Shift+Enter adds a new line), IME's Enter picks its word, and Ctrl/Cmd+Enter still sends.
     const ime = imeEnter({ isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
-    if (phone && e.key === "Enter" && !e.shiftKey && !ime && !atMenu) {
+    const hasAtChoice = !!atMenu && atMenu.items.length > 0;
+    if (e.key === "Enter" && !ime && ((e.metaKey || e.ctrlKey) || (!e.shiftKey && !e.altKey && !hasAtChoice))) {
       e.preventDefault();
-      phoneSend(draft);
-    } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault();
-      void send(draft);
+      if (!busy && uploading === 0 && !waiting) {
+        if (phone) phoneSend(draft);
+        else void send(draft);
+      }
     } else if (e.key === "Escape" && busy) {
       e.preventDefault();
       e.stopPropagation();
@@ -1294,6 +1320,13 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         ...(t.confirm ? { confirm: true } : {}),
       },
     ]);
+    if (t.changes && !t.rolledBack) {
+      const snap = api?.snapshot();
+      const partNames = snap
+        ? (snap.result?.bodies ?? []).map((b) => displayPartName(b.name, partsMap(snap.ps)[b.id]))
+        : [];
+      maybeAutoNameDocument(surface.docId, { prompt: t.user ?? "", partNames });
+    }
   };
 
   // ------------------------------------------------------------- phone (docs/design/mobile-chat.md §4.2, §4.3)
@@ -1519,6 +1552,12 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
               void send(m.retryPrompt);
             }
           }}
+          altModels={altModels}
+          onRetryWithModel={(choiceId) => {
+            if (!m.retryPrompt) return;
+            const next = applyModelChoice(choiceId);
+            if (next) void send(m.retryPrompt, false, next);
+          }}
           onOwnKey={() => openSettings("user")}
           onVerified={(token) => {
             setTurnstileToken(token);
@@ -1597,7 +1636,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     <Textarea
       onPaste={onPasteFiles}
       aria-label={phrase("Message the assistant")}
-      aria-keyshortcuts={phone ? "Enter" : "Control+Enter Meta+Enter"}
+      aria-keyshortcuts="Enter"
       placeholder={placeholder}
       value={draft}
       rows={phone ? 1 : 2}
@@ -1939,7 +1978,12 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
                 disabled={!!attachOff || busy || !surface.viewContext}
                 disabledReason={attachOff ?? (busy ? "Wait for the assistant to finish." : "Nothing to capture here.")}
               />
-              <span className="ai-composer-hint">{busy ? "Esc stops; nothing is kept." : surface.mentions ? "@ to refer · Ctrl+Enter to send" : "Ctrl+Enter to send"}</span>
+              <span
+                className="ai-composer-hint"
+                title={busy ? "Esc stops; nothing is kept." : surface.mentions ? "@ to refer · Enter to send · Shift+Enter for a new line" : "Enter to send · Shift+Enter for a new line"}
+              >
+                {busy ? "Esc stops; nothing is kept." : surface.mentions ? "@ to refer · Enter to send · Shift+Enter for new line" : "Enter to send · Shift+Enter for new line"}
+              </span>
               {busy ? (
                 <Button type="button" variant="secondary" size="sm" icon={Square} onClick={stop} aria-keyshortcuts="Escape">{phrase("Stop")}</Button>
               ) : (
@@ -1966,7 +2010,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
 const continueText = (prompt: string) =>
   `Continue the request below from where it stopped: the steps already taken are saved in the document. Read the feature tree and the current state first, do not repeat what exists, and finish the remaining part.\n\n${prompt}`;
 
-function Entry({ entry: m, busy, undoReason, showReason, showLabel, onUndo, onShow, onRetry, onOwnKey, onVerified, onContinue, onAdChoose, onAdRetry, onAdAgain, onAdDescribe, onOpenFea3d, onFocusFeaSpot, native, vision }: {
+function Entry({ entry: m, busy, undoReason, showReason, showLabel, altModels, onUndo, onShow, onRetry, onRetryWithModel, onOwnKey, onVerified, onContinue, onAdChoose, onAdRetry, onAdAgain, onAdDescribe, onOpenFea3d, onFocusFeaSpot, native, vision }: {
   entry: ChatEntry;
   native: boolean;
   vision: boolean;
@@ -1974,9 +2018,11 @@ function Entry({ entry: m, busy, undoReason, showReason, showLabel, onUndo, onSh
   undoReason: string | null;
   showReason: string | null;
   showLabel: string;
+  altModels: readonly { id: string; label: string; name: string }[];
   onUndo(): void;
   onShow?(): void;
   onRetry(): void;
+  onRetryWithModel(choiceId: string): void;
   onOwnKey(): void;
   onVerified(token: string): void;
   onContinue(): void;
@@ -2007,8 +2053,44 @@ function Entry({ entry: m, busy, undoReason, showReason, showLabel, onUndo, onSh
       ...(onShow ? [{ id: "show", label: showLabel, icon: ListTree, onSelect: onShow, ...off(showReason) }] : []),
     );
   }
-  if (m.error) items.push({ id: "retry", label: "Retry", icon: RotateCcw, onSelect: onRetry, disabled: busy, disabledReason: "The assistant is busy." });
+  if (m.error || (m.retryPrompt && (m.noChangeHint || m.rolledBack))) {
+    items.push({ id: "retry", label: "Retry", icon: RotateCcw, onSelect: onRetry, disabled: busy, disabledReason: "The assistant is busy." });
+  }
   if (m.continuePrompt && !m.error) items.push({ id: "continue", label: "Continue where it stopped", icon: ArrowRight, onSelect: onContinue, disabled: busy, disabledReason: "The assistant is busy." });
+  const retryActions = m.retryPrompt ? (
+    <div className="ai-note-actions">
+      <Button size="sm" variant="secondary" icon={RotateCcw} onClick={onRetry} disabled={busy} disabledReason="The assistant is busy.">
+        {phrase("Retry")}
+      </Button>
+      {altModels.length === 1 ? (
+        <Button size="sm" variant="secondary" icon={Sparkles} onClick={() => onRetryWithModel(altModels[0].id)} disabled={busy} disabledReason="The assistant is busy.">
+          {`Retry with ${altModels[0].name}`}
+        </Button>
+      ) : altModels.length > 1 ? (
+        <Menu
+          align="start"
+          side="top"
+          label="Retry with another model"
+          items={[
+            ...altModels.map((c) => ({ label: c.label, onSelect: () => onRetryWithModel(c.id) })),
+            { kind: "separator" as const },
+            { label: "Set up another model…", icon: Settings2, onSelect: onOwnKey },
+          ]}
+          trigger={
+            <Button size="sm" variant="secondary" icon={Sparkles} disabled={busy} disabledReason="The assistant is busy.">
+              {phrase("Try another model")}
+            </Button>
+          }
+        />
+      ) : (
+        <Button size="sm" variant="ghost" icon={Settings2} onClick={onOwnKey} disabled={busy} disabledReason="The assistant is busy.">
+          {phrase("Switch model")}
+        </Button>
+      )}
+    </div>
+  ) : null;
+  const showRolledBackText = Boolean(m.rolledBack && m.rolledBack.trim() !== m.content.trim());
+  const showNoChangeCard = !m.error && !m.limit && Boolean(m.noChangeHint || m.rolledBack);
   return (
     <ContextMenu label="Reply actions" items={items}>
       <div className="ai-msg ai-msg--assistant">
@@ -2017,8 +2099,16 @@ function Entry({ entry: m, busy, undoReason, showReason, showLabel, onUndo, onSh
         {m.fea && <FeaCard fea={m.fea} onOpen3d={onOpenFea3d} onFocusSpot={onFocusFeaSpot} />}
         {m.content && <Markdown text={m.content} />}
         {m.changes && <ChangeCard changes={m.changes} undone={!!m.undone} undoReason={undoReason} showReason={showReason} showLabel={showLabel} onUndo={onUndo} onShow={onShow} />}
-        {m.rolledBack && !m.error && (
-          <p className="ai-note ai-note--warn" role="status"><CircleAlert size={14} {...ICON_STROKE} aria-hidden="true" />{m.rolledBack}</p>
+        {showNoChangeCard && (
+          <div className="ai-note ai-note--warn" role="status">
+            <CircleAlert size={14} {...ICON_STROKE} aria-hidden="true" />
+            <span>
+              {showRolledBackText ? m.rolledBack : null}
+              {showRolledBackText && m.noChangeHint ? " " : null}
+              {m.noChangeHint ?? (!showRolledBackText ? m.rolledBack : null)}
+            </span>
+            {retryActions}
+          </div>
         )}
         {m.continuePrompt && !m.error && (
           <div className="ai-note" role="status">
@@ -2032,7 +2122,9 @@ function Entry({ entry: m, busy, undoReason, showReason, showLabel, onUndo, onSh
           <div className="ai-note ai-note--danger" role="alert">
             <CircleAlert size={14} {...ICON_STROKE} aria-hidden="true" />
             <span>{m.error}{m.rolledBack ? ` ${m.rolledBack}` : ""}</span>
-            <Button size="sm" variant="secondary" icon={RotateCcw} onClick={onRetry} disabled={busy} disabledReason="The assistant is busy.">{phrase("Retry")}</Button>
+            {retryActions ?? (
+              <Button size="sm" variant="secondary" icon={RotateCcw} onClick={onRetry} disabled={busy} disabledReason="The assistant is busy.">{phrase("Retry")}</Button>
+            )}
           </div>
         )}
       </div>

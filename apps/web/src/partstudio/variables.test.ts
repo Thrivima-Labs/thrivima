@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Feature } from "../doc/types";
-import { complete, completions, identifiersIn, nameProblem, usersOf, valueParts, variablesIn, variablesUsedBy, wordAt } from "./variables";
+import { complete, completions, identifiersIn, nameProblem, normalizeVariableExpr, usersOf, valueParts, variablesIn, variablesUsedBy, wordAt } from "./variables";
 
 describe("identifiersIn", () => {
   it("finds names, not unit words after numbers or exponents", () => {
@@ -70,5 +70,30 @@ describe("variablesUsedBy", () => {
     expect(variablesUsedBy(feat, ["t", "w", "r", "h"])).toEqual(["t", "w", "r"]);
     expect(variablesUsedBy(feat, ["mm"])).toEqual([]);
     expect(variablesUsedBy(f({ radius: { t: "expr", v: "3 mm" } }), ["t"])).toEqual([]);
+  });
+});
+
+describe("normalizeVariableExpr", () => {
+  it("preserves the existing unit when editing a length or angle variable with a bare number", () => {
+    expect(normalizeVariableExpr("220", "170 mm", "length")).toBe("220 mm");
+    expect(normalizeVariableExpr("220.5", "170mm", "length")).toBe("220.5 mm");
+    expect(normalizeVariableExpr("3", "2.5 in", "length")).toBe("3 in");
+    expect(normalizeVariableExpr("12", "10 cm", "length")).toBe("12 cm");
+    expect(normalizeVariableExpr("30", "45 deg", "angle")).toBe("30 deg");
+    expect(normalizeVariableExpr(".5", "1.5 in", "length")).toBe(".5 in");
+  });
+
+  it("falls back to the previous evaluated dimension for expression-based variables", () => {
+    expect(normalizeVariableExpr("200", "depth + 40 mm", "length")).toBe("200 mm");
+    expect(normalizeVariableExpr("8", "depth + 1 in", "length", "in")).toBe("8 in");
+    expect(normalizeVariableExpr("15", "angle_a / 2", "angle")).toBe("15 deg");
+  });
+
+  it("leaves scalar variables, explicit units, and expressions untouched", () => {
+    expect(normalizeVariableExpr("6", "4", "scalar")).toBe("6");
+    expect(normalizeVariableExpr("6", "4")).toBe("6");
+    expect(normalizeVariableExpr("10 in", "170 mm", "length")).toBe("10 in");
+    expect(normalizeVariableExpr("depth / 2", "170 mm", "length")).toBe("depth / 2");
+    expect(normalizeVariableExpr("   ", "170 mm", "length")).toBe("");
   });
 });

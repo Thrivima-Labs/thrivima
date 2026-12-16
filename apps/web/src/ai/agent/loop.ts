@@ -83,8 +83,44 @@ export interface AgentOutcome {
   stoppedByLimit?: boolean;
   /** Structured HTTP 402 AI allowance/Turnstile limit that stopped the request after committing partial work. */
   limit?: LimitInfo;
+  /** Actionable recovery hint when a request made no changes (e.g. pick a face with @ or retry with another model). */
+  noChangeHint?: string;
   /** Visual FEA preview card from the latest `run_fea` in this turn, if any. */
   fea?: FeaCardSummary;
+}
+
+const GEOM_TOOLS = /^(create_sketch|edit_sketch|find_faces|find_edges|add_extrude|add_revolve|add_sweep|add_loft|add_fillet|add_chamfer|add_hole|add_plane|add_shell|add_rib|add_draft|add_boolean|add_feature|edit_feature)$/;
+const GEOM_WORDS = /\b(face|plane|edge|sketch|profile|region|body|solid|boolean|cut|intersect|reference|ref|not found|non-planar|select|target|shell|fillet|chamfer)\b/i;
+
+/**
+ * Explain why an assistant run ended without changing the model, plus a concrete next step
+ * (such as selecting the target face with @ or retrying with another model).
+ */
+export function diagnoseNoChange(
+  steps: readonly Step[],
+  opts?: { supportsMentions?: boolean },
+): { summary: string; tip: string } {
+  const failed = steps.filter((s) => s.status === "error");
+  const lastFail = failed.at(-1);
+  const rawDetail = lastFail?.detail?.replace(/\s+/g, " ").trim() ?? "";
+  const detail = rawDetail.length > 200 ? `${rawDetail.slice(0, 199)}…` : rawDetail;
+  const geomRelated =
+    failed.some((s) => GEOM_TOOLS.test(s.tool) || GEOM_WORDS.test(s.detail ?? ""))
+    || steps.some((s) => /^(find_faces|find_edges|create_sketch|list_features|list_bodies)$/.test(s.tool));
+  const mentions = opts?.supportsMentions !== false;
+  const tip = geomRelated && mentions
+    ? "Tip: click the face or feature you want to edit and reference it with @, or retry with another model."
+    : mentions
+      ? "Tip: reference the target part or feature with @, break the edit into a smaller step, or retry with another model."
+      : "Tip: break the edit into a smaller step, or retry with another model.";
+  const summary = lastFail
+    ? detail
+      ? `Couldn't apply the edit — ${lastFail.title} failed: ${detail}`
+      : `Couldn't apply the edit — ${lastFail.title} failed.`
+    : steps.length > 0
+      ? `The assistant inspected the model (${steps.length} ${steps.length === 1 ? "step" : "steps"}) but didn't make any edits.`
+      : "I didn't change anything.";
+  return { summary, tip };
 }
 
 /** The user's words allow a destructive change: they asked for it, or said go ahead. */
@@ -308,7 +344,7 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
       if (sentTokens > limits.maxInputTokens) {
         const why = `Stopped: this request has sent about ${Math.round(sentTokens / 1e5) / 10}M tokens to the model.`;
         if (worked()) return keep(`${why} The work so far is kept as one step — press Continue to carry on from here, or ask for one part at a time.`);
-        return finish(`${why} Nothing was changed. Try asking for one part at a time.`, why);
+        return { ...finish(`${why} Nothing was changed. Try asking for one part at a time.`, why), noChangeHint: diagnoseNoChange(steps).tip };
       }
       sentTokens += Math.round((messagesSize(messages) + toolsChars) / 4);
       const msg = await o.model({
@@ -326,7 +362,19 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
       messages.push(msg);
       const calls = msg.tool_calls ?? [];
       const said = textOf(msg.content);
-      if (!calls.length) return finish((said || text).trim() || (steps.some((s) => s.mutates && s.status === "ok") ? "Done." : "I didn't change anything."));
+      if (!calls.length) {
+        const finalText = (said || text).trim();
+        if (worked()) return finish(finalText || "Done.");
+        const diag = diagnoseNoChange(steps);
+        if (!finalText) {
+          if (steps.length > 0) return { ...finish(diag.summary), noChangeHint: diag.tip };
+          return finish("I didn't change anything.");
+        }
+        if (steps.some((s) => s.status === "error")) {
+          return { ...finish(finalText), noChangeHint: diag.tip };
+        }
+        return finish(finalText);
+      }
       if (said.trim()) o.events?.onText?.(said.trim());
       for (const call of calls) {
         if (o.signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -368,7 +416,7 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
         // keep it and let the user carry on, rather than lose everything to one stuck step.
         if (worked()) return keep(`The last change kept failing (${failures} attempts in a row). Last error: ${lastError}\n\nThe steps that worked are kept as one step — press Continue to try again from here, or Undo to remove them.`);
         const why = `The change kept failing (${failures} attempts in a row), so nothing was kept. Last error: ${lastError}`;
-        return finish(why, why);
+        return { ...finish(why, why), noChangeHint: diagnoseNoChange(steps).tip };
       }
     }
     // The step budget ran out with work already staged: keep it as one undo step and offer

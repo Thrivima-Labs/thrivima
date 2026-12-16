@@ -191,7 +191,7 @@ export class BodyHighlights {
       }
       // Only a body asked about a vertex works out its vertices.
       let anyVertex = false;
-      for (const r of styles.keys()) if (r.startsWith("vertex:")) anyVertex = true;
+      for (const r of styles.keys()) if (r.startsWith("vertex:") || r.includes("/vertex:")) anyVertex = true;
       if (anyVertex) {
         for (const v of this.t.vertices()) {
           const st = styles.get(v.ref);

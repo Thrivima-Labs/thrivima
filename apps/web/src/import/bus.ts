@@ -1,5 +1,5 @@
 /**
- * Import requests (STEP and IGES files) travel from wherever the command is
+ * Import requests (STEP, IGES and STL files) travel from wherever the command is
  * (the "+" tab menu, a drop, the Component toolbar, the assembly's Insert,
  * a feature's "Replace file…") to the document's one import host, which owns
  * the lazily loaded dialog. Small and dependency-free: it is in the
@@ -10,10 +10,10 @@
 export const IMPORT_LOCAL_REASON = "Importing CAD files needs the Thrivima server (its geometry kernel)";
 
 /** File types the import accepts (input `accept` and drop filtering). */
-export const IMPORT_ACCEPT = ".step,.stp,.iges,.igs";
+export const IMPORT_ACCEPT = ".step,.stp,.iges,.igs,.stl";
 
 export function isCadFileName(name: string): boolean {
-  return /\.(step|stp|p21|iges|igs)$/i.test(name.trim());
+  return /\.(step|stp|p21|iges|igs|stl)$/i.test(name.trim());
 }
 
 /** 2D drawings, imported as sketches. DWG is accepted only so the server can say why it is refused. */

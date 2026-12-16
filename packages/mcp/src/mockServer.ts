@@ -134,6 +134,7 @@ function f32b64(values: number[]): string {
 
 export function mockServer(): MockServer {
   const docs = new Map<string, Doc>();
+  const blobBytes = new Map<string, Uint8Array>();
   let n = 0;
   const m: MockServer = {
     docs, failWhen: null, requests: [], analysis: BRACKET, files: new Map(), analyses: [], afterOp: null, imports: [], fetch: undefined as unknown as typeof fetch,
@@ -242,11 +243,19 @@ export function mockServer(): MockServer {
       let h = 0x811c9dc5;
       for (const x of bytes) h = Math.imul(h ^ x, 0x01000193) >>> 0;
       const f = { hash: `h${bytes.length}x${h.toString(16)}`, size: bytes.length, name, mime: "application/octet-stream", created_at: 0 };
+      blobBytes.set(`${mm[1]}:${f.hash}`, new Uint8Array(bytes));
       const list = (m.files.get(mm[1]) ?? []).filter((x) => x.hash !== f.hash);
       m.files.set(mm[1], [...list, f]);
       return json(201, f);
     }
     if ((mm = path.match(/^\/documents\/([^/]+)\/blobs$/)) && method === "GET") return json(200, m.files.get(mm[1]) ?? []);
+    if ((mm = path.match(/^\/documents\/([^/]+)\/blobs\/([^/]+)$/)) && method === "GET") {
+      const hash = decodeURIComponent(mm[2]);
+      const f = (m.files.get(mm[1]) ?? []).find((x) => x.hash === hash);
+      if (!f) return err(404, "file not found");
+      const raw = blobBytes.get(`${mm[1]}:${hash}`) ?? new Uint8Array();
+      return new Response(raw.slice(), { status: 200, headers: { "content-type": f.mime } });
+    }
     if ((mm = path.match(/^\/documents\/([^/]+)\/attachments\/([^/]+)(\/read)?$/))) {
       const f = (m.files.get(mm[1]) ?? []).find((x) => x.hash === decodeURIComponent(mm![2]));
       if (!f) return err(404, "file not found");

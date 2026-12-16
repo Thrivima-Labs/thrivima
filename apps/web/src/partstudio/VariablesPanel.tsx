@@ -13,7 +13,7 @@ import { local } from "../kernel/local";
 import { Button, ContextMenu, EmptyState, IconButton, Input, Table, Tooltip, toast, type MenuItem } from "../ui";
 import { VIEW_ONLY, why } from "./disabled";
 import { ExprInput } from "./ExprInput";
-import { nameProblem, usersOf, valueParts } from "./variables";
+import { nameProblem, normalizeVariableExpr, usersOf, valueParts } from "./variables";
 import "./variablesPanel.css";
 
 interface Props {
@@ -27,11 +27,13 @@ interface Props {
   footer?: ReactNode;
   /** Document variables (F18): deleting a local one that shadows one hands its users to the document's. */
   documentVariables?: Record<string, string>;
+  /** The document's length unit (used when keeping length dimension on a bare number edit). */
+  units?: string;
   /** The Used count was clicked: select these features in the list and bring them into view. */
   onShowUsers?: (name: string, users: Feature[]) => void;
 }
 
-export function VariablesPanel({ ps, features, readOnly, onSet, scope = ps.variables, footer, documentVariables, onShowUsers }: Props) {
+export function VariablesPanel({ ps, features, readOnly, onSet, scope = ps.variables, footer, documentVariables, units = "mm", onShowUsers }: Props) {
   const vals = useMemo(() => local.expr("0", scope).variables ?? {}, [scope]);
   const names = Object.keys(ps.variables);
 
@@ -89,7 +91,7 @@ export function VariablesPanel({ ps, features, readOnly, onSet, scope = ps.varia
                   <tr>
                     <th scope="row" className="mono ps-var-name">{name}</th>
                     <td className="ps-var-expr">
-                      <Row name={name} expr={ps.variables[name]} variables={scope} readOnly={readOnly} onSet={onSet} />
+                      <Row name={name} expr={ps.variables[name]} dim={v?.dim} lengthUnit={units} variables={scope} readOnly={readOnly} onSet={onSet} />
                     </td>
                     {v?.error ? (
                       <td colSpan={2} className="ps-var-error">
@@ -144,7 +146,7 @@ export function UsedCount({ name, users, onShow }: { name: string; users: Featur
 }
 
 /** One expression cell: applies on Enter or when focus leaves; Esc puts the old text back. */
-function Row({ name, expr, variables, readOnly, onSet }: { name: string; expr: string; variables: Record<string, string>; readOnly: boolean; onSet: (n: string, e: string | null) => void }) {
+function Row({ name, expr, dim, lengthUnit, variables, readOnly, onSet }: { name: string; expr: string; dim?: string; lengthUnit: string; variables: Record<string, string>; readOnly: boolean; onSet: (n: string, e: string | null) => void }) {
   const [text, setText] = useState(expr);
   const [seen, setSeen] = useState(expr);
   if (seen !== expr) {
@@ -152,9 +154,14 @@ function Row({ name, expr, variables, readOnly, onSet }: { name: string; expr: s
     setText(expr);
   }
   const apply = () => {
-    const t = text.trim();
-    if (t && t !== expr) onSet(name, t);
-    else setText(expr);
+    const raw = text.trim();
+    const t = raw ? normalizeVariableExpr(raw, expr, dim, lengthUnit) : "";
+    if (t && t !== expr) {
+      setText(t);
+      onSet(name, t);
+    } else {
+      setText(expr);
+    }
   };
   // Other variables complete here, never the row's own name (that would be a loop).
   const others = useMemo(() => Object.fromEntries(Object.entries(variables).filter(([k]) => k !== name)), [variables, name]);

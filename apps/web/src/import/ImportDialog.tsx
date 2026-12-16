@@ -60,12 +60,16 @@ function waitSaved(session: DocSession, timeoutMs = 60000): Promise<void> {
   });
 }
 
-function sizeText(a: ImportAnalysis): string {
+function sizeText(a: ImportAnalysis, scale = 1): string {
   const b = a.summary.bbox;
   if (!b) return "no size";
   // check-ui-allow glyph-icon: the multiplication sign between dimensions, not an icon
-  return `${b[1].map((v, i) => (v - b[0][i]).toFixed(1)).join(" × ")} mm`;
+  return `${b[1].map((v, i) => ((v - b[0][i]) * scale).toFixed(1)).join(" × ")} mm`;
 }
+
+type StlUnit = "mm" | "cm" | "in" | "m";
+const STL_UNIT_SCALE: Record<StlUnit, number> = { mm: 1, cm: 10, in: 25.4, m: 1000 };
+const STL_UNIT_LABEL: Record<StlUnit, string> = { mm: "millimetres", cm: "centimetres", in: "inches", m: "metres" };
 
 
 export default function ImportDialog(p: ImportDialogProps) {
@@ -81,6 +85,7 @@ export default function ImportDialog(p: ImportDialogProps) {
   const [heal, setHeal] = useState(true);
   const [colors, setColors] = useState(true);
   const [yUp, setYUp] = useState(false);
+  const [stlUnit, setStlUnit] = useState<StlUnit>("mm");
   /** The placed parts' total volume, measured once the options show (null: not asked). */
   const [volume, setVolume] = useState<number | "busy" | "failed" | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -96,9 +101,10 @@ export default function ImportDialog(p: ImportDialogProps) {
     }
     setFile(f);
     if (!isCadFileName(f.name)) {
-      setStage({ s: "error", message: `${f.name} is not a STEP or IGES file. Choose a .step, .stp, .iges or .igs file.` });
+      setStage({ s: "error", message: `${f.name} is not a STEP, IGES or STL file. Choose a .step, .stp, .iges, .igs or .stl file.` });
       return;
     }
+    setStlUnit("mm");
     abort.current?.abort();
     const ac = new AbortController();
     abort.current = ac;
@@ -173,6 +179,7 @@ export default function ImportDialog(p: ImportDialogProps) {
         mode: isAssembly ? "assembly" : mode,
         studios,
         product,
+        unit: a.format === "stl" ? stlUnit : undefined,
         heal,
         colors,
         yUp,
@@ -241,7 +248,7 @@ export default function ImportDialog(p: ImportDialogProps) {
       title={title}
       size={560}
       className="im-dialog"
-      description={isReplace ? "Upload a new version of the file. The feature keeps its settings." : "STEP (.step, .stp) or IGES (.iges, .igs). Geometry comes in exactly, in millimetres."}
+      description={isReplace ? "Upload a new version of the file. The feature keeps its settings." : "STEP (.step, .stp), IGES (.iges, .igs) or STL (.stl). Geometry comes in in millimetres."}
       onSubmit={() => {
         if (a) void doImport(a);
       }}
@@ -323,16 +330,16 @@ export default function ImportDialog(p: ImportDialogProps) {
             </div>
             <div>
               <dt>{phrase("Unit")}</dt>
-              <dd>{unitText(a.unit)}</dd>
+              <dd>{a.format === "stl" ? STL_UNIT_LABEL[stlUnit] : unitText(a.unit)}</dd>
             </div>
             <div>
               <dt>{phrase("Size")}</dt>
-              <dd className="num">{sizeText(a)}</dd>
+              <dd className="num">{sizeText(a, a.format === "stl" ? STL_UNIT_SCALE[stlUnit] : 1)}</dd>
             </div>
             <div>
               <dt>{phrase("Volume")}</dt>
-              <dd className="num" aria-live="polite" data-volume={typeof volume === "number" ? Math.round(volume) : undefined}>
-                {volume === "busy" || volume == null ? "Measuring…" : volume === "failed" ? "Could not be measured" : formatVolume(volume)}
+              <dd className="num" aria-live="polite" data-volume={typeof volume === "number" ? Math.round(volume * (a.format === "stl" ? STL_UNIT_SCALE[stlUnit] ** 3 : 1)) : undefined}>
+                {volume === "busy" || volume == null ? "Measuring…" : volume === "failed" ? "Could not be measured" : formatVolume(volume * (a.format === "stl" ? STL_UNIT_SCALE[stlUnit] ** 3 : 1))}
               </dd>
             </div>
           </dl>
@@ -366,12 +373,29 @@ export default function ImportDialog(p: ImportDialogProps) {
               <Select aria-label={phrase("Part")} value={product} onValueChange={setProduct} options={partOptions} />
             </Field>
           )}
+          {a.format === "stl" && (
+            <Field label="File unit" hint="STL files carry no unit; choose the unit the file was exported in.">
+              <Segmented
+                aria-label={phrase("File unit")}
+                value={stlUnit}
+                onValueChange={(v) => setStlUnit(v as StlUnit)}
+                options={[
+                  { value: "mm", label: "mm" },
+                  { value: "cm", label: "cm" },
+                  { value: "in", label: "in" },
+                  { value: "m", label: "m" },
+                ]}
+              />
+            </Field>
+          )}
           <div className="im-checks">
             {(mode === "assembly" || isAssembly) && (
               <Checkbox className="im-check-wide" checked={yUp} onCheckedChange={setYUp} label="Y axis points up in the file" description="Turns the assembly to stand on Z, as most exports from Fusion and SolidWorks need." />
             )}
-            <Checkbox checked={heal} onCheckedChange={setHeal} label="Heal" description="Close gaps, sew loose faces into solids." />
-            <Checkbox checked={colors} onCheckedChange={setColors} label="Keep colours" description="Parts take the file's colours." />
+            <Checkbox checked={heal} onCheckedChange={setHeal} label="Heal" description={a.format === "stl" ? "Weld vertices and merge coplanar triangles into planar faces." : "Close gaps, sew loose faces into solids."} />
+            {a.format !== "stl" && (
+              <Checkbox checked={colors} onCheckedChange={setColors} label="Keep colours" description="Parts take the file's colours." />
+            )}
           </div>
         </div>
       )}

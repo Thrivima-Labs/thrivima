@@ -10,11 +10,12 @@ use crate::ffi;
 use crate::shape::{shape_list, Shape};
 use std::path::Path;
 
-/// File formats XDE reads.
+/// File formats the CAD importer reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CadFormat {
     Step,
     Iges,
+    Stl,
 }
 
 impl CadFormat {
@@ -22,11 +23,13 @@ impl CadFormat {
         match self {
             CadFormat::Step => 0,
             CadFormat::Iges => 1,
+            CadFormat::Stl => 2,
         }
     }
 
     /// Guess from the first bytes: STEP files start with `ISO-10303-21`;
-    /// IGES has fixed 80-column records whose column 73 is the section letter.
+    /// IGES has fixed 80-column records whose column 73 is the section letter;
+    /// STL is either ASCII (`solid ... facet ... vertex`) or binary (`84 + 50*N`).
     pub fn sniff(data: &[u8]) -> Option<CadFormat> {
         let head = &data[..data.len().min(4096)];
         let text = String::from_utf8_lossy(head);
@@ -37,6 +40,9 @@ impl CadFormat {
         if first.len() >= 73 && matches!(first.as_bytes()[72], b'S' | b'G') {
             return Some(CadFormat::Iges);
         }
+        if crate::stl::sniff_stl(data) {
+            return Some(CadFormat::Stl);
+        }
         None
     }
 
@@ -46,6 +52,7 @@ impl CadFormat {
         match ext.as_str() {
             "step" | "stp" | "p21" => Some(CadFormat::Step),
             "iges" | "igs" => Some(CadFormat::Iges),
+            "stl" => Some(CadFormat::Stl),
             _ => None,
         }
     }
@@ -138,9 +145,14 @@ fn mat16(v: &[f64]) -> [f64; 16] {
 }
 
 impl ProductTree {
-    /// Read a STEP or IGES file. `heal` runs ShapeFix and sews loose faces
-    /// and shells into solids where they close.
+    /// Read a STEP, IGES or STL file. `heal` runs ShapeFix and sews loose faces
+    /// and shells into solids where they close (for STL: welds vertices and
+    /// merges coplanar triangles into planar faces).
     pub fn read_file(path: &Path, format: CadFormat, heal: bool) -> Result<ProductTree> {
+        if format == CadFormat::Stl {
+            let data = std::fs::read(path)?;
+            return crate::stl::read_stl(&data, heal);
+        }
         let p = path
             .to_str()
             .ok_or_else(|| OcctError::Io(format!("path is not valid UTF-8: {}", path.display())))?;
@@ -193,12 +205,15 @@ impl ProductTree {
         })
     }
 
-    /// Read STEP or IGES bytes (through a private temporary file: the
-    /// readers only take paths).
+    /// Read STEP, IGES or STL bytes.
     pub fn read(data: &[u8], format: CadFormat, heal: bool) -> Result<ProductTree> {
+        if format == CadFormat::Stl {
+            return crate::stl::read_stl(data, heal);
+        }
         let ext = match format {
             CadFormat::Step => "step",
             CadFormat::Iges => "igs",
+            CadFormat::Stl => unreachable!(),
         };
         let tmp = crate::io::TempFile::new(ext);
         std::fs::write(tmp.path(), data)?;
@@ -294,6 +309,11 @@ pub fn write(
     format: CadFormat,
     unit: &str,
 ) -> Result<()> {
+    if format == CadFormat::Stl {
+        return Err(OcctError::Unsupported(
+            "XDE write supports STEP and IGES only".into(),
+        ));
+    }
     let shapes: Vec<Shape> = products.iter().filter_map(|p| p.shape.clone()).collect();
     let mut k = 0i64;
     let nodes: Vec<ffi::XdeWriteNode> = products

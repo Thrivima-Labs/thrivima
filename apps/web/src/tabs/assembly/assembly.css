@@ -7,7 +7,11 @@
 
 /* ---------- canvas: the view, its markers, the pick hint and the empty state ---------- */
 .dt-asm-canvas { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
-.dt-asm-canvas.is-mating .viewport canvas { cursor: crosshair; }
+.dt-asm-canvas.is-mating .viewport canvas,
+.dt-asm-canvas.is-measuring .viewport canvas { cursor: crosshair; }
+.dt-asm-measure-single { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.dt-asm-measure-kv { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 6px; }
+.dt-asm-measure-preview { color: var(--text); }
 .dt-canvas-empty { position: absolute; inset: 0; z-index: var(--z-canvas-overlay); display: grid; place-items: center; pointer-events: none; }
 .dt-canvas-empty > * { pointer-events: auto; }
 

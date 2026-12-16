@@ -246,7 +246,7 @@ export function attachmentTools(tx: AgentTransaction, attachments: readonly Chat
     ...readAttachmentTools(list),
     {
       name: "import_attachment",
-      description: "Import an attached STEP or IGES file into this document, as the import dialog (and MCP import_file) does: mode assembly (a Component per part and an Assembly with every instance placed; the default for multi-part files), parts (each distinct part once in one new Component) or part (one part; product from read_attachment). One undoable change with the rest of this reply.",
+      description: "Import an attached STEP, IGES or STL file into this document, as the import dialog (and MCP import_file) does: mode assembly (a Component per part and an Assembly with every instance placed; the default for multi-part files), parts (each distinct part once in one new Component) or part (one part; product from read_attachment). One undoable change with the rest of this reply.",
       parameters: {
         type: "object",
         properties: {
@@ -254,6 +254,7 @@ export function attachmentTools(tx: AgentTransaction, attachments: readonly Chat
           mode: { type: "string", enum: ["assembly", "parts", "part"] },
           studios: { type: "string", enum: ["per_part", "single"], description: "Assembly mode: a Component per part (default up to 24 parts) or one for all" },
           product: { type: "string", description: "Mode part: the product id" },
+          unit: { type: "string", enum: ["auto", "mm", "cm", "in", "m"], description: "Unit of coordinates in an STL file (default mm; STEP and IGES carry their own unit)" },
           heal: { type: "boolean" },
           colors: { type: "boolean" },
           y_up: { type: "boolean", description: "The file's Y axis points up: the assembly is turned to stand on Z" },
@@ -265,8 +266,7 @@ export function attachmentTools(tx: AgentTransaction, attachments: readonly Chat
       async run(args): Promise<ToolResult> {
         const a = findIn(list, args.id);
         if (typeof a === "string") return { ok: false, error: a };
-        if (a.kind === "mesh") return { ok: false, error: `${a.name} is an STL mesh: Thrivima imports solids from STEP or IGES, not triangle meshes. Use its size and volume (read_attachment {"id": "${a.id}"}) to model the part with features, or ask the user for a STEP or IGES export.` };
-        if (a.kind !== "cad") return { ok: false, error: `${a.name} is not a STEP or IGES file; import_attachment imports CAD files.` };
+        if (a.kind !== "cad" && a.kind !== "mesh") return { ok: false, error: `${a.name} is not a STEP, IGES or STL file; import_attachment imports CAD and STL files.` };
         const heal = args.heal !== false;
         let analysis;
         try {
@@ -284,6 +284,7 @@ export function attachmentTools(tx: AgentTransaction, attachments: readonly Chat
             analysis, hash: a.hash, fileName: a.name, mode,
             studios: (args.studios as "per_part" | "single" | undefined) ?? (parts.length > 24 ? "single" : "per_part"),
             product: (args.product as string | undefined) ?? analysis.products[parts[0]]?.id,
+            unit: args.unit as "auto" | "mm" | "cm" | "in" | "m" | undefined,
             heal, colors: args.colors !== false, yUp: args.y_up === true,
             documentId: a.document, tabs,
             newId: (prefix) => `${prefix}${tx.newId()}`,

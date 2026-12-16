@@ -24,9 +24,22 @@ const SAME_POINT_MM = 1e-4;
 
 const key = (x: number, y: number, z: number) => `${Math.round(x / SAME_POINT_MM)},${Math.round(y / SAME_POINT_MM)},${Math.round(z / SAME_POINT_MM)}`;
 
-/** The face names an edge ref is made of: "edge:A|B#2" → ["A", "B"]. */
+/** Split an edge ref with optional `<instance>/` prefix and `~<subpath>` suffix. */
+function splitEdgeRef(ref: string): { prefix: string; body: string; suffix: string } | null {
+  const idx = ref.startsWith("edge:") ? 0 : ref.indexOf("/edge:");
+  if (idx < 0) return null;
+  const prefix = idx === 0 ? "" : ref.slice(0, idx + 1);
+  const rest = ref.slice(idx === 0 ? 5 : idx + 6);
+  const tilde = rest.indexOf("~");
+  const body = tilde >= 0 ? rest.slice(0, tilde) : rest;
+  const suffix = tilde >= 0 ? rest.slice(tilde) : "";
+  return { prefix, body, suffix };
+}
+
+/** The face names an edge ref is made of: "edge:A|B#2" → ["A", "B"], "i1/edge:A|B~sub" → ["A", "B"]. */
 export function facesOfEdgeRef(ref: string): string[] {
-  const name = ref.startsWith("edge:") ? ref.slice(5) : ref;
+  const parsed = splitEdgeRef(ref);
+  const name = parsed ? parsed.body : ref.startsWith("edge:") ? ref.slice(5) : ref;
   return name.split("#")[0].split("|").filter(Boolean);
 }
 
@@ -47,6 +60,8 @@ interface Gathered {
  */
 export function bodyVertices(edges: readonly { ref: string; points?: ArrayLike<number> }[] | undefined): BodyVertex[] {
   if (!edges?.length) return [];
+  let prefix = "";
+  let suffix = "";
   const at = new Map<string, Gathered>();
   const visit = (x: number, y: number, z: number, faces: string[], corner: boolean) => {
     const k = key(x, y, z);
@@ -56,12 +71,15 @@ export function bodyVertices(edges: readonly { ref: string; points?: ArrayLike<n
     if (corner) g.corner = true;
   };
   for (const e of edges) {
-    if (!e.ref.startsWith("edge:")) continue;
+    const parsed = splitEdgeRef(e.ref);
+    if (!parsed) continue;
+    if (!prefix && parsed.prefix) prefix = parsed.prefix;
+    if (!suffix && parsed.suffix) suffix = parsed.suffix;
     const p = e.points;
     if (!p) continue;
     const n = Math.floor(p.length / 3);
     if (n < 2) continue;
-    const faces = facesOfEdgeRef(e.ref);
+    const faces = parsed.body.split("#")[0].split("|").filter(Boolean);
     if (!faces.length) continue;
     const l = (n - 1) * 3;
     const closed = Math.abs(p[0] - p[l]) < SAME_POINT_MM && Math.abs(p[1] - p[l + 1]) < SAME_POINT_MM && Math.abs(p[2] - p[l + 2]) < SAME_POINT_MM;
@@ -78,7 +96,8 @@ export function bodyVertices(edges: readonly { ref: string; points?: ArrayLike<n
   return named.map(({ name, g }) => {
     const nth = (seen.get(name) ?? 0) + 1;
     seen.set(name, nth);
-    return { ref: nth > 1 ? `vertex:${name}#${nth}` : `vertex:${name}`, point: g.point };
+    const base = nth > 1 ? `vertex:${name}#${nth}` : `vertex:${name}`;
+    return { ref: `${prefix}${base}${suffix}`, point: g.point };
   });
 }
 

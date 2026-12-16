@@ -294,7 +294,7 @@ export function studioCommands(api: StudioApi): StudioCommand[] {
         label: def.label,
         group: "feature",
         icon: featureKindIcon("import"),
-        keywords: [def.category, "step", "stp", "iges", "igs", "cad", "file", "upload"],
+        keywords: [def.category, "step", "stp", "iges", "igs", "stl", "mesh", "cad", "file", "upload"],
         description: def.summary,
         reason: () => edit() ?? (api.local ? IMPORT_LOCAL_REASON : null),
         run: () => void requestImport({ target: { kind: "studio", tabId: api.tab } }),
@@ -417,7 +417,7 @@ export function studioCommands(api: StudioApi): StudioCommand[] {
   });
   add({
     id: "import.download", label: "Download original", group: "export", icon: Download,
-    description: "Save the STEP or IGES file an import feature was made from.", params: featureArg,
+    description: "Save the STEP, IGES or STL file an import feature was made from.", params: featureArg,
     reason: () => (importDocument() ? null : IMPORT_LOCAL_REASON),
     reasonFor: (a) => (!importDocument() ? IMPORT_LOCAL_REASON : importOf(a) ? null : "Select an import feature first."),
     run: (args) => {

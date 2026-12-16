@@ -73,7 +73,7 @@ export function ImportHost(p: ImportHostProps) {
       return;
     }
     if (!isImportFileName(f.name)) {
-      toast({ tone: "warning", title: `Can't import ${f.name}`, description: "Drop a STEP (.step, .stp) or IGES (.iges, .igs) model, or a DXF drawing." });
+      toast({ tone: "warning", title: `Can't import ${f.name}`, description: "Drop a STEP (.step, .stp), IGES (.iges, .igs) or STL (.stl) model, or a DXF drawing." });
       return;
     }
     openReq({ target: { kind: "new" }, file: f });
@@ -106,7 +106,7 @@ export function ImportHost(p: ImportHostProps) {
           <div className="im-drop-card" data-off={off ? "" : undefined}>
             <Icon icon={FileUp} size={24} />
             <span className="im-drop-title">{off ? "Can't import here" : "Drop to import"}</span>
-            <span className="im-drop-text">{off ?? "STEP or IGES: parts, or a whole assembly with every part in place."}</span>
+            <span className="im-drop-text">{off ?? "STEP, IGES or STL: parts, meshes, or a whole assembly with every part in place."}</span>
           </div>
         </div>
       )}

@@ -71,6 +71,11 @@
 .sh-auth-word { display: inline-block; overflow: hidden; padding-bottom: 0.1em; margin-bottom: -0.1em; vertical-align: top; }
 .sh-auth-word > span { display: inline-block; }
 .sh-auth-tagline { margin: 22px 0 0; max-width: 34ch; color: var(--text-secondary); font-size: 16px; line-height: 25px; }
+.sh-auth-pricing { margin: 14px 0 0; max-width: 38ch; color: var(--text-secondary); font-size: 13px; line-height: 20px; }
+.sh-auth-pricing a { color: var(--accent-text); text-decoration: none; text-underline-offset: 3px; }
+.sh-auth-pricing a:hover { text-decoration: underline; }
+.sh-auth-pricing a:focus-visible { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sh-auth-pricing--card { display: none; max-width: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--stage-line); text-align: center; }
 .sh-auth-points { display: grid; gap: 18px; margin: auto 0 0; padding: 40px 0 0; list-style: none; max-width: 36ch; }
 .sh-auth-points li {
   display: grid;
@@ -358,6 +363,7 @@
   .sh-auth-nav .sh-site-github-label,
   .sh-auth-nav .sh-site-social-label { display: none; }
   .sh-auth-card { padding: 28px 22px 24px; }
+  .sh-auth-pricing--card { display: block; }
   .sh-auth-mark--compact { display: flex; }
   .sh-auth-title { font-size: 24px; line-height: 30px; }
   .sh-story-track { height: 440vh; }

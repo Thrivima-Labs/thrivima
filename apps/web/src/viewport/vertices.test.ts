@@ -66,6 +66,17 @@ describe("vertexPoint", () => {
     expect(vertexPoint(plateTop, "vertex:nope")).toBeNull();
     expect(vertexPoint(plateTop, "edge:s1|top")).toBeNull();
   });
+
+  it("preserves assembly instance prefixes and sub-assembly suffixes on vertex refs", () => {
+    const prefixed = plateTop.map((e) => ({ ...e, ref: `inst1/${e.ref}` }));
+    const v = bodyVertices(prefixed);
+    expect(v.find((x) => x.point[0] === 0 && x.point[1] === 0 && x.point[2] === 2)?.ref).toBe("inst1/vertex:s1|s4|top");
+    expect(vertexPoint(prefixed, "inst1/vertex:s2|s3|top")).toEqual([10, 10, 2]);
+
+    const leaf = plateTop.map((e) => ({ ...e, ref: `asm1/${e.ref}~sub/p1` }));
+    expect(vertexPoint(leaf, "asm1/vertex:s2|s3|top~sub/p1")).toEqual([10, 10, 2]);
+    expect(facesOfEdgeRef("asm1/edge:ex.side.c1|ex.end#2~sub/p1")).toEqual(["ex.side.c1", "ex.end"]);
+  });
 });
 
 describe("facesOfEdgeRef", () => {

@@ -205,7 +205,7 @@ function FileView({ a, d }: { a: ChatAttachment; d: Digest | null }) {
     return (
       <div className="ai-pv-cad">
         <CadView a={a} />
-        {d.mesh && <p className="ai-note">{d.mesh.triangles.toLocaleString()} triangles, {dims(d.mesh.bbox_mm.size)} mm, {Math.round(d.mesh.volume_mm3).toLocaleString()} mm³ (millimetres assumed: STL files carry no units). A mesh is a reference: Thrivima imports solids from STEP or IGES.</p>}
+        {d.mesh && <p className="ai-note">{d.mesh.triangles.toLocaleString()} triangles, {dims(d.mesh.bbox_mm.size)} mm, {Math.round(d.mesh.volume_mm3).toLocaleString()} mm³ (millimetres assumed: STL files carry no units). Ask the assistant to import it or drop the .stl file onto the document.</p>}
       </div>
     );
   return <pre className="ai-pv-text">{d.model_text}</pre>;
