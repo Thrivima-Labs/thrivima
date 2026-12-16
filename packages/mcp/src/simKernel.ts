@@ -166,8 +166,9 @@ async function runMujocoSim(
   try {
     mkdirpMemfs(mj, meshesDir);
 
-    // Write binary STL meshes into `${runDir}/meshes/...`
-    for (const [filename, bytes] of Object.entries(input.meshFiles ?? {})) {
+    // Write lean worker binary STL meshes (deduplicated 3D convex hulls, empty in Box mode) into `${runDir}/meshes/...`
+    const filesToLoad = input.workerMeshFiles ?? input.meshFiles ?? {};
+    for (const [filename, bytes] of Object.entries(filesToLoad)) {
       const cleanName = filename.replace(/^\/+/, "");
       const targetPath = `${meshesDir}/${cleanName}`;
       const slash = targetPath.lastIndexOf("/");
@@ -175,11 +176,16 @@ async function runMujocoSim(
       mj.FS.writeFile(targetPath, bytes);
     }
 
-    // Write self-contained runnable XML (no <include> needed) and also robot/scene XMLs for completeness.
+    // Write self-contained runnable XML (no <include> needed)
     const xmlPath = `${runDir}/runnable.xml`;
     mj.FS.writeFile(xmlPath, input.runnableXml);
 
-    model = mj.MjModel.mj_loadXML(xmlPath);
+    try {
+      model = mj.MjModel.mj_loadXML(xmlPath);
+    } finally {
+      // Immediately release raw STL & XML buffers from Emscripten MEMFS before allocating MjData!
+      rmrfMemfs(mj, runDir);
+    }
     if (!model) {
       throw new Error("MuJoCo failed to load the compiled MJCF model.");
     }

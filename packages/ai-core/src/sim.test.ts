@@ -7,6 +7,7 @@ import {
   buildLinkFeedback,
   collectSimFeedbackForDoc,
   compileAssemblyToMjcf,
+  computeConvexHull3D,
   computeMeshInertia,
   computeSimCadHash,
   downsampleTelemetry,
@@ -1168,5 +1169,138 @@ describe("closed-loop Component <-> Assembly <-> Simulation communication", () =
     expect(upperSync.force_source).toBe("joint_torque_reaction");
     expect(Number(upperSync.force_n)).toBeGreaterThan(0);
     expect(upperSync.faces).toEqual(["face:p_upper.end"]);
+  });
+});
+
+// ------------------------------------------------------------------ 6. Large-assembly scalability & 3D convex hull fidelity
+
+function uvSphereMesh(radiusMm: number, lat = 40, lon = 40): { positions: number[]; indices: number[] } {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= lat; i++) {
+    const th = (Math.PI * i) / lat;
+    for (let j = 0; j < lon; j++) {
+      const ph = (2 * Math.PI * j) / lon;
+      positions.push(
+        radiusMm * Math.sin(th) * Math.cos(ph),
+        radiusMm * Math.sin(th) * Math.sin(ph),
+        radiusMm * Math.cos(th),
+      );
+    }
+  }
+  for (let i = 0; i < lat; i++) {
+    for (let j = 0; j < lon; j++) {
+      const jn = (j + 1) % lon;
+      const a = i * lon + j;
+      const b = (i + 1) * lon + j;
+      const c = (i + 1) * lon + jn;
+      const d = i * lon + jn;
+      if (i > 0) indices.push(a, b, c);
+      if (i < lat - 1) indices.push(a, c, d);
+    }
+  }
+  return { positions, indices };
+}
+
+describe("large-assembly convex hull, deduplication, fastened-link fusion, and unmated guard", () => {
+  it("computes exact lossless convex hull for boxes, compact high-fidelity hull for dense spheres, and null for flat sheets", () => {
+    const box = closedBoxMesh(-20, -30, 0, 20, 30, 50);
+    const boxHull = computeConvexHull3D(box.positions, 0.001);
+    expect(boxHull).not.toBeNull();
+    expect(boxHull!.triangles).toBe(12);
+    expect(boxHull!.vertices).toBe(8);
+
+    // 40×40 sphere = 3,120 triangles -> compact watertight convex hull (< 600 tris) with exact outer bounds!
+    const sphere = uvSphereMesh(50, 40, 40);
+    const sphereHull = computeConvexHull3D(sphere.positions, 0.001);
+    expect(sphereHull).not.toBeNull();
+    expect(sphereHull!.triangles).toBeLessThan(600);
+    expect(sphereHull!.triangles).toBeGreaterThanOrEqual(40);
+    let maxR = 0, minR = Infinity, maxX = -Infinity, minX = Infinity;
+    for (let i = 0; i < sphereHull!.positionsM.length; i += 3) {
+      const x = sphereHull!.positionsM[i], y = sphereHull!.positionsM[i + 1], z = sphereHull!.positionsM[i + 2];
+      const r = Math.hypot(x, y, z);
+      if (r > maxR) maxR = r;
+      if (r < minR) minR = r;
+      if (x > maxX) maxX = x;
+      if (x < minX) minX = x;
+    }
+    expect(maxX).toBeCloseTo(0.05, 4);
+    expect(minX).toBeCloseTo(-0.05, 4);
+    expect(maxR).toBeCloseTo(0.05, 4);
+    expect(minR).toBeGreaterThan(0.049);
+
+    // Flat 2D sheet returns null so compiler falls back to exact box geom
+    const flatHull = computeConvexHull3D([0, 0, 0, 100, 0, 0, 100, 100, 0, 0, 100, 0], 0.001);
+    expect(flatHull).toBeNull();
+  });
+
+  it("compiles a 190-body high-poly assembly with mesh dedup, fastened fusion, lean worker hulls, and unmated auto-guard", () => {
+    const uniqueMeshes = Array.from({ length: 10 }, (_, k) => uvSphereMesh(15 + k * 2, 40, 40)); // 3,120 tris each!
+    const instances: AssemblyData["instances"] = {};
+    const connectors: AssemblyData["connectors"] = {};
+    const mates: AssemblyData["mates"] = {};
+    const partMeshes = new Map<string, SimPartMesh>();
+
+    for (let i = 0; i < 190; i++) {
+      const id = `p_${i}`;
+      const partIdx = i % 10;
+      const col = i % 15;
+      const row = Math.floor(i / 15);
+      instances[id] = {
+        id,
+        name: `Part_${partIdx} <${i + 1}>`,
+        kind: "part",
+        source: { document: "d1", tab: "ps1", part: `body_${partIdx}` },
+        transform: translateM(col * 60, row * 60, 40),
+        fixed: i === 0,
+        suppressed: false,
+        hidden: false,
+      };
+      partMeshes.set(id, {
+        ...uniqueMeshes[partIdx],
+        density: 2.7,
+        name: `Part_${partIdx}`,
+      });
+    }
+
+    // Fasten 20 hardware parts onto body 0 (should merge into 1 rigid body with 21 collision geoms!)
+    for (let i = 1; i <= 20; i++) {
+      connectors[`ca_${i}`] = { id: `ca_${i}`, instance: "p_0", origin: [0, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
+      connectors[`cb_${i}`] = { id: `cb_${i}`, instance: `p_${i}`, origin: [0, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
+      mates[`mf_${i}`] = {
+        id: `mf_${i}`, name: `Fasten ${i}`, kind: "fastened", a: `ca_${i}`, b: `cb_${i}`,
+        offset: [0, 0, 0], angle_offset: 0, flip: false, suppressed: false,
+      };
+    }
+
+    const assembly: AssemblyData = { instances, connectors, mates, relations: {}, explode_steps: {}, groups: {}, path_drives: {} };
+
+    // 1. Default Auto mode: 10 deduplicated convex-hull worker meshes, 20 fastened merged, 169 unmated auto-fixed!
+    const compiled = compileAssemblyToMjcf(assembly, partMeshes, { collision_mode: "auto", unmated_mode: "auto" }, [], [], { robotName: "Big190" });
+    expect(compiled.stats.rawTriangles).toBe(190 * 3120);
+    expect(compiled.stats.uniqueExportMeshes).toBe(10);
+    expect(compiled.stats.uniqueWorkerMeshes).toBe(10);
+    expect(compiled.stats.workerTriangles).toBeLessThan(6500); // > 90x triangle reduction!
+    expect(compiled.stats.fastenedMergedCount).toBe(20);
+    expect(compiled.stats.unmatedFixedCount).toBe(169);
+    expect(compiled.bodyMap.filter((b) => !b.isProp)).toHaveLength(170); // 190 - 20 fastened merged
+    expect(compiled.runnableXml).not.toContain('name="skybox"');
+    expect(compiled.runnableXml).not.toContain("<freejoint");
+    expect(compiled.warnings.some((w) => w.includes("unmated parts were kept fixed"))).toBe(true);
+
+    // 2. Box mode: 0 worker STL bytes (workerMeshFiles completely empty) while export meshFiles keep visual meshes!
+    const boxCompiled = compileAssemblyToMjcf(assembly, partMeshes, { collision_mode: "box", unmated_mode: "fixed" });
+    expect(Object.keys(boxCompiled.workerMeshFiles)).toHaveLength(0);
+    expect(boxCompiled.runnableXml).not.toContain('<geom class="visual"');
+    expect(boxCompiled.runnableXml).not.toContain("<asset>");
+    expect(Object.keys(boxCompiled.meshFiles)).toHaveLength(10);
+    // Exact full-res CAD mass of merged root link matches between Auto and Box modes!
+    expect(boxCompiled.bodyMap[0].mass_kg).toBeCloseTo(compiled.bodyMap[0].mass_kg, 6);
+
+    // 3. Explicit unmated_mode: "free" lets user force dynamic freejoints when desired
+    const freeCompiled = compileAssemblyToMjcf(assembly, partMeshes, { collision_mode: "box", unmated_mode: "free" });
+    expect(freeCompiled.stats.unmatedFixedCount).toBe(0);
+    expect((freeCompiled.runnableXml.match(/<freejoint /g) ?? []).length).toBe(169);
   });
 });

@@ -46,7 +46,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { assemblyData, type AssemblyData, type AssemblySolve, type M16 } from "@graphicad/ai-core/src/assembly";
+import { assemblyData, type AssemblySolve, type M16 } from "@graphicad/ai-core/src/assembly";
 import { MATERIALS } from "@graphicad/ai-core/src/materials";
 import {
   buildLinkFeedback,
@@ -71,6 +71,7 @@ import {
   type SimRunSummary,
   type SimPartMesh,
   type SimTelemetry,
+  type SimUnmatedMode,
 } from "@graphicad/ai-core/src/sim";
 import type { Drive } from "@graphicad/ai-core/src/library/drivetrain/kinematics";
 import { phrase } from "../../i18n";
@@ -259,7 +260,45 @@ export function SimStudio({
   const doc = session.doc();
   const tab = doc.tabs[tabId];
   const simData = useMemo(() => readSimTab(tab), [tab]);
-  const { config, props: simProps, programs, runs } = simData;
+  const { config: rawConfig, props: rawSimProps, programs: rawPrograms, runs } = simData;
+
+  // Keep config / props / programs referentially stable by content so WASM doc re-parses
+  // (e.g. saving a run, server WS op echoes, or unrelated tab edits) never spuriously recompile
+  // MJCF, re-solve the assembly, or rebuild Three.js meshes.
+  const simStableRef = useRef<{
+    cfgSig: string; cfg: SimConfig;
+    propsSig: string; props: SimProp[];
+    progSig: string; programs: SimProgram[];
+  }>({
+    cfgSig: "", cfg: rawConfig,
+    propsSig: "", props: rawSimProps,
+    progSig: "", programs: rawPrograms,
+  });
+  const config = useMemo(() => {
+    const sig = JSON.stringify(rawConfig);
+    if (sig !== simStableRef.current.cfgSig) {
+      simStableRef.current.cfgSig = sig;
+      simStableRef.current.cfg = rawConfig;
+    }
+    return simStableRef.current.cfg;
+  }, [rawConfig]);
+  const simProps = useMemo(() => {
+    const sig = JSON.stringify(rawSimProps);
+    if (sig !== simStableRef.current.propsSig) {
+      simStableRef.current.propsSig = sig;
+      simStableRef.current.props = rawSimProps;
+    }
+    return simStableRef.current.props;
+  }, [rawSimProps]);
+  const programs = useMemo(() => {
+    const sig = JSON.stringify(rawPrograms);
+    if (sig !== simStableRef.current.progSig) {
+      simStableRef.current.progSig = sig;
+      simStableRef.current.programs = rawPrograms;
+    }
+    return simStableRef.current.programs;
+  }, [rawPrograms]);
+
   const cadHash = useMemo(() => computeSimCadHash(doc, tabId), [doc, tabId]);
   const cadLinks = useMemo(() => collectSimFeedbackForDoc(doc).cadLinks(tabId), [doc, tabId]);
   const cadStale = cadLinks.stale;
@@ -276,16 +315,56 @@ export function SimStudio({
   const activeAsmTabId = config.assembly_tab && doc.tabs[config.assembly_tab]?.kind.type === "assembly"
     ? config.assembly_tab
     : assemblyTabs[0]?.id ?? "";
-  const asmTab = activeAsmTabId ? doc.tabs[activeAsmTabId] : undefined;
-  const asmCollections = useMemo(
-    () => ((asmTab?.kind as { collections?: Record<string, Record<string, unknown>> } | undefined)?.collections ?? {}),
-    [asmTab],
-  );
-  const asmData: AssemblyData = useMemo(() => assemblyData(asmCollections), [asmCollections]);
-  const asmDrives = useMemo(
-    () => (asmCollections.drives ?? {}) as Record<string, Drive>,
-    [asmCollections],
-  );
+
+  // Key ALL upstream CAD data (assembly collections, instances, drives, Part Studio metadata,
+  // and BOM properties) on `(cadHash, activeAsmTabId)` instead of raw `doc` object references.
+  // Because `session.apply()` re-parses `doc` from gc-wasm on every op (and again on WS echo),
+  // gating on `cadHash` prevents 10-20s redundant assembly solves and 3D Viewport rebuilds
+  // whenever only Sim config, programs, props, or saved runs change!
+  const cadSnapKey = `${activeAsmTabId}:${cadHash}`;
+  const docLatestRef = useRef(doc);
+  docLatestRef.current = doc;
+  const upstreamCad = useMemo(() => {
+    const d = docLatestRef.current;
+    const asmTabNow = activeAsmTabId ? d.tabs[activeAsmTabId] : undefined;
+    const asmCols = ((asmTabNow?.kind as { collections?: Record<string, Record<string, unknown>> } | undefined)?.collections ?? {});
+    const asmDataNow = assemblyData(asmCols);
+    const asmDrivesNow = (asmCols.drives ?? {}) as Record<string, Drive>;
+    const liveInsts = Object.values(asmDataNow.instances).filter((i) => !i.suppressed);
+    const srcMap = new Map<string, PartSource>();
+    for (const inst of liveInsts) {
+      const s = inst.source as PartSource;
+      if (!s?.tab) continue;
+      const k = partSourceKey(s);
+      if (!srcMap.has(k)) srcMap.set(k, s);
+    }
+    const srcList = [...srcMap.entries()];
+    const psTabs: Record<string, (typeof d.tabs)[string]> = {};
+    for (const [, src] of srcList) {
+      const t = d.tabs[src.tab];
+      if (t) psTabs[src.tab] = t;
+    }
+    const bomOut: Record<string, Record<string, unknown>> = {};
+    for (const t of Object.values(d.tabs)) {
+      if (t.kind.type === "bom") {
+        const colls = (t.kind as { collections?: Record<string, Record<string, unknown>> }).collections;
+        Object.assign(bomOut, colls?.properties ?? {});
+      }
+    }
+    return {
+      asmTab: asmTabNow,
+      asmCollections: asmCols,
+      asmData: asmDataNow,
+      asmDrives: asmDrivesNow,
+      liveInstances: liveInsts,
+      sourceList: srcList,
+      partStudioTabs: psTabs,
+      bomProps: bomOut,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cadSnapKey]);
+
+  const { asmTab, asmData, asmDrives, liveInstances, sourceList, partStudioTabs, bomProps } = upstreamCad;
 
   const applyOp = useCallback(
     (op: Op, label?: string) => !readOnly && session.apply(op, label ? { label } : undefined),
@@ -314,36 +393,24 @@ export function SimStudio({
   }, [readOnly, config.assembly_tab, assemblyTabs, updateConfig]);
 
   // ------------------------------------------------------------------ 1. Load Assembly part meshes
-  const liveInstances = useMemo(
-    () => Object.values(asmData.instances).filter((i) => !i.suppressed),
-    [asmData.instances],
-  );
-
   const [parts, setParts] = useState<Record<string, RegenResult>>({});
   const [loadingParts, setLoadingParts] = useState(false);
-
-  const sourceList = useMemo(() => {
-    const map = new Map<string, PartSource>();
-    for (const inst of liveInstances) {
-      const s = inst.source as PartSource;
-      if (!s?.tab) continue;
-      const k = partSourceKey(s);
-      if (!map.has(k)) map.set(k, s);
-    }
-    return [...map.entries()];
-  }, [liveInstances]);
+  const [partsProgress, setPartsProgress] = useState<{ done: number; total: number } | null>(null);
+  const [initialPartsLoaded, setInitialPartsLoaded] = useState(false);
 
   // Live upstream CAD auto-sync: compute a geometry+variable signature per Component tab
   // so edits to Component variables/features or Document variables immediately re-regen only changed tabs.
   const kindSigsRef = useRef(new WeakMap<object, string>());
   const wantSources = useMemo(() => {
-    const vars = hashText(JSON.stringify(doc.variables ?? null));
+    const d = docLatestRef.current;
+    const vars = hashText(JSON.stringify(d.variables ?? null));
     const m = new Map<string, string>();
     for (const [k, src] of sourceList) {
-      m.set(k, isLinked(src) ? "linked" : `${kindSignature(doc.tabs[src.tab]?.kind, kindSigsRef.current)}|${vars}`);
+      m.set(k, isLinked(src) ? "linked" : `${kindSignature(partStudioTabs[src.tab]?.kind, kindSigsRef.current)}|${vars}`);
     }
     return m;
-  }, [sourceList, doc.tabs, doc.variables]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cadSnapKey]);
   const sourcesWant = useMemo(() => wantKey(wantSources), [wantSources]);
   const askedRef = useRef(new Map<string, string>());
   const regenForRef = useRef(regenFor);
@@ -353,6 +420,8 @@ export function SimStudio({
 
   useEffect(() => {
     askedRef.current.clear();
+    setInitialPartsLoaded(false);
+    setPartsProgress(null);
     return () => {
       askedRef.current.clear();
     };
@@ -361,15 +430,22 @@ export function SimStudio({
   useEffect(() => {
     if (!sourceList.length) {
       setLoadingParts(false);
+      setPartsProgress(null);
+      setInitialPartsLoaded(true);
       return;
     }
     const stale = new Set(staleSources(sourceList.map(([k]) => k), wantSources, askedRef.current));
     if (!stale.size) {
       setLoadingParts(false);
+      setPartsProgress(null);
+      setInitialPartsLoaded(true);
       return;
     }
     const ac = new AbortController();
     setLoadingParts(true);
+    const total = stale.size;
+    let done = 0;
+    setPartsProgress({ done: 0, total });
     const localItems: RegenBatchItem[] = [];
     const promises: Promise<void>[] = [];
     const askedAt = new Map<string, string>();
@@ -379,13 +455,24 @@ export function SimStudio({
       askedRef.current.set(k, sig);
     }
 
+    // Accumulate batch results and commit in a single state update once the batch completes,
+    // avoiding N repeated full MJCF compiles, Three.js rebuilds, and queued MuJoCo WASM reloads
+    // on multi-studio assemblies (e.g. 20+ part studios / hundreds of instances).
+    const batchAcc: Record<string, RegenResult> = {};
+    let hadUpdates = false;
     const onOk = (key: string, res: RegenResult) => {
       if (ac.signal.aborted) return;
       if (askedRef.current.get(key) !== askedAt.get(key)) return;
-      setParts((prev) => (prev[key] === res ? prev : { ...prev, [key]: res }));
+      batchAcc[key] = res;
+      hadUpdates = true;
+      done++;
+      setPartsProgress({ done, total });
     };
     const onErr = (key: string) => {
       if (askedRef.current.get(key) === askedAt.get(key)) askedRef.current.delete(key);
+      if (ac.signal.aborted) return;
+      done++;
+      setPartsProgress({ done, total });
     };
 
     const batchFn = regenBatchForRef.current;
@@ -406,24 +493,19 @@ export function SimStudio({
       promises.push(batchFn(localItems, onOk, onErr, ac.signal));
     }
     Promise.allSettled(promises).finally(() => {
-      if (!ac.signal.aborted) setLoadingParts(false);
+      if (ac.signal.aborted) return;
+      if (hadUpdates) {
+        setParts((prev) => ({ ...prev, ...batchAcc }));
+      }
+      setPartsProgress(null);
+      setLoadingParts(false);
+      setInitialPartsLoaded(true);
     });
     return () => ac.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourcesWant, doc.id]);
 
   // ------------------------------------------------------------------ 2. Solve assembly + compile MJCF
-  const bomProps = useMemo(() => {
-    const out: Record<string, Record<string, unknown>> = {};
-    for (const t of Object.values(doc.tabs)) {
-      if (t.kind.type === "bom") {
-        const colls = (t.kind as { collections?: Record<string, Record<string, unknown>> }).collections;
-        Object.assign(out, colls?.properties ?? {});
-      }
-    }
-    return out;
-  }, [doc.tabs]);
-
   const asmSolve: AssemblySolve | null = useMemo(() => {
     if (!liveInstances.length) return null;
     try {
@@ -433,15 +515,30 @@ export function SimStudio({
     }
   }, [asmData, liveInstances.length]);
 
+  // O(1) lookup index per (sourceKey -> partId -> RegenBody) so 750+ instance assemblies avoid O(N*M) scans.
+  const bodyIndex = useMemo(() => {
+    const idx = new Map<string, Map<string, RegenBody>>();
+    for (const [k, res] of Object.entries(parts)) {
+      const byId = new Map<string, RegenBody>();
+      for (const b of res.bodies) byId.set(b.id, b);
+      idx.set(k, byId);
+    }
+    return idx;
+  }, [parts]);
+
+  const waitingForInitialParts = sourceList.length > 0 && !initialPartsLoaded;
+
   const partMeshesMap = useMemo(() => {
     const map = new Map<string, SimPartMesh>();
+    if (waitingForInitialParts) return map;
+    const boxCache = new Map<string, ReturnType<typeof boxOf> | null>();
     for (const inst of liveInstances) {
       const src = inst.source as PartSource;
-      const res = parts[partSourceKey(src)];
-      const body: RegenBody | undefined = res?.bodies.find((b) => b.id === inst.source.part);
+      const sk = partSourceKey(src);
+      const body: RegenBody | undefined = bodyIndex.get(sk)?.get(inst.source.part);
       if (body?.kind === "surface" && !body.positions.length) continue;
 
-      const srcTab = doc.tabs[inst.source.tab];
+      const srcTab = partStudioTabs[inst.source.tab];
       const studioMeta =
         srcTab?.kind.type === "part_studio"
           ? parsePartProps((srcTab.kind.collections?.[PARTS_COLLECTION]?.[inst.source.part] ?? {}) as Record<string, unknown>)
@@ -456,7 +553,12 @@ export function SimStudio({
       const bodyRgb: [number, number, number] | null = body?.color
         ? [body.color[0], body.color[1], body.color[2]]
         : null;
-      const box = body?.positions?.length ? boxOf(body.positions, IDENT) : null;
+      const cacheKey = `${sk}/${inst.source.part}`;
+      let box = boxCache.get(cacheKey);
+      if (box === undefined) {
+        box = body?.positions?.length ? boxOf(body.positions, IDENT) : null;
+        boxCache.set(cacheKey, box);
+      }
 
       map.set(inst.id, {
         positions: body?.positions ?? [],
@@ -469,7 +571,7 @@ export function SimStudio({
       });
     }
     return map;
-  }, [liveInstances, parts, doc.tabs, bomProps]);
+  }, [liveInstances, bodyIndex, partStudioTabs, bomProps, waitingForInitialParts]);
 
   const effectiveConfig = useMemo(
     () => normalizeSimConfig({ ...config, assembly_tab: activeAsmTabId }),
@@ -477,17 +579,21 @@ export function SimStudio({
   );
 
   const compiled: SimCompileOutput | null = useMemo(() => {
+    if (waitingForInitialParts) return null;
     if (!liveInstances.length && !simProps.length) return null;
     try {
       return compileAssemblyToMjcf(asmData, partMeshesMap, effectiveConfig, simProps, programs, {
         robotName: asmTab?.name ?? tab?.name ?? "simulation",
         solve: asmSolve,
         drives: asmDrives,
+        // Live SimStudio renders full CAD meshes in Three.js directly and only feeds lean
+        // convex-hull workerMeshFiles to MuJoCo WASM; build full export STLs on-demand on export.
+        includeExportMeshes: false,
       });
     } catch {
       return null;
     }
-  }, [asmData, partMeshesMap, effectiveConfig, simProps, programs, asmTab?.name, tab?.name, asmSolve, asmDrives, liveInstances.length]);
+  }, [asmData, partMeshesMap, effectiveConfig, simProps, programs, asmTab?.name, tab?.name, asmSolve, asmDrives, liveInstances.length, waitingForInitialParts]);
 
   // ------------------------------------------------------------------ 3. Viewport ViewBody[] (CAD parts + SimProps)
   const propRenderList = useMemo(() => writeScenePropsThreeData(simProps), [simProps]);
@@ -499,11 +605,11 @@ export function SimStudio({
     for (const inst of liveInstances) {
       if (inst.hidden) continue;
       const src = inst.source as PartSource;
-      const res = parts[partSourceKey(src)];
-      const b = res?.bodies.find((x) => x.id === inst.source.part);
+      const sk = partSourceKey(src);
+      const b = bodyIndex.get(sk)?.get(inst.source.part);
       if (!b || !b.positions.length) continue;
 
-      const srcTab = doc.tabs[inst.source.tab];
+      const srcTab = partStudioTabs[inst.source.tab];
       const studioMeta =
         srcTab?.kind.type === "part_studio"
           ? parsePartProps((srcTab.kind.collections?.[PARTS_COLLECTION]?.[inst.source.part] ?? {}) as Record<string, unknown>)
@@ -552,7 +658,7 @@ export function SimStudio({
     }
 
     return out;
-  }, [liveInstances, parts, doc.tabs, asmSolve, compiled?.groundOffsetM, propRenderList]);
+  }, [liveInstances, bodyIndex, partStudioTabs, asmSolve, compiled?.groundOffsetM, propRenderList]);
 
   // ------------------------------------------------------------------ 4. Viewport + Overlay Layer
   const viewportRef = useRef<ViewportHandle>(null);
@@ -643,6 +749,7 @@ export function SimStudio({
     ctrl: [],
   });
   const lastBodyPosesRef = useRef<Float32Array | null>(null);
+  const lastAppliedPosesRef = useRef<Float32Array | null>(null);
   const lastFrameRef = useRef<SimLiveFrame | null>(null);
   const lastHudUpdateRef = useRef(0);
 
@@ -677,12 +784,21 @@ export function SimStudio({
   const simSeqRef = useRef(0);
   const lastBroadcastMsRef = useRef(0);
 
+  // Invalidate dirty-pose diff cache whenever viewport bodies or overlay instance changes.
+  useEffect(() => {
+    lastAppliedPosesRef.current = null;
+  }, [viewBodies, overlay]);
+
   const applyPosesToViewport = useCallback(
-    (bodyPoses: ArrayLike<number>, bodyNamesList: readonly string[]) => {
+    (bodyPoses: ArrayLike<number>, bodyNamesList: readonly string[], forceAll = false) => {
       if (!overlay?.place || !bodyPoses.length) return;
       const { byName, propGeomsByBody } = bodyLookupRef.current;
       const nbody = Math.min(bodyNamesList.length, Math.floor(bodyPoses.length / 7));
+      const prev = !forceAll && lastAppliedPosesRef.current && lastAppliedPosesRef.current.length === nbody * 7
+        ? lastAppliedPosesRef.current
+        : null;
       const poses: Record<string, Float32Array> = {};
+      let updatedBodies = 0;
       for (let b = 1; b < nbody; b++) {
         const name = bodyNamesList[b];
         const o = b * 7;
@@ -694,6 +810,19 @@ export function SimStudio({
         const qy = bodyPoses[o + 5];
         const qz = bodyPoses[o + 6];
         if (!Number.isFinite(x) || !Number.isFinite(qw)) continue;
+        if (
+          prev &&
+          Math.abs(x - prev[o]) < 1e-6 &&
+          Math.abs(y - prev[o + 1]) < 1e-6 &&
+          Math.abs(z - prev[o + 2]) < 1e-6 &&
+          Math.abs(qw - prev[o + 3]) < 1e-6 &&
+          Math.abs(qx - prev[o + 4]) < 1e-6 &&
+          Math.abs(qy - prev[o + 5]) < 1e-6 &&
+          Math.abs(qz - prev[o + 6]) < 1e-6
+        ) {
+          continue;
+        }
+        updatedBodies++;
         const bWorldMm = matrixFromQuatPos([qw, qx, qy, qz], [x * 1000, y * 1000, z * 1000]);
         const entry = byName.get(name);
         if (entry && !entry.isProp) {
@@ -709,7 +838,11 @@ export function SimStudio({
           }
         }
       }
-      overlay.place(poses);
+      if (!lastAppliedPosesRef.current || lastAppliedPosesRef.current.length !== nbody * 7) {
+        lastAppliedPosesRef.current = new Float32Array(nbody * 7);
+      }
+      for (let i = 0; i < nbody * 7; i++) lastAppliedPosesRef.current[i] = bodyPoses[i];
+      if (updatedBodies > 0) overlay.place(poses);
     },
     [overlay],
   );
@@ -827,15 +960,39 @@ export function SimStudio({
   handleWorkerFrameRef.current = handleWorkerFrame;
 
   // Spawn worker on mount, terminate on unmount (100% OS RAM reclamation!).
+  // Coalesce high-frequency worker frames to display rAF so heavy high-poly assemblies never
+  // build up a main-thread postMessage backlog on slower GPUs.
   useEffect(() => {
     const client = new SimWorkerClient();
     workerRef.current = client;
-    const offFrame = client.onFrame((f) => handleWorkerFrameRef.current(f));
+    let pendingFrame: SimLiveFrame | null = null;
+    let rafId = 0;
+    const flushFrame = () => {
+      rafId = 0;
+      const f = pendingFrame;
+      pendingFrame = null;
+      if (f) handleWorkerFrameRef.current(f);
+    };
+    const offFrame = client.onFrame((f) => {
+      // Immediately flush terminal frames (paused/diverged) or coalesce playing frames on rAF.
+      if (!f.playing || f.diverged) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        pendingFrame = null;
+        handleWorkerFrameRef.current(f);
+        return;
+      }
+      pendingFrame = f;
+      if (!rafId) rafId = requestAnimationFrame(flushFrame);
+    });
     const offErr = client.onError((err) => {
       setWorkerError(err);
       setWorkerState("error");
     });
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       offFrame();
       offErr();
       client.dispose();
@@ -846,13 +1003,13 @@ export function SimStudio({
   // Compile key for reloading MuJoCo XML when scene/props/config/geometry/CAD hash change.
   const modelKey = useMemo(() => {
     if (!compiled) return "";
-    const meshSig = compiled.meshes
-      .map((m) => {
-        const d = m.data;
+    const wFiles = compiled.workerMeshFiles ?? compiled.meshFiles;
+    const meshSig = Object.entries(wFiles)
+      .map(([fname, d]) => {
         let h = d.byteLength;
         const step = Math.max(1, Math.floor(d.byteLength / 64));
         for (let i = 0; i < d.byteLength; i += step) h = Math.imul(h ^ d[i], 0x01000193) >>> 0;
-        return `${m.filename}:${d.byteLength}:${h.toString(36)}`;
+        return `${fname}:${d.byteLength}:${h.toString(36)}`;
       })
       .join(",");
     return `${cadHash}:${compiled.runnableXml.length}:${meshSig}:${compiled.runnableXml}`;
@@ -874,6 +1031,7 @@ export function SimStudio({
       .load(compiled, programs)
       .then(({ meta, frame }) => {
         if (cancelled) return;
+        lastAppliedPosesRef.current = null;
         modelMetaRef.current = meta;
         setModelMeta(meta);
         setWorkerState("ready");
@@ -1184,17 +1342,33 @@ export function SimStudio({
   );
 
   // ------------------------------------------------------------------ 11. Export .mjz & MuJoCo Live Handoff
+  const compileForExport = useCallback((): SimCompileOutput | null => {
+    if (!liveInstances.length && !simProps.length) return null;
+    try {
+      return compileAssemblyToMjcf(asmData, partMeshesMap, effectiveConfig, simProps, programs, {
+        robotName: asmTab?.name ?? tab?.name ?? "simulation",
+        solve: asmSolve,
+        drives: asmDrives,
+        includeExportMeshes: true,
+      });
+    } catch {
+      return compiled;
+    }
+  }, [asmData, partMeshesMap, effectiveConfig, simProps, programs, asmTab?.name, tab?.name, asmSolve, asmDrives, liveInstances.length, compiled]);
+
   const doExportMjz = useCallback(() => {
-    if (!compiled) return;
-    downloadMjz(compiled, tab?.name ?? "simulation");
+    const bundle = compileForExport();
+    if (!bundle) return;
+    downloadMjz(bundle, tab?.name ?? "simulation");
     toast({ title: "Downloaded .mjz archive", description: "Contains scene.xml, robot.xml, and meshes/*.stl." });
-  }, [compiled, tab?.name]);
+  }, [compileForExport, tab?.name]);
 
   const doOpenMuJoCoLive = useCallback(async () => {
-    if (!compiled) return;
+    const bundle = compileForExport();
+    if (!bundle) return;
     setLiveLoading(true);
     try {
-      const res = await openInMuJoCoLive(compiled, tab?.name ?? "simulation");
+      const res = await openInMuJoCoLive(bundle, tab?.name ?? "simulation");
       if (res.mode === "live") {
         toast({ tone: "success", title: "Opened in MuJoCo Live", description: "Ephemeral scene bundle uploaded." });
       } else {
@@ -1206,7 +1380,7 @@ export function SimStudio({
     } finally {
       setLiveLoading(false);
     }
-  }, [compiled, tab?.name]);
+  }, [compileForExport, tab?.name]);
 
   useExportCommands([
     {
@@ -2096,6 +2270,22 @@ export function SimStudio({
                 />
               </div>
 
+              <div className="sim-field-group">
+                <span className="sim-field-label">Unmated parts</span>
+                <Segmented
+                  aria-label="Unmated parts"
+                  size={24}
+                  disabled={readOnly}
+                  value={effectiveConfig.unmated_mode ?? "auto"}
+                  onValueChange={(v) => updateConfig({ unmated_mode: v as SimUnmatedMode })}
+                  options={[
+                    { value: "auto", label: "Auto" },
+                    { value: "fixed", label: "Fixed" },
+                    { value: "free", label: "Dynamic" },
+                  ]}
+                />
+              </div>
+
               <Toggle
                 size="sm"
                 label="Floating base (6-DOF)"
@@ -2790,7 +2980,7 @@ export function SimStudio({
         onReady={setOverlay}
       />
 
-      {!compiled && !loadingParts && (
+      {!compiled && !loadingParts && !waitingForInitialParts && (
         <div className="sim-empty-center">
           <EmptyState
             icon={BoxIcon}
@@ -2817,10 +3007,16 @@ export function SimStudio({
         </div>
       )}
 
-      {workerState === "loading" && (
+      {(workerState === "loading" || waitingForInitialParts) && (
         <div className="sim-banner" role="status">
-          <Spinner size={16} label="Compiling MuJoCo physics" />
-          <span>Compiling MuJoCo 4.1 physics scene…</span>
+          <Spinner size={16} label={waitingForInitialParts ? "Syncing CAD geometry" : "Compiling MuJoCo physics"} />
+          <span>
+            {waitingForInitialParts
+              ? partsProgress && partsProgress.total > 1
+                ? `Syncing CAD geometry (${partsProgress.done}/${partsProgress.total})…`
+                : "Syncing CAD geometry…"
+              : "Compiling MuJoCo 4.1 physics scene…"}
+          </span>
         </div>
       )}
 
@@ -2828,6 +3024,15 @@ export function SimStudio({
         <div className="sim-banner sim-banner--danger" role="alert">
           <AlertTriangle size={15} aria-hidden="true" />
           <span>{workerError ?? hud.diagnostic ?? "Simulation diverged"}</span>
+          {workerError && /memory|allocate/i.test(workerError) && effectiveConfig.collision_mode !== "box" && !readOnly && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => updateConfig({ collision_mode: "box", unmated_mode: "fixed" }, "Switched simulation to Box collision mode")}
+            >
+              Switch to Box mode
+            </Button>
+          )}
           <Button size="sm" variant="secondary" onClick={doReset}>
             Reset
           </Button>
@@ -2941,7 +3146,11 @@ export function SimStudio({
           )}
           {asmTab && (
             loadingParts ? (
-              <StatusItem tone="busy" muted>Syncing CAD…</StatusItem>
+              <StatusItem tone="busy" muted>
+                {partsProgress && partsProgress.total > 1
+                  ? `Syncing CAD (${partsProgress.done}/${partsProgress.total})…`
+                  : "Syncing CAD…"}
+              </StatusItem>
             ) : cadStale ? (
               <StatusItem
                 tone="warning"

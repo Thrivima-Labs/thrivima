@@ -313,6 +313,6 @@ async fn size_limit_and_bad_files() {
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert_eq!(
         an["error"]["message"],
-        "notes.txt is not a STEP or IGES file"
+        "notes.txt is not a STEP, IGES or STL file"
     );
 }

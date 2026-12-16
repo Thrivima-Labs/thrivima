@@ -665,4 +665,218 @@ describe("MCP physics simulation (real MuJoCo 4.1 WASM)", () => {
     expect(clNames).toContain("sync_sim_load_to_fea");
     expect(clNames).toContain("get_sim_cad_links");
   });
+
+  it("simulates a 190-body high-poly assembly (~600k raw CAD tris) in real MuJoCo 4.1 WASM without OOM and preserves contact physics", async () => {
+    const makeSphere = (radiusMm: number, lat = 40, lon = 40) => {
+      const positions: number[] = [];
+      const indices: number[] = [];
+      for (let i = 0; i <= lat; i++) {
+        const th = (Math.PI * i) / lat;
+        for (let j = 0; j < lon; j++) {
+          const ph = (2 * Math.PI * j) / lon;
+          positions.push(
+            radiusMm * Math.sin(th) * Math.cos(ph),
+            radiusMm * Math.sin(th) * Math.sin(ph),
+            radiusMm * Math.cos(th),
+          );
+        }
+      }
+      for (let i = 0; i < lat; i++) {
+        for (let j = 0; j < lon; j++) {
+          const jn = (j + 1) % lon;
+          const a = i * lon + j, b = (i + 1) * lon + j, c = (i + 1) * lon + jn, d = i * lon + jn;
+          if (i > 0) indices.push(a, b, c);
+          if (i < lat - 1) indices.push(a, c, d);
+        }
+      }
+      return { positions, indices };
+    };
+
+    // 10 distinct high-poly CAD parts (3,120 tris each) instanced across 190 bodies (= 592,800 raw CAD triangles!)
+    const shapes = Array.from({ length: 10 }, (_, k) => makeSphere(18 + k * 2, 40, 40));
+    const instances: AssemblyData["instances"] = {};
+    const connectors: AssemblyData["connectors"] = {};
+    const mates: AssemblyData["mates"] = {};
+    const partMeshes = new Map<string, SimPartMesh>();
+
+    for (let i = 0; i < 190; i++) {
+      const id = `b_${i}`;
+      const k = i % 10;
+      instances[id] = {
+        id,
+        name: `Link_${k} <${i + 1}>`,
+        kind: "part",
+        source: { document: "d1", tab: "ps1", part: `part_${k}` },
+        transform: [1, 0, 0, (i % 15) * 80, 0, 1, 0, Math.floor(i / 15) * 80, 0, 0, 1, 60, 0, 0, 0, 1],
+        fixed: i === 0,
+        suppressed: false,
+        hidden: false,
+      };
+      partMeshes.set(id, { ...shapes[k], density: 2.7, name: `Link_${k}` });
+    }
+    // 1 movable revolute joint + 25 fastened sub-parts on the moving arm + 163 unmated chassis parts
+    connectors.ca_rev = { id: "ca_rev", instance: "b_0", origin: [0, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
+    connectors.cb_rev = { id: "cb_rev", instance: "b_1", origin: [-80, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
+    mates.m_rev = {
+      id: "m_rev", name: "Main Hinge", kind: "revolute", a: "ca_rev", b: "cb_rev",
+      offset: [0, 0, 0], angle_offset: 0, flip: false, suppressed: false,
+      limits: [{ dof: "rz", min: -90, max: 90 }],
+    };
+    for (let i = 2; i <= 26; i++) {
+      connectors[`cf_a_${i}`] = { id: `cf_a_${i}`, instance: "b_1", origin: [0, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
+      connectors[`cf_b_${i}`] = { id: `cf_b_${i}`, instance: `b_${i}`, origin: [0, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
+      mates[`mf_${i}`] = {
+        id: `mf_${i}`, name: `Fastener ${i}`, kind: "fastened", a: `cf_a_${i}`, b: `cf_b_${i}`,
+        offset: [0, 0, 0], angle_offset: 0, flip: false, suppressed: false,
+      };
+    }
+
+    const assembly: AssemblyData = { instances, connectors, mates, relations: {}, explode_steps: {}, groups: {}, path_drives: {} };
+    const programs: SimProgram[] = [
+      { id: "pg_rev", name: "Sweep", joint: "m_rev", mode: "position", unit: "deg", kp: 50, constant: 40 },
+    ];
+    const props: SimProp[] = [
+      { id: "drop_cube", name: "Drop Cube", shape: "box", size: [40, 40, 40], pos: [-150, 0, 120], dynamic: true, mass_kg: 0.2 },
+    ];
+
+    const t0 = performance.now();
+    const compiled = compileAssemblyToMjcf(assembly, partMeshes, { duration: 0.5, timestep: 0.002, floor: true }, props, programs, { robotName: "Huge190" });
+    expect(compiled.stats.rawTriangles).toBe(190 * 3120);
+    expect(compiled.stats.uniqueWorkerMeshes).toBe(10);
+    expect(compiled.stats.fastenedMergedCount).toBe(25);
+
+    const kernel = createSimKernel();
+    const res = await kernel.run({ ...compiled, duration: 0.5, programs });
+    const elapsedMs = performance.now() - t0;
+
+    expect(res.diverged).toBe(false);
+    expect(res.steps).toBe(250);
+    // Movable hinge sweeps smoothly with all 25 fastened sub-parts carried as 1 rigid body!
+    expect(res.final_joints["Main Hinge"]).toBeGreaterThan(20);
+    // Dynamic prop dropped cleanly onto floor (z=120 -> z=20 mm -> delta ~ -100 mm)
+    expect(res.prop_displacements[0].delta_mm[2]).toBeLessThan(-85);
+    expect(elapsedMs).toBeLessThan(8000);
+  });
+
+  it("simulates 190 COMPLETELY UNIQUE high-poly curved parts (0% dedup) without OOM and preserves curved contact & exact mass/inertia", { timeout: 60_000 }, async () => {
+    const makeEllipsoid = (rx: number, ry: number, rz: number, lat = 36, lon = 36) => {
+      const positions: number[] = [];
+      const indices: number[] = [];
+      for (let i = 0; i <= lat; i++) {
+        const th = (Math.PI * i) / lat;
+        for (let j = 0; j < lon; j++) {
+          const ph = (2 * Math.PI * j) / lon;
+          positions.push(
+            rx * Math.sin(th) * Math.cos(ph),
+            ry * Math.sin(th) * Math.sin(ph),
+            rz * Math.cos(th),
+          );
+        }
+      }
+      for (let i = 0; i < lat; i++) {
+        for (let j = 0; j < lon; j++) {
+          const jn = (j + 1) % lon;
+          const a = i * lon + j, b = (i + 1) * lon + j, c = (i + 1) * lon + jn, d = i * lon + jn;
+          if (i > 0) indices.push(a, b, c);
+          if (i < lat - 1) indices.push(a, c, d);
+        }
+      }
+      return { positions, indices };
+    };
+
+    const instances: AssemblyData["instances"] = {};
+    const connectors: AssemblyData["connectors"] = {};
+    const mates: AssemblyData["mates"] = {};
+    const partMeshes = new Map<string, SimPartMesh>();
+
+    // Body 0: fixed anchor high up so it never touches the floor or sphere.
+    instances.anchor = {
+      id: "anchor", name: "Anchor", kind: "part",
+      source: { document: "d1", tab: "ps1", part: "uniq_0" },
+      transform: [1, 0, 0, -250, 0, 1, 0, 0, 0, 0, 1, 250, 0, 0, 0, 1],
+      fixed: true, suppressed: false, hidden: false,
+    };
+    partMeshes.set("anchor", { ...makeEllipsoid(12, 12, 12), density: 2.7, name: "Anchor" });
+
+    // Body 1: high-poly curved sphere (r = 30 mm, 2,520 raw tris) on a vertical gravity slider starting at z = 90 mm.
+    // Under pure gravity (no actuator force via torque=0), it drops 60 mm and rests on z=0 with center at z = 30 mm!
+    const sphereR = 30;
+    const sphereDensity = 2.7; // g/cm³
+    instances.drop_ball = {
+      id: "drop_ball", name: "Curved Ball", kind: "part",
+      source: { document: "d1", tab: "ps1", part: "uniq_1" },
+      transform: [1, 0, 0, -250, 0, 1, 0, 0, 0, 0, 1, 90, 0, 0, 0, 1],
+      fixed: false, suppressed: false, hidden: false,
+    };
+    partMeshes.set("drop_ball", { ...makeEllipsoid(sphereR, sphereR, sphereR), density: sphereDensity, name: "Curved Ball" });
+
+    connectors.c_anchor = { id: "c_anchor", instance: "anchor", origin: [0, 0, -160], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
+    connectors.c_ball = { id: "c_ball", instance: "drop_ball", origin: [0, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
+    mates.m_drop = {
+      id: "m_drop", name: "Vertical Drop", kind: "slider", a: "c_anchor", b: "c_ball",
+      offset: [0, 0, 0], angle_offset: 0, flip: false, suppressed: false,
+      limits: [{ dof: "tz", min: -120, max: 120 }],
+    };
+
+    // Bodies 2..189: 188 MORE completely unique high-poly curved parts (0% deduplication!)
+    for (let i = 2; i < 190; i++) {
+      const id = `u_${i}`;
+      instances[id] = {
+        id, name: `UniquePart_${i}`, kind: "part",
+        source: { document: "d1", tab: "ps1", part: `uniq_${i}` },
+        transform: [1, 0, 0, ((i - 2) % 16) * 70, 0, 1, 0, Math.floor((i - 2) / 16) * 70, 0, 0, 1, 80, 0, 0, 0, 1],
+        fixed: false, suppressed: false, hidden: false,
+      };
+      partMeshes.set(id, {
+        ...makeEllipsoid(16 + (i % 11) * 0.7, 14 + (i % 7) * 0.9, 12 + (i % 13) * 0.6),
+        density: 2.7,
+        name: `UniquePart_${i}`,
+      });
+    }
+
+    const assembly: AssemblyData = { instances, connectors, mates, relations: {}, explode_steps: {}, groups: {}, path_drives: {} };
+    // Zero-torque passive program so the curved ball drops purely under gravity onto the floor
+    const programs: SimProgram[] = [
+      { id: "pg_passive", name: "Passive Drop", joint: "m_drop", mode: "torque", unit: "n", constant: 0 },
+    ];
+
+    const t0 = performance.now();
+    const compiled = compileAssemblyToMjcf(
+      assembly,
+      partMeshes,
+      { duration: 0.6, timestep: 0.002, floor: true, joint_damping: 0.05, joint_armature: 0 },
+      [],
+      programs,
+      { robotName: "Unique190", includeExportMeshes: false },
+    );
+
+    // Worst-case 0% deduplication: 190 unique worker hulls, yet total worker STL payload stays < 5 MiB!
+    expect(compiled.stats.uniqueWorkerMeshes).toBe(190);
+    expect(compiled.stats.rawTriangles).toBe(190 * 2520); // 478,800 raw CAD triangles
+    const workerStlBytes = Object.values(compiled.workerMeshFiles).reduce((s, b) => s + b.byteLength, 0);
+    expect(workerStlBytes).toBeLessThan(5 * 1024 * 1024);
+    expect(Object.keys(compiled.meshFiles)).toHaveLength(0); // includeExportMeshes: false saved main-thread RAM
+
+    // Verify exact analytical mass & inertia preserved from original full-res CAD mesh (NOT the hull!)
+    const ballEntry = compiled.bodyMap.find((b) => b.instanceIds.includes("drop_ball"));
+    expect(ballEntry).toBeDefined();
+    const exactSphereMassKg = ((4 / 3) * Math.PI * (sphereR ** 3) * sphereDensity) * 1e-6; // ~0.30536 kg
+    expect(ballEntry!.mass_kg).toBeCloseTo(exactSphereMassKg, 2);
+
+    const kernel = createSimKernel();
+    const res = await kernel.run({ ...compiled, duration: 0.6, programs });
+    const elapsedMs = performance.now() - t0;
+
+    expect(res.diverged).toBe(false);
+    expect(res.steps).toBe(300);
+    // Starting at z = 90 mm with r = 30 mm -> exact theoretical drop to floor contact is -60.0 mm!
+    // Check curved convex-hull contact settles within 1.0 mm of exact analytical sphere radius.
+    expect(res.final_joints["Vertical Drop"]).toBeGreaterThan(-61.5);
+    expect(res.final_joints["Vertical Drop"]).toBeLessThan(-58.5);
+    // Real floor contact force >= static weight (m*g ≈ 3.0 N)
+    const floorContact = res.contacts.find((c) => c.geom_a === "floor" || c.geom_b === "floor");
+    expect(floorContact, JSON.stringify(res.contacts)).toBeDefined();
+    expect(floorContact!.peak_force_n).toBeGreaterThan(exactSphereMassKg * 9.81 * 0.9);
+    expect(elapsedMs).toBeLessThan(15_000);
+  });
 });

@@ -61,6 +61,7 @@ const DEFAULT_PRISMATIC_RANGE = 1.0; // m
 // ------------------------------------------------------------------ data types (mirrors @graphicad/protocol)
 
 export type SimCollisionMode = "mesh" | "box" | "auto";
+export type SimUnmatedMode = "auto" | "fixed" | "free";
 export type SimPropShape = "box" | "cylinder" | "sphere" | "ramp" | "table";
 export type SimActuatorMode = "position" | "velocity" | "torque";
 export type SimProgramUnit = "deg" | "mm" | "rad" | "m" | "deg/s" | "mm/s" | "rad/s" | "m/s" | "nm" | "n";
@@ -86,6 +87,8 @@ export interface SimConfig {
   joint_armature: number;
   /** Collision geometry mode: `"mesh"`, `"box"`, or `"auto"` (default `"auto"`). */
   collision_mode: SimCollisionMode;
+  /** How disconnected unmated parts behave: `"auto"` (free up to 24 roots, fixed above), `"fixed"`, or `"free"`. */
+  unmated_mode?: SimUnmatedMode;
   /** Default simulation duration in seconds (default `4.0`). */
   duration: number;
 }
@@ -293,6 +296,7 @@ export const DEFAULT_SIM_CONFIG: SimConfig = {
   joint_damping: 0.2,
   joint_armature: 0.01,
   collision_mode: "auto",
+  unmated_mode: "auto",
   duration: 4.0,
 };
 
@@ -314,6 +318,10 @@ export function normalizeSimConfig(raw?: Partial<SimConfig> | null, base: SimCon
   const damping = typeof r.joint_damping === "number" && Number.isFinite(r.joint_damping) ? Math.max(0, r.joint_damping) : base.joint_damping;
   const armature = typeof r.joint_armature === "number" && Number.isFinite(r.joint_armature) ? Math.max(0, r.joint_armature) : base.joint_armature;
   const colMode: SimCollisionMode = r.collision_mode === "mesh" || r.collision_mode === "box" || r.collision_mode === "auto" ? r.collision_mode : base.collision_mode;
+  const unmatedMode: SimUnmatedMode =
+    r.unmated_mode === "auto" || r.unmated_mode === "fixed" || r.unmated_mode === "free"
+      ? r.unmated_mode
+      : (base.unmated_mode ?? "auto");
   const ff = vec3Or(r.floor_friction, base.floor_friction);
   return {
     assembly_tab: typeof r.assembly_tab === "string" ? r.assembly_tab : base.assembly_tab,
@@ -326,6 +334,7 @@ export function normalizeSimConfig(raw?: Partial<SimConfig> | null, base: SimCon
     joint_damping: damping,
     joint_armature: armature,
     collision_mode: colMode,
+    unmated_mode: unmatedMode,
     duration: dur,
   };
 }
@@ -538,6 +547,326 @@ export function writeMultiMeshBinaryStl(
   return new Uint8Array(buf);
 }
 
+// ------------------------------------------------------------------ 3D convex hull & mesh deduplication (pure TS)
+
+export interface ConvexHull3D {
+  positionsM: Float32Array;
+  indices: Uint32Array;
+  triangles: number;
+  vertices: number;
+}
+
+const SUPPORT_DIR_CACHE = new Map<number, Float64Array>();
+
+/** Unit directions on S²: all 26 axis/edge/corner extremes + N Fibonacci-sphere points. */
+function supportDirections(fibCount: number): Float64Array {
+  const cached = SUPPORT_DIR_CACHE.get(fibCount);
+  if (cached) return cached;
+  const dirs: number[] = [];
+  // 6 cardinal axes (±X, ±Y, ±Z), 12 edge diagonals, 8 octant corners -> guarantees exact AABB & bevels.
+  for (let x = -1; x <= 1; x++) {
+    for (let y = -1; y <= 1; y++) {
+      for (let z = -1; z <= 1; z++) {
+        if (x === 0 && y === 0 && z === 0) continue;
+        const len = Math.hypot(x, y, z);
+        dirs.push(x / len, y / len, z / len);
+      }
+    }
+  }
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < fibCount; i++) {
+    const y = 1 - (2 * (i + 0.5)) / fibCount;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const th = golden * i;
+    dirs.push(Math.cos(th) * r, y, Math.sin(th) * r);
+  }
+  const out = Float64Array.from(dirs);
+  SUPPORT_DIR_CACHE.set(fibCount, out);
+  return out;
+}
+
+/**
+ * Compute a watertight, outward-oriented 3D convex hull of a CAD triangle mesh.
+ *
+ * - For meshes with ≤ `maxExactVerts` unique vertices (boxes, brackets, prisms),
+ *   returns the 100% lossless exact convex hull.
+ * - For densely tessellated curved CAD parts (fillets, wheels, gears, threads),
+ *   extracts real CAD support vertices along 26 cardinal/diagonal/corner axes plus
+ *   `fibDirs` Fibonacci-sphere directions (zero outer-dimension shrinkage, < 0.5%
+ *   curved chord error) and builds the exact watertight 3D hull over those vertices.
+ * - Returns `null` for degenerate, flat, or coplanar meshes so callers fall back
+ *   cleanly to an exact oriented bounding box `<geom type="box"/>`.
+ */
+export function computeConvexHull3D(
+  positions: ArrayLike<number>,
+  scale = 0.001,
+  options: { maxExactVerts?: number; fibDirs?: number } = {},
+): ConvexHull3D | null {
+  const nv = Math.floor(positions.length / 3);
+  if (nv < 4) return null;
+
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < nv; i++) {
+    const x = positions[i * 3] * scale;
+    const y = positions[i * 3 + 1] * scale;
+    const z = positions[i * 3 + 2] * scale;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+  }
+  if (!Number.isFinite(minX)) return null;
+  const diag = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ);
+  if (diag < 1e-6) return null;
+
+  // Deduplicate vertices on a fine 1e-4*diag grid to collapse CAD seam duplicates.
+  const cell = diag * 1e-4;
+  const invCell = 1 / cell;
+  const seen = new Map<string, number>();
+  const uniq: number[] = [];
+  for (let i = 0; i < nv; i++) {
+    const x = positions[i * 3] * scale;
+    const y = positions[i * 3 + 1] * scale;
+    const z = positions[i * 3 + 2] * scale;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    const k = `${Math.round((x - minX) * invCell)},${Math.round((y - minY) * invCell)},${Math.round((z - minZ) * invCell)}`;
+    if (!seen.has(k)) {
+      seen.set(k, uniq.length / 3);
+      uniq.push(x, y, z);
+    }
+  }
+  const nUniq = uniq.length / 3;
+  if (nUniq < 4) return null;
+
+  const maxExactVerts = options.maxExactVerts ?? 256;
+  const fibDirs = options.fibDirs ?? 256;
+  let pts: Float64Array;
+  if (nUniq <= maxExactVerts) {
+    pts = Float64Array.from(uniq);
+  } else {
+    const dirs = supportDirections(fibDirs);
+    const nDirs = dirs.length / 3;
+    const picked = new Set<number>();
+    for (let d = 0; d < nDirs; d++) {
+      const dx = dirs[d * 3], dy = dirs[d * 3 + 1], dz = dirs[d * 3 + 2];
+      let bestI = 0;
+      let bestDot = -Infinity;
+      for (let i = 0; i < nUniq; i++) {
+        const dot = uniq[i * 3] * dx + uniq[i * 3 + 1] * dy + uniq[i * 3 + 2] * dz;
+        if (dot > bestDot) {
+          bestDot = dot;
+          bestI = i;
+        }
+      }
+      picked.add(bestI);
+    }
+    const sel: number[] = [];
+    for (const idx of picked) sel.push(uniq[idx * 3], uniq[idx * 3 + 1], uniq[idx * 3 + 2]);
+    pts = Float64Array.from(sel);
+  }
+
+  const nPts = pts.length / 3;
+  if (nPts < 4) return null;
+  const eps = diag * 1e-5;
+  const areaEps = eps * eps;
+
+  // 1. Seed non-degenerate tetrahedron (maximally separated points).
+  let i0 = 0, i1 = 0;
+  for (let i = 1; i < nPts; i++) {
+    if (pts[i * 3] < pts[i0 * 3]) i0 = i;
+    if (pts[i * 3] > pts[i1 * 3]) i1 = i;
+  }
+  const distSq = (a: number, b: number) => {
+    const dx = pts[a * 3] - pts[b * 3], dy = pts[a * 3 + 1] - pts[b * 3 + 1], dz = pts[a * 3 + 2] - pts[b * 3 + 2];
+    return dx * dx + dy * dy + dz * dz;
+  };
+  if (i0 === i1 || distSq(i0, i1) < areaEps) {
+    let bestD = -1;
+    for (let i = 0; i < nPts; i++) {
+      const d = distSq(i0, i);
+      if (d > bestD) { bestD = d; i1 = i; }
+    }
+    if (bestD < areaEps) return null;
+  }
+
+  // i2: farthest from line (i0, i1)
+  const lx = pts[i1 * 3] - pts[i0 * 3], ly = pts[i1 * 3 + 1] - pts[i0 * 3 + 1], lz = pts[i1 * 3 + 2] - pts[i0 * 3 + 2];
+  const lLen = Math.hypot(lx, ly, lz);
+  if (lLen < eps) return null;
+  let i2 = -1, bestLineD = -1;
+  for (let i = 0; i < nPts; i++) {
+    if (i === i0 || i === i1) continue;
+    const vx = pts[i * 3] - pts[i0 * 3], vy = pts[i * 3 + 1] - pts[i0 * 3 + 1], vz = pts[i * 3 + 2] - pts[i0 * 3 + 2];
+    const cx = ly * vz - lz * vy, cy = lz * vx - lx * vz, cz = lx * vy - ly * vx;
+    const d = Math.hypot(cx, cy, cz) / lLen;
+    if (d > bestLineD) { bestLineD = d; i2 = i; }
+  }
+  if (i2 < 0 || bestLineD < eps) return null;
+
+  // i3: farthest from plane (i0, i1, i2)
+  const ax = pts[i0 * 3], ay = pts[i0 * 3 + 1], az = pts[i0 * 3 + 2];
+  const ux = pts[i1 * 3] - ax, uy = pts[i1 * 3 + 1] - ay, uz = pts[i1 * 3 + 2] - az;
+  const wx = pts[i2 * 3] - ax, wy = pts[i2 * 3 + 1] - ay, wz = pts[i2 * 3 + 2] - az;
+  const pnx = uy * wz - uz * wy, pny = uz * wx - ux * wz, pnz = ux * wy - uy * wx;
+  const pnLen = Math.hypot(pnx, pny, pnz);
+  if (pnLen < areaEps) return null;
+  let i3 = -1, bestPlaneD = -1;
+  for (let i = 0; i < nPts; i++) {
+    if (i === i0 || i === i1 || i === i2) continue;
+    const d = Math.abs((pts[i * 3] - ax) * pnx + (pts[i * 3 + 1] - ay) * pny + (pts[i * 3 + 2] - az) * pnz) / pnLen;
+    if (d > bestPlaneD) { bestPlaneD = d; i3 = i; }
+  }
+  if (i3 < 0 || bestPlaneD < eps) return null;
+
+  // Strictly interior point (invariant: remains inside convex hull at every insertion).
+  const cx = (pts[i0 * 3] + pts[i1 * 3] + pts[i2 * 3] + pts[i3 * 3]) * 0.25;
+  const cy = (pts[i0 * 3 + 1] + pts[i1 * 3 + 1] + pts[i2 * 3 + 1] + pts[i3 * 3 + 1]) * 0.25;
+  const cz = (pts[i0 * 3 + 2] + pts[i1 * 3 + 2] + pts[i2 * 3 + 2] + pts[i3 * 3 + 2]) * 0.25;
+
+  interface HullFace {
+    a: number;
+    b: number;
+    c: number;
+    nx: number;
+    ny: number;
+    nz: number;
+  }
+
+  const makeOutwardFace = (a: number, b: number, c: number, allowFlip: boolean): HullFace | null => {
+    const x0 = pts[a * 3], y0 = pts[a * 3 + 1], z0 = pts[a * 3 + 2];
+    const ex = pts[b * 3] - x0, ey = pts[b * 3 + 1] - y0, ez = pts[b * 3 + 2] - z0;
+    const fx = pts[c * 3] - x0, fy = pts[c * 3 + 1] - y0, fz = pts[c * 3 + 2] - z0;
+    let nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx;
+    const len = Math.hypot(nx, ny, nz);
+    if (len < areaEps) return null;
+    nx /= len; ny /= len; nz /= len;
+    const dotC = nx * (cx - x0) + ny * (cy - y0) + nz * (cz - z0);
+    if (dotC > 0) {
+      if (!allowFlip) return null;
+      return { a, b: c, c: b, nx: -nx, ny: -ny, nz: -nz };
+    }
+    return { a, b, c, nx, ny, nz };
+  };
+
+  let faces: HullFace[] = [];
+  for (const [a, b, c] of [[i0, i1, i2], [i0, i1, i3], [i1, i2, i3], [i2, i0, i3]] as const) {
+    const f = makeOutwardFace(a, b, c, true);
+    if (!f) return null;
+    faces.push(f);
+  }
+
+  // 2. Incremental insertion with strict simple-cycle horizon invariant (manifold-preserving).
+  const seedSet = new Set([i0, i1, i2, i3]);
+  // Order remaining vertices farthest from centroid first so outer envelope settles early.
+  const order: number[] = [];
+  for (let i = 0; i < nPts; i++) if (!seedSet.has(i)) order.push(i);
+  order.sort((a, b) => {
+    const da = (pts[a * 3] - cx) ** 2 + (pts[a * 3 + 1] - cy) ** 2 + (pts[a * 3 + 2] - cz) ** 2;
+    const db = (pts[b * 3] - cx) ** 2 + (pts[b * 3 + 1] - cy) ** 2 + (pts[b * 3 + 2] - cz) ** 2;
+    return db - da;
+  });
+
+  const edgeKey = (u: number, v: number) => u * 65536 + v;
+
+  for (const p of order) {
+    const px = pts[p * 3], py = pts[p * 3 + 1], pz = pts[p * 3 + 2];
+    const visible: HullFace[] = [];
+    const kept: HullFace[] = [];
+    for (const f of faces) {
+      const dist = f.nx * (px - pts[f.a * 3]) + f.ny * (py - pts[f.a * 3 + 1]) + f.nz * (pz - pts[f.a * 3 + 2]);
+      if (dist > eps) visible.push(f);
+      else kept.push(f);
+    }
+    if (!visible.length || !kept.length) continue;
+
+    // Collect directed edges of visible faces; interior edges cancel with their reverse.
+    const visEdges = new Set<number>();
+    for (const f of visible) {
+      visEdges.add(edgeKey(f.a, f.b));
+      visEdges.add(edgeKey(f.b, f.c));
+      visEdges.add(edgeKey(f.c, f.a));
+    }
+    const nextOf = new Map<number, number>();
+    const inCount = new Map<number, number>();
+    let validHorizon = true;
+    let hCount = 0;
+    const horizon: [number, number][] = [];
+    for (const f of visible) {
+      const triEdges: [number, number][] = [[f.a, f.b], [f.b, f.c], [f.c, f.a]];
+      for (const [u, v] of triEdges) {
+        if (!visEdges.has(edgeKey(v, u))) {
+          if (nextOf.has(u)) { validHorizon = false; break; }
+          nextOf.set(u, v);
+          inCount.set(v, (inCount.get(v) ?? 0) + 1);
+          horizon.push([u, v]);
+          hCount++;
+        }
+      }
+      if (!validHorizon) break;
+    }
+    if (!validHorizon || hCount < 3) continue;
+
+    // Verify horizon is a single closed cycle (every vertex has in-degree 1 and one loop visits all edges).
+    for (const c of inCount.values()) {
+      if (c !== 1) { validHorizon = false; break; }
+    }
+    if (!validHorizon) continue;
+    let walked = 0;
+    let cur = horizon[0][0];
+    while (walked < hCount) {
+      const nxt = nextOf.get(cur);
+      if (nxt === undefined) { validHorizon = false; break; }
+      cur = nxt;
+      walked++;
+    }
+    if (!validHorizon || cur !== horizon[0][0]) continue;
+
+    const added: HullFace[] = [];
+    for (const [u, v] of horizon) {
+      const nf = makeOutwardFace(u, v, p, false);
+      if (!nf) { validHorizon = false; break; }
+      added.push(nf);
+    }
+    if (!validHorizon) continue;
+    faces = kept.concat(added);
+  }
+
+  if (faces.length < 4) return null;
+
+  // 3. Compact referenced hull vertices and verify positive volume.
+  const remap = new Map<number, number>();
+  const outPos: number[] = [];
+  const outIdx = new Uint32Array(faces.length * 3);
+  let vol6 = 0;
+  const idxOf = (v: number): number => {
+    let r = remap.get(v);
+    if (r === undefined) {
+      r = outPos.length / 3;
+      remap.set(v, r);
+      outPos.push(pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2]);
+    }
+    return r;
+  };
+  for (let i = 0; i < faces.length; i++) {
+    const f = faces[i];
+    outIdx[i * 3] = idxOf(f.a);
+    outIdx[i * 3 + 1] = idxOf(f.b);
+    outIdx[i * 3 + 2] = idxOf(f.c);
+    const ax0 = pts[f.a * 3] - cx, ay0 = pts[f.a * 3 + 1] - cy, az0 = pts[f.a * 3 + 2] - cz;
+    const bx0 = pts[f.b * 3] - cx, by0 = pts[f.b * 3 + 1] - cy, bz0 = pts[f.b * 3 + 2] - cz;
+    const cx0 = pts[f.c * 3] - cx, cy0 = pts[f.c * 3 + 1] - cy, cz0 = pts[f.c * 3 + 2] - cz;
+    vol6 += ax0 * (by0 * cz0 - bz0 * cy0) + ay0 * (bz0 * cx0 - bx0 * cz0) + az0 * (bx0 * cy0 - by0 * cx0);
+  }
+  if (!(vol6 > 1e-12)) return null;
+
+  return {
+    positionsM: Float32Array.from(outPos),
+    indices: outIdx,
+    triangles: faces.length,
+    vertices: outPos.length / 3,
+  };
+}
+
 // ------------------------------------------------------------------ symmetric 3×3 eigen & mesh inertia (pure TS)
 
 export type T9 = [number, number, number, number, number, number, number, number, number];
@@ -738,20 +1067,26 @@ export function computeMeshInertia(
   const o: Vec3 = nv > 0 && Number.isFinite(lo[0]) ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2] : [0, 0, 0];
   const corners = indices ? indices.length : nv;
   const triangles = Math.floor(corners / 3);
+  const checkEdgeManifold = triangles > 0 && triangles <= 25_000;
 
-  const ids = new Map<string, number>();
-  const weld = new Uint32Array(nv);
-  for (let i = 0; i < nv; i++) {
-    const k = weldKey(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
-    let id = ids.get(k);
-    if (id === undefined) { id = ids.size; ids.set(k, id); }
-    weld[i] = id;
+  let nw = 1;
+  let weld: Uint32Array | null = null;
+  let edges: Map<number, number> | null = null;
+  if (checkEdgeManifold) {
+    const ids = new Map<string, number>();
+    weld = new Uint32Array(nv);
+    for (let i = 0; i < nv; i++) {
+      const k = weldKey(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+      let id = ids.get(k);
+      if (id === undefined) { id = ids.size; ids.set(k, id); }
+      weld[i] = id;
+    }
+    nw = ids.size || 1;
+    edges = new Map<number, number>();
   }
-  const nw = ids.size || 1;
-  const edges = new Map<number, number>();
   const addEdge = (a: number, b: number) => {
     const key = a * nw + b;
-    edges.set(key, (edges.get(key) ?? 0) + 1);
+    edges!.set(key, (edges!.get(key) ?? 0) + 1);
   };
 
   let V = 0;
@@ -762,9 +1097,11 @@ export function computeMeshInertia(
     const ib = indices ? indices[t * 3 + 1] : t * 3 + 1;
     const ic = indices ? indices[t * 3 + 2] : t * 3 + 2;
     if (ia >= nv || ib >= nv || ic >= nv) continue;
-    const wa = weld[ia], wb = weld[ib], wc = weld[ic];
-    if (wa !== wb && wb !== wc && wa !== wc) {
-      addEdge(wa, wb); addEdge(wb, wc); addEdge(wc, wa);
+    if (weld && edges) {
+      const wa = weld[ia], wb = weld[ib], wc = weld[ic];
+      if (wa !== wb && wb !== wc && wa !== wc) {
+        addEdge(wa, wb); addEdge(wb, wc); addEdge(wc, wa);
+      }
     }
     const a = [P[ia * 3] - o[0], P[ia * 3 + 1] - o[1], P[ia * 3 + 2] - o[2]];
     const b = [P[ib * 3] - o[0], P[ib * 3 + 1] - o[1], P[ib * 3 + 2] - o[2]];
@@ -781,7 +1118,7 @@ export function computeMeshInertia(
   }
 
   let openMesh = triangles === 0;
-  if (!openMesh) {
+  if (!openMesh && edges) {
     for (const [key, cnt] of edges) {
       const a = Math.floor(key / nw), b = key - a * nw;
       if ((edges.get(b * nw + a) ?? 0) !== cnt) { openMesh = true; break; }
@@ -1398,6 +1735,12 @@ export interface SimCompileOptions {
   drives?: Record<string, Drive> | readonly Drive[];
   couplings?: readonly { joint: string; leader: string; multiplier: number; offset?: number }[];
   defaultDensity?: number;
+  /**
+   * When `false`, skips serializing full-resolution visual export STLs (`meshFiles` / `meshes`)
+   * while still compiling exact inertias, `runnableXml`, and `workerMeshFiles` (3D convex hulls).
+   * Ideal for interactive browser simulation; keep `true` (default) for `.mjz` / MuJoCo Live export.
+   */
+  includeExportMeshes?: boolean;
 }
 
 export interface SimBodyMapEntry {
@@ -1455,13 +1798,30 @@ export interface SimMeshAsset {
   bodyName: string;
 }
 
+export interface SimCompileStats {
+  /** Number of unique deduplicated STL assets emitted for `.mjz` / MuJoCo Live export. */
+  uniqueExportMeshes: number;
+  /** Number of unique deduplicated convex-hull STL assets emitted for the in-browser/MCP physics worker. */
+  uniqueWorkerMeshes: number;
+  /** Total source CAD triangles across all live assembly instances before deduplication/hulling. */
+  rawTriangles: number;
+  /** Total triangles across unique worker physics STL assets. */
+  workerTriangles: number;
+  /** Number of fastened-mate pairs fused into single rigid links. */
+  fastenedMergedCount: number;
+  /** Number of disconnected unmated parts kept fixed to prevent solver explosion. */
+  unmatedFixedCount: number;
+}
+
 export interface SimCompileOutput {
   robotXml: string;
   sceneXml: string;
-  /** Single self-contained MuJoCo XML (no `<include>`), ready for in-memory WASM runners. */
+  /** Single self-contained MuJoCo XML (no `<include>`), lean and optimized for in-memory WASM runners. */
   runnableXml: string;
-  /** Binary STL bytes keyed by filename (e.g. `"base_link.stl"`). */
+  /** Deduplicated binary STL bytes for `.mjz` export & external viewers, keyed by filename. */
   meshFiles: Record<string, Uint8Array>;
+  /** Lean deduplicated 3D convex-hull STLs for `runnableXml` (empty in `"box"` mode). */
+  workerMeshFiles: Record<string, Uint8Array>;
   meshes: SimMeshAsset[];
   bodyMap: SimBodyMapEntry[];
   jointMap: SimJointMapEntry[];
@@ -1471,6 +1831,7 @@ export interface SimCompileOutput {
   hasMobileDrive: boolean;
   warnings: string[];
   checks: { name: string; ok: boolean; detail: string }[];
+  stats: SimCompileStats;
 }
 
 const HALF_TURN_X: M16 = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1];
@@ -1601,6 +1962,150 @@ function findProgramForJoint(
   );
 }
 
+const SIM_AUTO_UNMATED_FREE_LIMIT = 24;
+
+function det3(m: M16): number {
+  return (
+    m[0] * (m[5] * m[10] - m[6] * m[9]) -
+    m[1] * (m[4] * m[10] - m[6] * m[8]) +
+    m[2] * (m[4] * m[9] - m[5] * m[8])
+  );
+}
+
+/** Deterministic part-geometry deduplication key (canonical CAD source + fast vertex fingerprint). */
+function meshDedupKey(inst: Instance, pm: SimPartMesh): string {
+  const P = pm.positions;
+  const I = pm.indices;
+  const nv = Math.floor(P.length / 3);
+  const ni = I ? I.length : 0;
+  let h = 2166136261 >>> 0;
+  const mix = (n: number) => {
+    const q = Number.isFinite(n) ? Math.round(n * 100) : 0;
+    h ^= q & 0xff; h = Math.imul(h, 16777619) >>> 0;
+    h ^= (q >>> 8) & 0xff; h = Math.imul(h, 16777619) >>> 0;
+    h ^= (q >>> 16) & 0xff; h = Math.imul(h, 16777619) >>> 0;
+  };
+  const step = Math.max(1, Math.floor(nv / 16));
+  for (let i = 0; i < nv; i += step) {
+    mix(P[i * 3]); mix(P[i * 3 + 1]); mix(P[i * 3 + 2]);
+  }
+  if (nv > 0) {
+    const last = (nv - 1) * 3;
+    mix(P[last]); mix(P[last + 1]); mix(P[last + 2]);
+  }
+  const src = inst.source;
+  return `${src.document ?? ""}|${src.version ?? ""}|${src.tab}|${src.part}|${src.configuration ?? ""}|${nv}|${ni}|${h.toString(16)}`;
+}
+
+/**
+ * Group live assembly instances into true rigid links:
+ * 1. Explicit rigid groups (`assembly.groups`),
+ * 2. Solo instances,
+ * 3. Fastened-mate fusion (parts connected by non-suppressed `fastened` mates have 0 relative DoFs
+ *    and behave as one rigid body — eliminating redundant bodies & spurious sibling fastener contacts
+ *    while preserving per-part collision geoms and exact combined parallel-axis inertia).
+ */
+function buildRigidLinks(assembly: AssemblyData): {
+  liveInstances: Instance[];
+  linkOf: Map<string, string>;
+  linksMap: Map<string, LinkDef>;
+  linkOrder: string[];
+  fastenedMergedCount: number;
+} {
+  const liveInstances = Object.values(assembly.instances).filter((i) => !i.suppressed);
+  const baseLinkOf = new Map<string, string>();
+  const baseLinks = new Map<string, LinkDef>();
+  const baseOrder: string[] = [];
+
+  type RawGroup = { id: string; name?: string; instances?: string[]; suppressed?: boolean };
+  for (const g of Object.values(assembly.groups ?? {}) as RawGroup[]) {
+    if (!g || g.suppressed || !Array.isArray(g.instances)) continue;
+    const members = liveInstances.filter((i) => g.instances!.includes(i.id) && !baseLinkOf.has(i.id));
+    if (!members.length) continue;
+    for (const inst of members) baseLinkOf.set(inst.id, g.id);
+    baseLinks.set(g.id, {
+      id: g.id,
+      name: g.name || members[0].name,
+      instances: members,
+      fixed: members.some((i) => i.fixed),
+    });
+    baseOrder.push(g.id);
+  }
+  for (const inst of liveInstances) {
+    if (baseLinkOf.has(inst.id)) continue;
+    const lid = `solo:${inst.id}`;
+    baseLinkOf.set(inst.id, lid);
+    baseLinks.set(lid, {
+      id: lid,
+      name: inst.name.replace(/ <(\d+)>$/, " ($1)"),
+      instances: [inst],
+      fixed: inst.fixed,
+    });
+    baseOrder.push(lid);
+  }
+
+  // Merge links connected by non-suppressed `fastened` mates into single rigid links.
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+    let c = x;
+    while (c !== r) {
+      const n = parent.get(c) ?? r;
+      parent.set(c, r);
+      c = n;
+    }
+    return r;
+  };
+  const rankIdx = new Map<string, number>(baseOrder.map((id, idx) => [id, idx]));
+  let fastenedMergedCount = 0;
+
+  for (const m of Object.values(assembly.mates ?? {})) {
+    if (m.suppressed || m.kind !== "fastened") continue;
+    const ca = assembly.connectors[m.a];
+    const cb = assembly.connectors[m.b];
+    if (!ca || !cb) continue;
+    const la = baseLinkOf.get(ca.instance);
+    const lb = baseLinkOf.get(cb.instance);
+    if (!la || !lb) continue;
+    const ra = find(la), rb = find(lb);
+    if (ra === rb) continue;
+    // Prefer fixed link as canonical representative, then earlier linkOrder for deterministic naming.
+    const fa = baseLinks.get(ra)!.fixed;
+    const fb = baseLinks.get(rb)!.fixed;
+    const keepA = fa !== fb ? fa : (rankIdx.get(ra) ?? 0) <= (rankIdx.get(rb) ?? 0);
+    if (keepA) parent.set(rb, ra);
+    else parent.set(ra, rb);
+    fastenedMergedCount++;
+  }
+
+  if (fastenedMergedCount === 0) {
+    return { liveInstances, linkOf: baseLinkOf, linksMap: baseLinks, linkOrder: baseOrder, fastenedMergedCount: 0 };
+  }
+
+  const linkOf = new Map<string, string>();
+  const linksMap = new Map<string, LinkDef>();
+  const linkOrder: string[] = [];
+  for (const id of baseOrder) {
+    const rep = find(id);
+    const src = baseLinks.get(id)!;
+    let dst = linksMap.get(rep);
+    if (!dst) {
+      const repDef = baseLinks.get(rep)!;
+      dst = { id: rep, name: repDef.name, instances: [], fixed: repDef.fixed };
+      linksMap.set(rep, dst);
+      linkOrder.push(rep);
+    }
+    dst.fixed = dst.fixed || src.fixed;
+    for (const inst of src.instances) {
+      dst.instances.push(inst);
+      linkOf.set(inst.id, rep);
+    }
+  }
+
+  return { liveInstances, linkOf, linksMap, linkOrder, fastenedMergedCount };
+}
+
 /**
  * Compile an assembly, its part meshes, simulation configuration, scene props,
  * and joint programs into MuJoCo MJCF (`robot.xml`, `scene.xml`, self-contained
@@ -1633,38 +2138,8 @@ export function compileAssemblyToMjcf(
   const wheelByMate = new Map((liveDrive?.wheels ?? []).map((w) => [w.mate, w]));
   const steerByMate = new Map((liveDrive?.wheels ?? []).filter((w) => w.steer_mate).map((w) => [w.steer_mate!, w]));
 
-  // 1. Group live instances into links (rigid groups + solo instances).
-  const liveInstances = Object.values(assembly.instances).filter((i) => !i.suppressed);
-  const linkOf = new Map<string, string>();
-  const linksMap = new Map<string, LinkDef>();
-  const linkOrder: string[] = [];
-
-  type RawGroup = { id: string; name?: string; instances?: string[]; suppressed?: boolean };
-  for (const g of Object.values(assembly.groups ?? {}) as RawGroup[]) {
-    if (!g || g.suppressed || !Array.isArray(g.instances)) continue;
-    const members = liveInstances.filter((i) => g.instances!.includes(i.id) && !linkOf.has(i.id));
-    if (!members.length) continue;
-    for (const inst of members) linkOf.set(inst.id, g.id);
-    linksMap.set(g.id, {
-      id: g.id,
-      name: g.name || members[0].name,
-      instances: members,
-      fixed: members.some((i) => i.fixed),
-    });
-    linkOrder.push(g.id);
-  }
-  for (const inst of liveInstances) {
-    if (linkOf.has(inst.id)) continue;
-    const lid = `solo:${inst.id}`;
-    linkOf.set(inst.id, lid);
-    linksMap.set(lid, {
-      id: lid,
-      name: inst.name.replace(/ <(\d+)>$/, " ($1)"),
-      instances: [inst],
-      fixed: inst.fixed,
-    });
-    linkOrder.push(lid);
-  }
+  // 1. Group live instances into rigid links (rigid groups + fastened-mate fusion + solo instances).
+  const { liveInstances, linkOf, linksMap, linkOrder, fastenedMergedCount } = buildRigidLinks(assembly);
 
   // 2. Collect usable joints from mates.
   const solveValues = new Map<string, number>();
@@ -1730,6 +2205,7 @@ export function compileAssemblyToMjcf(
   interface ComponentTree {
     root: string;
     floating: boolean;
+    fixedByAssembly: boolean;
     edges: TreeEdge[];
     nodes: string[];
   }
@@ -1755,7 +2231,7 @@ export function compileAssemblyToMjcf(
     const floating = isPrimary
       ? config.floating_base
       : !compFixed || config.floating_base;
-    components.push({ root: rootId, floating, edges, nodes });
+    components.push({ root: rootId, floating, fixedByAssembly: compFixed, edges, nodes });
   };
 
   if (primaryRoot) bfsComponent(primaryRoot, true);
@@ -1766,6 +2242,28 @@ export function compileAssemblyToMjcf(
       const cid = ufFind(id);
       const compFixedRoot = linkOrder.find((x) => !visited.has(x) && ufFind(x) === cid && linksMap.get(x)!.fixed);
       bfsComponent(compFixedRoot ?? id, false);
+    }
+  }
+
+  // Guard large imported assemblies with dozens/hundreds of unmated parts from spawning
+  // hundreds of 6-DOF freejoints (O(nv²) solver RAM + initial overlap explosion).
+  const unmatedMode: SimUnmatedMode = config.unmated_mode ?? "auto";
+  const looseSecondary = components.filter((c, idx) => idx > 0 && c.edges.length === 0 && !c.fixedByAssembly);
+  let unmatedFixedCount = 0;
+  const fixLooseUnmated =
+    unmatedMode === "fixed" ||
+    (unmatedMode === "auto" && looseSecondary.length > SIM_AUTO_UNMATED_FREE_LIMIT);
+  if (fixLooseUnmated) {
+    for (const c of looseSecondary) {
+      if (c.floating) {
+        c.floating = false;
+        unmatedFixedCount++;
+      }
+    }
+    if (unmatedMode === "auto" && unmatedFixedCount > 0) {
+      warnings.push(
+        `${unmatedFixedCount} unmated parts were kept fixed to prevent solver explosion (${unmatedFixedCount * 6} loose DoFs). Mate moving parts or switch Unmated parts → Dynamic in Physics world.`,
+      );
     }
   }
 
@@ -1827,20 +2325,118 @@ export function compileAssemblyToMjcf(
     }
   }
 
-  // 6. Build per-link inertia, meshes (binary STL in metres), collision geoms, and bodyMap.
+  // 6. Build per-link exact inertia, deduplicated part meshes (for export) & lean 3D convex-hull
+  //    worker collision meshes (for runnableXml / WASM worker), and bodyMap.
   const meshAssets: SimMeshAsset[] = [];
   const meshFiles: Record<string, Uint8Array> = {};
   const assetXmlLines: string[] = [];
-  const seenAssets = new Set<string>();
-  const registerMeshAsset = (filename: string, data: Uint8Array, triangles: number, bodyName: string): string => {
-    const meshName = filename.replace(/\.stl$/, "");
-    if (!seenAssets.has(meshName)) {
-      seenAssets.add(meshName);
+  const seenExportAssets = new Set<string>();
+  const nameExportAsset = uniqueNamer();
+
+  const workerMeshFiles: Record<string, Uint8Array> = {};
+  const workerAssetXmlLines: string[] = [];
+  const seenWorkerAssets = new Set<string>();
+  const nameWorkerAsset = uniqueNamer();
+  let rawTriangles = 0;
+  let workerTriangles = 0;
+
+  // Estimate unique source part count to select adaptive convex-hull direction budget
+  // (keeps full high-fidelity 282-dir hulls up to 80 unique parts, 154-dir hulls for 81+ unique parts).
+  const uniquePartKeys = new Set<string>();
+  for (const inst of liveInstances) {
+    const pm = partMeshes.get(inst.id);
+    if (pm && triCountOf(pm.positions, pm.indices) > 0) uniquePartKeys.add(meshDedupKey(inst, pm));
+  }
+  const hullFibDirs = uniquePartKeys.size > 80 ? 128 : 256;
+
+  const registerExportMeshAsset = (baseName: string, data: Uint8Array, triangles: number, bodyName: string): string => {
+    const meshName = nameExportAsset(mjcfName(baseName, "mesh"));
+    const filename = `${meshName}.stl`;
+    if (!seenExportAssets.has(meshName)) {
+      seenExportAssets.add(meshName);
       meshFiles[filename] = data;
       meshAssets.push({ filename, path: `meshes/${filename}`, data, triangles, bodyName });
       assetXmlLines.push(`    <mesh name="${attr(meshName)}" file="${attr(filename)}" inertia="convex"/>`);
     }
     return meshName;
+  };
+
+  const registerWorkerMeshAsset = (baseName: string, data: Uint8Array, triangles: number): string => {
+    const meshName = nameWorkerAsset(mjcfName(baseName, "hull"));
+    const filename = `${meshName}.stl`;
+    if (!seenWorkerAssets.has(meshName)) {
+      seenWorkerAssets.add(meshName);
+      workerMeshFiles[filename] = data;
+      workerTriangles += triangles;
+      workerAssetXmlLines.push(`    <mesh name="${attr(meshName)}" file="${attr(filename)}" maxhullvert="128"/>`);
+    }
+    return meshName;
+  };
+
+  // Deduplication caches keyed by `meshDedupKey(inst, pm)` (part-local metres, reused across identical instances).
+  const includeExportMeshes = options.includeExportMeshes !== false;
+  const exportPartCache = new Map<string, string[]>();
+  const workerPartCache = new Map<string, string | null>();
+  const localInertiaCache = new Map<string, MeshInertiaResult>();
+
+  const getOrCreateExportPartMeshes = (key: string, pm: SimPartMesh, hintName: string, bodyName: string): string[] => {
+    if (!includeExportMeshes) return [];
+    const hit = exportPartCache.get(key);
+    if (hit) return hit;
+    const nv = Math.floor(pm.positions.length / 3);
+    const posM = new Float32Array(nv * 3);
+    for (let i = 0; i < nv * 3; i++) posM[i] = pm.positions[i] * 0.001;
+    const idxArr = pm.indices ? (pm.indices instanceof Uint32Array ? pm.indices : Uint32Array.from(pm.indices)) : null;
+    const tris = triCountOf(pm.positions, pm.indices);
+    const chunks = splitMeshChunks([{ positions: posM, indices: idxArr, triangles: tris }], SIM_MJCF_MAX_FACES);
+    const names = chunks.map((chunk, idx) => {
+      const cTris = chunk.reduce((s, m) => s + m.triangles, 0);
+      const base = chunks.length === 1 ? hintName : `${hintName}_p${idx}`;
+      return registerExportMeshAsset(base, writeMultiMeshBinaryStl(chunk, 1), cTris, bodyName);
+    });
+    exportPartCache.set(key, names);
+    return names;
+  };
+
+  const getOrCreateWorkerHullMesh = (key: string, pm: SimPartMesh, hintName: string): string | null => {
+    if (workerPartCache.has(key)) return workerPartCache.get(key)!;
+    const hull = computeConvexHull3D(pm.positions, 0.001, { maxExactVerts: 256, fibDirs: hullFibDirs });
+    if (!hull) {
+      workerPartCache.set(key, null);
+      return null;
+    }
+    const stl = writeBinaryStl(hull.positionsM, hull.indices, 1);
+    const name = registerWorkerMeshAsset(hintName, stl, hull.triangles);
+    workerPartCache.set(key, name);
+    return name;
+  };
+
+  const partLocalBboxMm = (pm: SimPartMesh): { min: Vec3; max: Vec3 } | null => {
+    const nv = Math.floor(pm.positions.length / 3);
+    if (nv > 0) {
+      let lo0 = Infinity, lo1 = Infinity, lo2 = Infinity;
+      let hi0 = -Infinity, hi1 = -Infinity, hi2 = -Infinity;
+      for (let i = 0; i < nv; i++) {
+        const x = pm.positions[i * 3], y = pm.positions[i * 3 + 1], z = pm.positions[i * 3 + 2];
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+        if (x < lo0) lo0 = x; if (y < lo1) lo1 = y; if (z < lo2) lo2 = z;
+        if (x > hi0) hi0 = x; if (y > hi1) hi1 = y; if (z > hi2) hi2 = z;
+      }
+      if (Number.isFinite(lo0)) return { min: [lo0, lo1, lo2], max: [hi0, hi1, hi2] };
+    }
+    if (pm.box) {
+      return {
+        min: [pm.box.min[0], pm.box.min[1], pm.box.min[2]],
+        max: [pm.box.max[0], pm.box.max[1], pm.box.max[2]],
+      };
+    }
+    return null;
+  };
+
+  const poseAttrs = (posM: [number, number, number], quat: [number, number, number, number]): string => {
+    const hasPos = Math.abs(posM[0]) > 1e-9 || Math.abs(posM[1]) > 1e-9 || Math.abs(posM[2]) > 1e-9;
+    const hasQuat = Math.abs(quat[0] - 1) > 1e-7 || Math.abs(quat[1]) > 1e-7 || Math.abs(quat[2]) > 1e-7 || Math.abs(quat[3]) > 1e-7;
+    return `${hasPos ? ` pos="${vecStr(posM)}"` : ""}${hasQuat ? ` quat="${vecStr(quat)}"` : ""}`;
   };
 
   interface CompiledLink {
@@ -1850,6 +2446,7 @@ export function compileAssemblyToMjcf(
     comM: [number, number, number];
     fullinertia: [number, number, number, number, number, number];
     geomLines: string[];
+    workerGeomLines: string[];
     usesCollisionClass: boolean;
     clampedInertia: boolean;
     openMesh: boolean;
@@ -1869,11 +2466,16 @@ export function compileAssemblyToMjcf(
       const toLink = invRigid(F);
       const localTransforms: Record<string, M16> = {};
       const partInertias: { mass: number; com: [number, number, number]; inertia: readonly number[] }[] = [];
-      const linkMeshesM: PlacedMeshM[] = [];
-      const partBoxesLocal: { posM: [number, number, number]; halfSizeM: [number, number, number]; rgba: [number, number, number, number]; name: string }[] = [];
       let primaryRgba: [number, number, number, number] | null = null;
       let linkOpen = false;
       let linkClamped = false;
+
+      const exportVisualGeoms: string[] = [];
+      const exportCollisionGeoms: string[] = [];
+      const workerCollisionGeoms: string[] = [];
+      let usesCollisionClass = config.collision_mode === "box";
+      let hadAnyPartGeom = false;
+      let colIdx = 0;
 
       for (const inst of link.instances) {
         const localM = mulM(toLink, inst.transform);
@@ -1881,58 +2483,181 @@ export function compileAssemblyToMjcf(
         const pm = partMeshes.get(inst.id);
         const rgba = colorToRgba(pm?.color);
         if (!primaryRgba && pm?.color) primaryRgba = rgba;
+        const rgbaStr = vecStr(rgba);
         const rho = pm?.density != null && pm.density > 0 ? pm.density : defaultDensity;
         const triCount = pm ? triCountOf(pm.positions, pm.indices) : 0;
+        rawTriangles += triCount;
+
+        const rigid = det3(localM) > 0.5;
+        const localPosM: [number, number, number] = [localM[3] / 1000, localM[7] / 1000, localM[11] / 1000];
+        const localQuat = quatOfMatrix(localM);
+
+        // Compute exact OBB (rigid transform) or link-frame AABB (mirrored) for box mode & flat-mesh fallback.
+        const computePartBox = (): { posM: [number, number, number]; quat: [number, number, number, number]; halfSizeM: [number, number, number] } | null => {
+          if (!pm) return null;
+          const lb = partLocalBboxMm(pm);
+          if (!lb) return null;
+          if (rigid) {
+            const cMm: Vec3 = [(lb.min[0] + lb.max[0]) * 0.5, (lb.min[1] + lb.max[1]) * 0.5, (lb.min[2] + lb.max[2]) * 0.5];
+            const cLink = applyM(localM, cMm);
+            return {
+              posM: [cLink[0] / 1000, cLink[1] / 1000, cLink[2] / 1000],
+              quat: localQuat,
+              halfSizeM: [
+                Math.max(0.001, (lb.max[0] - lb.min[0]) / 2000),
+                Math.max(0.001, (lb.max[1] - lb.min[1]) / 2000),
+                Math.max(0.001, (lb.max[2] - lb.min[2]) / 2000),
+              ],
+            };
+          }
+          const corners: Vec3[] = [];
+          for (const x of [lb.min[0], lb.max[0]]) {
+            for (const y of [lb.min[1], lb.max[1]]) {
+              for (const z of [lb.min[2], lb.max[2]]) corners.push(applyM(localM, [x, y, z]));
+            }
+          }
+          const lo = [0, 1, 2].map((k) => Math.min(...corners.map((c) => c[k])) / 1000);
+          const hi = [0, 1, 2].map((k) => Math.max(...corners.map((c) => c[k])) / 1000);
+          return {
+            posM: [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5],
+            quat: [1, 0, 0, 0],
+            halfSizeM: [Math.max(0.001, (hi[0] - lo[0]) * 0.5), Math.max(0.001, (hi[1] - lo[1]) * 0.5), Math.max(0.001, (hi[2] - lo[2]) * 0.5)],
+          };
+        };
 
         if (pm && triCount > 0) {
-          const mi = computeMeshInertia(pm.positions, pm.indices, rho, inst.transform, pm.mass_kg);
+          // ALWAYS compute exact mass, COM, and 3×3 inertia from the ORIGINAL full-resolution CAD mesh!
+          // Cache part-local exact inertia per unique (mesh, density, massOverride) for rigid transforms (O(1) rotation/shift).
+          const dKey = meshDedupKey(inst, pm);
+          const worldRigid = det3(inst.transform) > 0.5;
+          let mi: { mass: number; com: [number, number, number]; inertia: readonly number[]; openMesh: boolean; clamped: boolean };
+          if (worldRigid) {
+            const iKey = `${dKey}|${rho}|${pm.mass_kg ?? ""}`;
+            let loc = localInertiaCache.get(iKey);
+            if (!loc) {
+              loc = computeMeshInertia(pm.positions, pm.indices, rho, undefined, pm.mass_kg);
+              localInertiaCache.set(iKey, loc);
+            }
+            const t = inst.transform;
+            const R = [t[0], t[1], t[2], t[4], t[5], t[6], t[8], t[9], t[10]];
+            const comW: [number, number, number] = [
+              R[0] * loc.com[0] + R[1] * loc.com[1] + R[2] * loc.com[2] + t[3] / 1000,
+              R[3] * loc.com[0] + R[4] * loc.com[1] + R[5] * loc.com[2] + t[7] / 1000,
+              R[6] * loc.com[0] + R[7] * loc.com[1] + R[8] * loc.com[2] + t[11] / 1000,
+            ];
+            mi = {
+              mass: loc.mass,
+              com: comW,
+              inertia: rotateTensor3(loc.inertia, R),
+              openMesh: loc.openMesh,
+              clamped: loc.clamped,
+            };
+          } else {
+            mi = computeMeshInertia(pm.positions, pm.indices, rho, inst.transform, pm.mass_kg);
+          }
           partInertias.push({ mass: mi.mass, com: mi.com, inertia: mi.inertia });
           if (mi.openMesh) linkOpen = true;
           if (mi.clamped) linkClamped = true;
+          hadAnyPartGeom = true;
 
-          // Transform vertices into link frame (metres).
-          const nv = Math.floor(pm.positions.length / 3);
-          const posM = new Float32Array(nv * 3);
-          let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-          for (let i = 0; i < nv; i++) {
-            const x = pm.positions[i * 3], y = pm.positions[i * 3 + 1], z = pm.positions[i * 3 + 2];
-            const lx = (localM[0] * x + localM[1] * y + localM[2] * z + localM[3]) / 1000;
-            const ly = (localM[4] * x + localM[5] * y + localM[6] * z + localM[7]) / 1000;
-            const lz = (localM[8] * x + localM[9] * y + localM[10] * z + localM[11]) / 1000;
-            posM[i * 3] = lx; posM[i * 3 + 1] = ly; posM[i * 3 + 2] = lz;
-            if (lx < lo[0]) lo[0] = lx; if (ly < lo[1]) lo[1] = ly; if (lz < lo[2]) lo[2] = lz;
-            if (lx > hi[0]) hi[0] = lx; if (ly > hi[1]) hi[1] = ly; if (lz > hi[2]) hi[2] = lz;
+          const partHint = link.instances.length === 1 ? bName : mjcfName(pm.name || inst.name, bName);
+          let expMeshNames: string[];
+          let wrkMeshName: string | null = null;
+          let gPoseAttr = "";
+
+          if (rigid) {
+            expMeshNames = getOrCreateExportPartMeshes(dKey, pm, partHint, bName);
+            if (config.collision_mode !== "box") {
+              wrkMeshName = getOrCreateWorkerHullMesh(dKey, pm, partHint);
+            }
+            gPoseAttr = poseAttrs(localPosM, localQuat);
+          } else {
+            // Mirrored/scaled instance: bake transform into link-frame mesh (flip winding when det < 0).
+            const nv = Math.floor(pm.positions.length / 3);
+            const posM = new Float32Array(nv * 3);
+            for (let i = 0; i < nv; i++) {
+              const x = pm.positions[i * 3], y = pm.positions[i * 3 + 1], z = pm.positions[i * 3 + 2];
+              posM[i * 3] = (localM[0] * x + localM[1] * y + localM[2] * z + localM[3]) / 1000;
+              posM[i * 3 + 1] = (localM[4] * x + localM[5] * y + localM[6] * z + localM[7]) / 1000;
+              posM[i * 3 + 2] = (localM[8] * x + localM[9] * y + localM[10] * z + localM[11]) / 1000;
+            }
+            let idxArr = pm.indices ? (pm.indices instanceof Uint32Array ? pm.indices.slice() : Uint32Array.from(pm.indices)) : null;
+            if (det3(localM) < 0) {
+              if (idxArr) {
+                for (let t = 0; t + 2 < idxArr.length; t += 3) {
+                  const tmp = idxArr[t + 1]; idxArr[t + 1] = idxArr[t + 2]; idxArr[t + 2] = tmp;
+                }
+              } else {
+                for (let t = 0; t + 8 < posM.length; t += 9) {
+                  for (let k = 0; k < 3; k++) {
+                    const tmp = posM[t + 3 + k]; posM[t + 3 + k] = posM[t + 6 + k]; posM[t + 6 + k] = tmp;
+                  }
+                }
+              }
+            }
+            if (includeExportMeshes) {
+              const chunks = splitMeshChunks([{ positions: posM, indices: idxArr, triangles: triCount }], SIM_MJCF_MAX_FACES);
+              expMeshNames = chunks.map((chunk, idx) => {
+                const cTris = chunk.reduce((s, m) => s + m.triangles, 0);
+                const base = chunks.length === 1 ? `${partHint}_mir` : `${partHint}_mir_p${idx}`;
+                return registerExportMeshAsset(base, writeMultiMeshBinaryStl(chunk, 1), cTris, bName);
+              });
+            } else {
+              expMeshNames = [];
+            }
+            if (config.collision_mode !== "box") {
+              const hull = computeConvexHull3D(posM, 1, { maxExactVerts: 256, fibDirs: hullFibDirs });
+              if (hull) {
+                wrkMeshName = registerWorkerMeshAsset(`${partHint}_mir`, writeBinaryStl(hull.positionsM, hull.indices, 1), hull.triangles);
+              }
+            }
           }
-          const idxArr = pm.indices ? (pm.indices instanceof Uint32Array ? pm.indices : Uint32Array.from(pm.indices)) : null;
-          linkMeshesM.push({ positions: posM, indices: idxArr, triangles: triCount });
-          if (Number.isFinite(lo[0])) {
-            partBoxesLocal.push({
-              posM: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2],
-              halfSizeM: [Math.max(0.001, (hi[0] - lo[0]) / 2), Math.max(0.001, (hi[1] - lo[1]) / 2), Math.max(0.001, (hi[2] - lo[2]) / 2)],
-              rgba,
-              name: inst.name,
-            });
+
+          if (config.collision_mode === "box") {
+            for (const mn of expMeshNames) {
+              exportVisualGeoms.push(`<geom class="visual" mesh="${attr(mn)}"${gPoseAttr} rgba="${rgbaStr}"/>`);
+            }
+            const box = computePartBox();
+            if (box) {
+              const bLine = `<geom name="${attr(bName)}_col_${colIdx}" class="collision" type="box"${poseAttrs(box.posM, box.quat)} size="${vecStr(box.halfSizeM)}" rgba="${rgbaStr}"/>`;
+              exportCollisionGeoms.push(bLine);
+              workerCollisionGeoms.push(bLine);
+              colIdx++;
+            }
+          } else {
+            for (const mn of expMeshNames) {
+              const gName = `${bName}_geom_${colIdx}`;
+              exportCollisionGeoms.push(`<geom name="${attr(gName)}" class="visual_collision" mesh="${attr(mn)}"${gPoseAttr} rgba="${rgbaStr}"/>`);
+              colIdx++;
+            }
+            if (wrkMeshName) {
+              const wName = `${bName}_geom_${workerCollisionGeoms.length}`;
+              workerCollisionGeoms.push(`<geom name="${attr(wName)}" class="visual_collision" mesh="${attr(wrkMeshName)}"${gPoseAttr} rgba="${rgbaStr}"/>`);
+            } else {
+              const box = computePartBox();
+              if (box) {
+                const wName = `${bName}_geom_${workerCollisionGeoms.length}`;
+                workerCollisionGeoms.push(`<geom name="${attr(wName)}" class="visual_collision" type="box"${poseAttrs(box.posM, box.quat)} size="${vecStr(box.halfSizeM)}" rgba="${rgbaStr}"/>`);
+              }
+            }
           }
         } else if (pm?.box) {
           const bi = computeBoxInertia(pm.box, rho, inst.transform, pm.mass_kg);
           partInertias.push({ mass: bi.mass, com: bi.com, inertia: bi.inertia });
           if (bi.clamped) linkClamped = true;
-          const corners: Vec3[] = [];
-          for (const x of [pm.box.min[0], pm.box.max[0]]) {
-            for (const y of [pm.box.min[1], pm.box.max[1]]) {
-              for (const z of [pm.box.min[2], pm.box.max[2]]) {
-                corners.push(applyM(localM, [x, y, z]));
-              }
-            }
+          hadAnyPartGeom = true;
+          if (config.collision_mode === "mesh") {
+            warnings.push(`Link "${bName}" has no triangle mesh for mesh collision mode; falling back to box primitives.`);
           }
-          const lo = [0, 1, 2].map((k) => Math.min(...corners.map((c) => c[k])) / 1000);
-          const hi = [0, 1, 2].map((k) => Math.max(...corners.map((c) => c[k])) / 1000);
-          partBoxesLocal.push({
-            posM: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2],
-            halfSizeM: [Math.max(0.001, (hi[0] - lo[0]) / 2), Math.max(0.001, (hi[1] - lo[1]) / 2), Math.max(0.001, (hi[2] - lo[2]) / 2)],
-            rgba,
-            name: inst.name,
-          });
+          const box = computePartBox();
+          if (box) {
+            const cls = config.collision_mode === "box" ? "collision" : "visual_collision";
+            const gName = config.collision_mode === "box" ? `${bName}_col_${colIdx}` : `${bName}_geom_${colIdx}`;
+            const line = `<geom name="${attr(gName)}" class="${cls}" type="box"${poseAttrs(box.posM, box.quat)} size="${vecStr(box.halfSizeM)}" rgba="${rgbaStr}"/>`;
+            exportCollisionGeoms.push(line);
+            workerCollisionGeoms.push(line);
+            colIdx++;
+          }
         } else {
           warnings.push(`Instance "${inst.name}" in link "${bName}" has no mesh or bounding box; placeholder mass/box used.`);
           linkClamped = true;
@@ -1943,47 +2668,25 @@ export function compileAssemblyToMjcf(
       if (combined.clamped) linkClamped = true;
       if (linkClamped) clampedLinks.push(bName);
 
-      const rgbaStr = vecStr(primaryRgba ?? [0.68, 0.72, 0.78, 1]);
-      const geomLines: string[] = [];
-      let usesCollisionClass = false;
+      const rgbaFallback = vecStr(primaryRgba ?? [0.68, 0.72, 0.78, 1]);
+      // Keep clean `${bName}_geom` name when a link has exactly 1 collision geom (matches existing conventions & tests).
+      if (exportCollisionGeoms.length === 1 && !usesCollisionClass) {
+        exportCollisionGeoms[0] = exportCollisionGeoms[0].replace(`name="${attr(bName)}_geom_0"`, `name="${attr(bName)}_geom"`);
+      }
+      if (workerCollisionGeoms.length === 1 && !usesCollisionClass) {
+        workerCollisionGeoms[0] = workerCollisionGeoms[0].replace(`name="${attr(bName)}_geom_0"`, `name="${attr(bName)}_geom"`);
+      }
 
-      if (linkMeshesM.length > 0) {
-        const chunks = splitMeshChunks(linkMeshesM, SIM_MJCF_MAX_FACES);
-        const meshNames = chunks.map((chunk, idx) => {
-          const fname = chunks.length === 1 ? `${bName}.stl` : `${bName}_part${idx}.stl`;
-          const tris = chunk.reduce((s, m) => s + m.triangles, 0);
-          return registerMeshAsset(fname, writeMultiMeshBinaryStl(chunk, 1), tris, bName);
-        });
-        if (config.collision_mode === "box") {
-          usesCollisionClass = true;
-          for (const mn of meshNames) {
-            geomLines.push(`<geom class="visual" mesh="${attr(mn)}" rgba="${rgbaStr}"/>`);
-          }
-          partBoxesLocal.forEach((b, k) => {
-            geomLines.push(
-              `<geom name="${attr(bName)}_col_${k}" class="collision" type="box" pos="${vecStr(b.posM)}" size="${vecStr(b.halfSizeM)}" rgba="${vecStr(b.rgba)}"/>`,
-            );
-          });
-        } else {
-          // "mesh" or "auto" with STL meshes present
-          for (let k = 0; k < meshNames.length; k++) {
-            const mn = meshNames[k];
-            const gName = meshNames.length === 1 ? `${bName}_geom` : `${bName}_geom_${k}`;
-            geomLines.push(`<geom name="${attr(gName)}" class="visual_collision" mesh="${attr(mn)}" rgba="${rgbaStr}"/>`);
-          }
-        }
-      } else if (partBoxesLocal.length > 0) {
-        if (config.collision_mode === "mesh") {
-          warnings.push(`Link "${bName}" has no triangle mesh for mesh collision mode; falling back to box primitives.`);
-        }
-        partBoxesLocal.forEach((b, k) => {
-          const gName = partBoxesLocal.length === 1 ? `${bName}_geom` : `${bName}_geom_${k}`;
-          geomLines.push(
-            `<geom name="${attr(gName)}" class="visual_collision" type="box" pos="${vecStr(b.posM)}" size="${vecStr(b.halfSizeM)}" rgba="${vecStr(b.rgba)}"/>`,
-          );
-        });
+      let geomLines: string[];
+      let workerGeomLines: string[];
+      if (hadAnyPartGeom && (exportCollisionGeoms.length > 0 || workerCollisionGeoms.length > 0)) {
+        geomLines = [...exportVisualGeoms, ...exportCollisionGeoms];
+        workerGeomLines = workerCollisionGeoms.length > 0 ? workerCollisionGeoms : exportCollisionGeoms;
       } else {
-        geomLines.push(`<geom name="${attr(bName)}_geom" class="visual_collision" type="box" size="0.005 0.005 0.005" rgba="${rgbaStr}"/>`);
+        usesCollisionClass = false;
+        const placeholder = `<geom name="${attr(bName)}_geom" class="visual_collision" type="box" size="0.005 0.005 0.005" rgba="${rgbaFallback}"/>`;
+        geomLines = [placeholder];
+        workerGeomLines = [placeholder];
       }
 
       compiledLinks.set(lid, {
@@ -1993,6 +2696,7 @@ export function compileAssemblyToMjcf(
         comM: combined.com,
         fullinertia: combined.fullinertia,
         geomLines,
+        workerGeomLines,
         usesCollisionClass,
         clampedInertia: linkClamped,
         openMesh: linkOpen,
@@ -2197,7 +2901,14 @@ export function compileAssemblyToMjcf(
   const robotQposInit: number[] = [];
   const contactExcludeLines: string[] = [];
 
-  const emitBodyTree = (linkId: string, depth: number, incoming: CompiledJoint | null, compFloating: boolean, rootLiftM: number): string[] => {
+  const emitBodyTree = (
+    linkId: string,
+    depth: number,
+    incoming: CompiledJoint | null,
+    compFloating: boolean,
+    rootLiftM: number,
+    forWorker: boolean,
+  ): string[] => {
     const cl = compiledLinks.get(linkId)!;
     const pad = "  ".repeat(depth);
     const out: string[] = [];
@@ -2206,12 +2917,12 @@ export function compileAssemblyToMjcf(
       if (incoming.kind === "revolute" || incoming.kind === "continuous") {
         const limAttr = incoming.kind === "revolute" && incoming.range ? ` limited="true" range="${fmt(incoming.range[0])} ${fmt(incoming.range[1])}"` : ` limited="false"`;
         out.push(`${pad}  <joint name="${attr(incoming.jointName)}" type="hinge" axis="0 0 1"${limAttr} actuatorfrcrange="${fmt(-incoming.effort)} ${fmt(incoming.effort)}"/>`);
-        robotQposInit.push(incoming.valueSi);
+        if (!forWorker) robotQposInit.push(incoming.valueSi);
       } else if (incoming.kind === "prismatic" && incoming.range) {
         out.push(`${pad}  <joint name="${attr(incoming.jointName)}" type="slide" axis="0 0 1" limited="true" range="${fmt(incoming.range[0])} ${fmt(incoming.range[1])}" actuatorfrcrange="${fmt(-incoming.effort)} ${fmt(incoming.effort)}"/>`);
-        robotQposInit.push(incoming.valueSi);
+        if (!forWorker) robotQposInit.push(incoming.valueSi);
       }
-      if (cl.usesCollisionClass) {
+      if (!forWorker && cl.usesCollisionClass) {
         contactExcludeLines.push(`    <exclude body1="${attr(incoming.parentBody)}" body2="${attr(cl.bodyName)}"/>`);
       }
     } else {
@@ -2221,22 +2932,24 @@ export function compileAssemblyToMjcf(
       out.push(hasOffset ? `${pad}<body name="${attr(cl.bodyName)}" pos="${vecStr([rx, ry, rz])}">` : `${pad}<body name="${attr(cl.bodyName)}">`);
       if (compFloating) {
         out.push(`${pad}  <freejoint name="${attr(cl.bodyName)}_free"/>`);
-        robotQposInit.push(rx, ry, rz, 1, 0, 0, 0);
+        if (!forWorker) robotQposInit.push(rx, ry, rz, 1, 0, 0, 0);
       }
     }
     out.push(`${pad}  <inertial pos="${vecStr(cl.comM)}" mass="${fmt(cl.mass)}" fullinertia="${vecStr(cl.fullinertia)}"/>`);
-    for (const gl of cl.geomLines) out.push(`${pad}  ${gl}`);
+    for (const gl of forWorker ? cl.workerGeomLines : cl.geomLines) out.push(`${pad}  ${gl}`);
     for (const childEdge of childEdgesByParent.get(linkId) ?? []) {
-      out.push(...emitBodyTree(childEdge.edge.child, depth + 1, childEdge, false, 0));
+      out.push(...emitBodyTree(childEdge.edge.child, depth + 1, childEdge, false, 0, forWorker));
     }
     out.push(`${pad}</body>`);
     return out;
   };
 
   const robotBodyLines: string[] = [];
+  const workerRobotBodyLines: string[] = [];
   for (let ci = 0; ci < components.length; ci++) {
     const comp = components[ci];
-    robotBodyLines.push(...emitBodyTree(comp.root, 2, null, comp.floating, ci === 0 ? groundOffsetM : 0));
+    robotBodyLines.push(...emitBodyTree(comp.root, 2, null, comp.floating, ci === 0 ? groundOffsetM : 0, false));
+    workerRobotBodyLines.push(...emitBodyTree(comp.root, 2, null, comp.floating, ci === 0 ? groundOffsetM : 0, true));
   }
 
   // 9. Build scene props XML & propMap (and track dynamic prop qpos!).
@@ -2389,6 +3102,9 @@ export function compileAssemblyToMjcf(
   const floorGeomLine = config.floor
     ? `    <geom name="floor" type="plane" size="0 0 0.05" friction="${vecStr(config.floor_friction)}" material="groundplane" group="1"/>`
     : null;
+  const workerFloorGeomLine = config.floor
+    ? `    <geom name="floor" type="plane" size="0 0 0.05" friction="${vecStr(config.floor_friction)}" rgba="0.2 0.22 0.25 1" group="1"/>`
+    : null;
   const sceneVisualAssetLines = [
     `    <texture name="skybox" type="skybox" builtin="gradient" rgb1="0.35 0.4 0.48" rgb2="0.08 0.09 0.11" width="512" height="3072"/>`,
     `    <texture name="groundplane" type="2d" builtin="checker" mark="edge" rgb1="0.2 0.22 0.25" rgb2="0.16 0.18 0.21" markrgb="0.5 0.5 0.5" width="300" height="300"/>`,
@@ -2419,27 +3135,18 @@ export function compileAssemblyToMjcf(
     "",
   ].join("\n");
 
-  // Single self-contained runnableXml (no <include>, ideal for in-memory MuJoCo WASM)
+  // Single self-contained runnableXml (no <include>, no visual textures/meshes — optimized for headless MuJoCo WASM)
   const runnableXml = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    xmlComment("Generated by Thrivima Physics Simulation (self-contained runnable MJCF)."),
+    xmlComment("Generated by Thrivima Physics Simulation (lean self-contained runnable MJCF for WASM)."),
     `<mujoco model="${attr(modelName)}_sim">`,
     `  <compiler angle="radian" meshdir="meshes" inertiafromgeom="false" autolimits="true"/>`,
     optionLine,
-    `  <statistic center="0 0 ${fmt(Math.max(0.05, Math.abs(groundOffsetM) / 2))}" extent="${fmt(Math.max(0.4, Math.abs(groundOffsetM) * 4))}"/>`,
-    "  <visual>",
-    `    <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>`,
-    `    <global azimuth="135" elevation="-20" offwidth="1280" offheight="720"/>`,
-    "  </visual>",
     ...defaultBlock,
-    "  <asset>",
-    ...sceneVisualAssetLines,
-    ...assetXmlLines,
-    "  </asset>",
+    ...(workerAssetXmlLines.length ? ["  <asset>", ...workerAssetXmlLines, "  </asset>"] : []),
     "  <worldbody>",
-    `    <light pos="0 0 3" dir="0 0 -1" directional="true"/>`,
-    ...(floorGeomLine ? [floorGeomLine] : []),
-    ...robotBodyLines,
+    ...(workerFloorGeomLine ? [workerFloorGeomLine] : []),
+    ...workerRobotBodyLines,
     ...propBodyLines,
     "  </worldbody>",
     ...(contactExcludeLines.length ? ["  <contact>", ...contactExcludeLines, "  </contact>"] : []),
@@ -2492,7 +3199,9 @@ export function compileAssemblyToMjcf(
       ok: maxMeshFaces <= SIM_MJCF_MAX_FACES,
       detail: meshAssets.length
         ? `${meshAssets.length} STL asset${meshAssets.length === 1 ? "" : "s"}, largest has ${maxMeshFaces} triangles (limit ${SIM_MJCF_MAX_FACES})`
-        : "Using analytical primitive collision geoms (no STL assets)",
+        : Object.keys(workerMeshFiles).length
+          ? `${Object.keys(workerMeshFiles).length} deduplicated 3D convex-hull collision mesh${Object.keys(workerMeshFiles).length === 1 ? "" : "es"} (${workerTriangles} total tris)`
+          : "Using analytical primitive collision geoms (no STL assets)",
     },
     {
       name: "actuators",
@@ -2501,11 +3210,21 @@ export function compileAssemblyToMjcf(
     },
   ];
 
+  const stats: SimCompileStats = {
+    uniqueExportMeshes: meshAssets.length,
+    uniqueWorkerMeshes: Object.keys(workerMeshFiles).length,
+    rawTriangles,
+    workerTriangles,
+    fastenedMergedCount,
+    unmatedFixedCount,
+  };
+
   return {
     robotXml,
     sceneXml,
     runnableXml,
     meshFiles,
+    workerMeshFiles,
     meshes: meshAssets,
     bodyMap,
     jointMap,
@@ -2515,6 +3234,7 @@ export function compileAssemblyToMjcf(
     hasMobileDrive,
     warnings,
     checks,
+    stats,
   };
 }
 
@@ -2967,37 +3687,7 @@ function deriveAssemblyLinkNodes(
   const driveList = drives ? Object.values(drives) : [];
   const liveDrive = driveList.find((d) => d && !d.suppressed);
 
-  const liveInstances = Object.values(asmData.instances).filter((i) => !i.suppressed);
-  const linkOf = new Map<string, string>();
-  const linksMap = new Map<string, LinkDef>();
-  const linkOrder: string[] = [];
-
-  type RawGroup = { id: string; name?: string; instances?: string[]; suppressed?: boolean };
-  for (const g of Object.values(asmData.groups ?? {}) as RawGroup[]) {
-    if (!g || g.suppressed || !Array.isArray(g.instances)) continue;
-    const members = liveInstances.filter((i) => g.instances!.includes(i.id) && !linkOf.has(i.id));
-    if (!members.length) continue;
-    for (const inst of members) linkOf.set(inst.id, g.id);
-    linksMap.set(g.id, {
-      id: g.id,
-      name: g.name || members[0].name,
-      instances: members,
-      fixed: members.some((i) => i.fixed),
-    });
-    linkOrder.push(g.id);
-  }
-  for (const inst of liveInstances) {
-    if (linkOf.has(inst.id)) continue;
-    const lid = `solo:${inst.id}`;
-    linkOf.set(inst.id, lid);
-    linksMap.set(lid, {
-      id: lid,
-      name: inst.name.replace(/ <(\d+)>$/, " ($1)"),
-      instances: [inst],
-      fixed: inst.fixed,
-    });
-    linkOrder.push(lid);
-  }
+  const { linkOf, linksMap, linkOrder } = buildRigidLinks(asmData);
 
   // Spanning forest & BFS order matching compileAssemblyToMjcf
   const edgesRaw: { parent: string; child: string; mate: Mate }[] = [];

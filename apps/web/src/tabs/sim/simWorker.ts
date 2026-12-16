@@ -132,7 +132,8 @@ export type SimWorkerResponse =
 
 // ------------------------------------------------------------------ worker state
 
-const HISTORY_CAPACITY = 1800; // 30 s at 60 Hz
+const HISTORY_CAPACITY = 1800; // up to 30 s at 60 Hz
+const HISTORY_MAX_BYTES = 24 * 1024 * 1024; // cap ring buffer RAM on large high-DOF models
 const TICK_MS = 16;
 const MAX_STEPS_PER_TICK = 40;
 const MAX_LIVE_CONTACTS = 64;
@@ -162,6 +163,7 @@ let activePrograms: SimProgram[] = [];
 let actuatorPrograms = new Map<number, SimProgram>();
 let manualCtrl = new Map<number, number>();
 let perturb: SimPerturbTarget | null = null;
+let xfrcDirty = false;
 
 let playing = false;
 let speed = 1.0;
@@ -239,6 +241,7 @@ function disposeModel(): void {
   historyIdx = -1;
   manualCtrl.clear();
   perturb = null;
+  xfrcDirty = false;
   diverged = false;
   diagnostic = undefined;
   rtf = 0;
@@ -268,6 +271,7 @@ function resetToInitialState(): void {
     mj.mj_resetData(model, data);
   }
   (data.xfrc_applied as Float64Array).fill(0);
+  xfrcDirty = false;
   mj.mj_forward(model, data);
   diverged = false;
   diagnostic = undefined;
@@ -289,7 +293,9 @@ function pushHistory(): void {
     qvel: new Float64Array(data.qvel as Float64Array),
     ctrl: new Float64Array(data.ctrl as Float64Array),
   };
-  if (history.length >= HISTORY_CAPACITY) {
+  const bytesPerSnap = Math.max(64, (snap.qpos.byteLength + snap.qvel.byteLength + snap.ctrl.byteLength) + 64);
+  const cap = Math.max(60, Math.min(HISTORY_CAPACITY, Math.floor(HISTORY_MAX_BYTES / bytesPerSnap)));
+  while (history.length >= cap) {
     history.shift();
   }
   history.push(snap);
@@ -310,9 +316,10 @@ function applyControlsAndPerturb(t: number): void {
     }
   }
 
-  const xfrc = data.xfrc_applied as Float64Array;
-  xfrc.fill(0);
   if (perturb && perturb.bodyIndex >= 1 && perturb.bodyIndex < model.nbody) {
+    const xfrc = data.xfrc_applied as Float64Array;
+    xfrc.fill(0);
+    xfrcDirty = true;
     const b = perturb.bodyIndex;
     const xipos = data.xipos as Float64Array;
     const cvel = data.cvel as Float64Array;
@@ -344,6 +351,9 @@ function applyControlsAndPerturb(t: number): void {
     xfrc[base] = fx;
     xfrc[base + 1] = fy;
     xfrc[base + 2] = fz;
+  } else if (xfrcDirty) {
+    (data.xfrc_applied as Float64Array).fill(0);
+    xfrcDirty = false;
   }
 }
 
@@ -661,6 +671,7 @@ function runBatchSimulation(
   const savedPerturb = perturb;
   manualCtrl.clear();
   perturb = null;
+  xfrcDirty = false;
 
   resetToInitialState();
 
@@ -798,24 +809,39 @@ function runBatchSimulation(
     nextCaptureIdx++;
   }
 
+  const hasProps = trackedProps.length > 0;
+  const checkStabilityStride = Math.max(1, Math.min(10, sampleInterval));
+  const checkFloatingTilt = primaryRobotBodyId < model.nbody && compiledBodyMap.some((b) => b.floating);
+
   for (let step = 1; step <= totalSteps; step++) {
     applyControlsAndPerturb(data.time);
     mj.mj_step(model, data);
     stepsRun++;
 
-    const err = checkDivergence();
+    const qpos = data.qpos as Float64Array;
+    const qvel = data.qvel as Float64Array;
+    let err: string | null = null;
+    for (let i = 0; i < qpos.length; i++) {
+      if (!Number.isFinite(qpos[i]) || Math.abs(qpos[i]) > 1e5) {
+        err = `Numerical instability detected in qpos[${i}] at t = ${data.time.toFixed(3)} s. Try reducing timestep or joint stiffness.`;
+        break;
+      }
+    }
+    if (!err) {
+      for (let i = 0; i < qvel.length; i++) {
+        if (!Number.isFinite(qvel[i]) || Math.abs(qvel[i]) > 1e5) {
+          err = `Numerical instability detected in qvel[${i}] at t = ${data.time.toFixed(3)} s. Try reducing timestep or increasing damping.`;
+          break;
+        }
+      }
+    }
     if (err) {
       batchDiverged = true;
       batchDiagnostic = err;
       break;
     }
 
-    const qpos = data.qpos as Float64Array;
-    const qvel = data.qvel as Float64Array;
     const qfrc = data.qfrc_actuator as Float64Array;
-    const xpos = data.xpos as Float64Array;
-    const xquat = data.xquat as Float64Array;
-
     for (const tj of trackedJoints) {
       const posCad = tj.isSlide ? qpos[tj.qposAdr] * 1000 : (qpos[tj.qposAdr] * 180) / Math.PI;
       const spd = Math.abs(qvel[tj.dofAdr] || 0);
@@ -826,31 +852,40 @@ function runBatchSimulation(
       if (trq > tj.peakTorque) tj.peakTorque = trq;
     }
 
-    for (const tp of trackedProps) {
-      const zMm = xpos[tp.bodyIdx * 3 + 2] * 1000;
-      if (zMm > tp.maxZMm) tp.maxZMm = zMm;
-    }
-
-    const com = readComM();
-    const comZMm = com[2] * 1000;
-    if (comZMm < minComZMm) minComZMm = comZMm;
-    if (primaryRobotBodyId < model.nbody) {
-      const tilt = Math.abs(
-        tiltDegFromQuat(
-          xquat[primaryRobotBodyId * 4],
-          xquat[primaryRobotBodyId * 4 + 1],
-          xquat[primaryRobotBodyId * 4 + 2],
-          xquat[primaryRobotBodyId * 4 + 3],
-        ) - initTilt,
-      );
-      if (tilt > maxBaseTiltDeg) maxBaseTiltDeg = tilt;
-    }
-
-    // Contacts & telemetry at sample steps (and any step with contacts on sample cadence).
     const isSample = step === 1 || step === totalSteps || step % sampleInterval === 0;
-    if (isSample || data.ncon > 0) {
+    const isStabilityStep = isSample || step % checkStabilityStride === 0;
+
+    if (hasProps && isStabilityStep) {
+      const xpos = data.xpos as Float64Array;
+      for (const tp of trackedProps) {
+        const zMm = xpos[tp.bodyIdx * 3 + 2] * 1000;
+        if (zMm > tp.maxZMm) tp.maxZMm = zMm;
+      }
+    }
+
+    let comZMm = minComZMm;
+    if (isStabilityStep) {
+      const com = readComM();
+      comZMm = com[2] * 1000;
+      if (comZMm < minComZMm) minComZMm = comZMm;
+      if (checkFloatingTilt) {
+        const xquat = data.xquat as Float64Array;
+        const tilt = Math.abs(
+          tiltDegFromQuat(
+            xquat[primaryRobotBodyId * 4],
+            xquat[primaryRobotBodyId * 4 + 1],
+            xquat[primaryRobotBodyId * 4 + 2],
+            xquat[primaryRobotBodyId * 4 + 3],
+          ) - initTilt,
+        );
+        if (tilt > maxBaseTiltDeg) maxBaseTiltDeg = tilt;
+      }
+    }
+
+    // Contacts & telemetry at sample steps.
+    if (isSample) {
       let stepContactSum = 0;
-      if (data.ncon > 0 && isSample) {
+      if (data.ncon > 0) {
         const liveC = extractContacts(32);
         for (const c of liveC) {
           stepContactSum += c.force;
@@ -873,15 +908,13 @@ function runBatchSimulation(
           }
         }
       }
-      if (isSample) {
-        telT.push(Math.round(data.time * 10000) / 10000);
-        telContactForce.push(Math.round(stepContactSum * 1000) / 1000);
-        telComZ.push(Math.round(comZMm * 100) / 100);
-        for (const tj of trackedJoints) {
-          const posCad = tj.isSlide ? qpos[tj.qposAdr] * 1000 : (qpos[tj.qposAdr] * 180) / Math.PI;
-          tj.posSeries.push(Math.round(posCad * 1000) / 1000);
-          tj.torqueSeries.push(Math.round((qfrc[tj.dofAdr] || 0) * 1000) / 1000);
-        }
+      telT.push(Math.round(data.time * 10000) / 10000);
+      telContactForce.push(Math.round(stepContactSum * 1000) / 1000);
+      telComZ.push(Math.round(comZMm * 100) / 100);
+      for (const tj of trackedJoints) {
+        const posCad = tj.isSlide ? qpos[tj.qposAdr] * 1000 : (qpos[tj.qposAdr] * 180) / Math.PI;
+        tj.posSeries.push(Math.round(posCad * 1000) / 1000);
+        tj.torqueSeries.push(Math.round((qfrc[tj.dofAdr] || 0) * 1000) / 1000);
       }
     }
 
@@ -1005,7 +1038,18 @@ self.onmessage = async (ev: MessageEvent<SimWorkerRequest>) => {
         compiledBodyMap = msg.bodyMap;
         activePrograms = msg.programs;
 
-        const m = mod.MjModel.mj_loadXML(`${SIM_DIR}/scene.xml`);
+        let m: MjModel;
+        try {
+          m = mod.MjModel.mj_loadXML(`${SIM_DIR}/scene.xml`);
+        } finally {
+          // Immediately free raw STL & XML buffers from Emscripten MEMFS before allocating MjData!
+          clearDirFiles(mod, MESH_DIR);
+          try {
+            mod.FS.unlink(`${SIM_DIR}/scene.xml`);
+          } catch {
+            // Ignore
+          }
+        }
         const d = new mod.MjData(m);
         const buf = new mod.DoubleBuffer(6);
         model = m;
@@ -1094,6 +1138,7 @@ self.onmessage = async (ev: MessageEvent<SimWorkerRequest>) => {
         (data.qvel as Float64Array).set(snap.qvel);
         (data.ctrl as Float64Array).set(snap.ctrl);
         (data.xfrc_applied as Float64Array).fill(0);
+  xfrcDirty = false;
         mj.mj_forward(model, data);
         historyIdx = idx;
         diverged = false;
@@ -1111,7 +1156,11 @@ self.onmessage = async (ev: MessageEvent<SimWorkerRequest>) => {
       }
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const isOom = /could not allocate memory|cannot enlarge memory|out of memory|\boom\b/i.test(rawMsg);
+    const message = isOom
+      ? `MuJoCo exceeded browser WebAssembly memory (${compiledBodyMap.length} bodies): ${rawMsg}. Switch Collision mode to Box, set Unmated parts to Fixed, or mate/group rigid sub-parts.`
+      : rawMsg;
     const id = "id" in msg ? msg.id : undefined;
     self.postMessage({ type: "error", id, error: message } satisfies SimWorkerResponse);
   }

@@ -1880,6 +1880,7 @@ export interface ElevenSttToken {
 // ---------------------------------------------------------------- physics simulation (sim tab)
 
 export type SimCollisionMode = "mesh" | "box" | "auto";
+export type SimUnmatedMode = "auto" | "fixed" | "free";
 export type SimPropShape = "box" | "cylinder" | "sphere" | "ramp" | "table";
 export type SimActuatorMode = "position" | "velocity" | "torque";
 export type SimProgramUnit = "deg" | "mm" | "rad" | "m" | "deg/s" | "mm/s" | "rad/s" | "m/s" | "nm" | "n";
@@ -1906,6 +1907,8 @@ export interface SimConfig {
   joint_armature: number;
   /** Collision geometry mode: `"mesh"`, `"box"`, or `"auto"` (default `"auto"`). */
   collision_mode: SimCollisionMode;
+  /** How disconnected unmated parts are treated: `"auto"` (fixed when > 24 unmated roots, else free), `"fixed"`, or `"free"`. */
+  unmated_mode?: SimUnmatedMode;
   /** Default simulation duration in seconds (default `4.0`). */
   duration: number;
 }

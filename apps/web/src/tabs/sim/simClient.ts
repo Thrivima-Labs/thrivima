@@ -28,7 +28,8 @@ interface Pending<T> {
 }
 
 export class SimWorkerClient {
-  private worker: Worker | null;
+  private worker: Worker | null = null;
+  private readonly workerFactory?: () => Worker;
   private nextId = 1;
   private pendingLoad = new Map<number, Pending<{ meta: SimModelMeta; frame: SimLiveFrame }>>();
   private pendingBatch = new Map<number, Pending<SimRunOutput>>();
@@ -37,8 +38,18 @@ export class SimWorkerClient {
   private disposed = false;
 
   constructor(workerFactory?: () => Worker) {
-    this.worker = workerFactory
-      ? workerFactory()
+    this.workerFactory = workerFactory;
+    this.spawnWorker();
+  }
+
+  private spawnWorker(): void {
+    if (this.disposed) return;
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+    this.worker = this.workerFactory
+      ? this.workerFactory()
       : new Worker(new URL("./simWorker.ts", import.meta.url), { type: "module" });
     this.worker.onmessage = (ev: MessageEvent<SimWorkerResponse>) => this.handleMessage(ev.data);
     this.worker.onerror = (ev) => {
@@ -73,6 +84,11 @@ export class SimWorkerClient {
       }
       case "error": {
         const err = new Error(msg.error);
+        const isOom = /allocate memory|webassembly memory|cannot enlarge memory|out of memory/i.test(msg.error);
+        if (isOom) {
+          // WASM linear memory never shrinks inside a worker: respawn cleanly so retries start with a fresh heap.
+          this.spawnWorker();
+        }
         if (msg.id != null) {
           const pl = this.pendingLoad.get(msg.id);
           if (pl) {
@@ -114,7 +130,7 @@ export class SimWorkerClient {
         type: "load",
         id,
         runnableXml: compiled.runnableXml,
-        meshFiles: compiled.meshFiles,
+        meshFiles: compiled.workerMeshFiles ?? compiled.meshFiles,
         programs,
         jointMap: compiled.jointMap,
         propMap: compiled.propMap,

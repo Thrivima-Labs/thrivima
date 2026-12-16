@@ -49,6 +49,7 @@ import {
   type SimPropShape,
   type SimRunOutput,
   type SimRunSummary,
+  type SimUnmatedMode,
 } from "./sim";
 import type { Document, Op, RegenView, Tab } from "./types";
 
@@ -116,6 +117,7 @@ const PROP_SHAPES: readonly SimPropShape[] = ["box", "cylinder", "sphere", "ramp
 const ACTUATOR_MODES: readonly SimActuatorMode[] = ["position", "velocity", "torque"];
 const PROGRAM_UNITS: readonly SimProgramUnit[] = ["deg", "mm", "rad", "m", "deg/s", "mm/s", "rad/s", "m/s", "nm", "n"];
 const COLLISION_MODES: readonly SimCollisionMode[] = ["auto", "mesh", "box"];
+const UNMATED_MODES: readonly SimUnmatedMode[] = ["auto", "fixed", "free"];
 const VIEWS = ["iso", "front", "back", "top", "bottom", "left", "right"] as const;
 const PRIMARY_DOF: Record<string, Dof> = { revolute: "rz", slider: "tz", cylindrical: "tz", pin_slot: "rz" };
 
@@ -358,6 +360,7 @@ export function simTools(ctx: SimToolContext): ToolDef[] {
     joint_damping: { type: "number", minimum: 0, description: "Default joint damping (default 0.2)" },
     joint_armature: { type: "number", minimum: 0, description: "Default joint armature / rotor inertia (default 0.01)" },
     collision_mode: { type: "string", enum: [...COLLISION_MODES], description: 'Collision geometry: "auto" (default), "mesh", or "box"' },
+    unmated_mode: { type: "string", enum: [...UNMATED_MODES], description: 'Disconnected unmated parts: "auto" (free up to 24 roots, fixed above), "fixed", or "free"' },
     duration: { type: "number", minimum: 0.05, maximum: 300, description: "Default simulation duration in seconds (default 4.0)" },
   };
 
@@ -394,6 +397,7 @@ export function simTools(ctx: SimToolContext): ToolDef[] {
           ...(typeof args.joint_damping === "number" ? { joint_damping: args.joint_damping } : {}),
           ...(typeof args.joint_armature === "number" ? { joint_armature: args.joint_armature } : {}),
           ...(typeof args.collision_mode === "string" ? { collision_mode: args.collision_mode as SimCollisionMode } : {}),
+          ...(typeof args.unmated_mode === "string" ? { unmated_mode: args.unmated_mode as SimUnmatedMode } : {}),
           ...(typeof args.duration === "number" ? { duration: args.duration } : {}),
         });
         const id = host.newId("sim");
@@ -455,6 +459,7 @@ export function simTools(ctx: SimToolContext): ToolDef[] {
           ...(typeof args.joint_damping === "number" ? { joint_damping: args.joint_damping } : {}),
           ...(typeof args.joint_armature === "number" ? { joint_armature: args.joint_armature } : {}),
           ...(typeof args.collision_mode === "string" ? { collision_mode: args.collision_mode as SimCollisionMode } : {}),
+          ...(typeof args.unmated_mode === "string" ? { unmated_mode: args.unmated_mode as SimUnmatedMode } : {}),
           ...(typeof args.duration === "number" ? { duration: args.duration } : {}),
         };
         const next = normalizeSimConfig(patch, current);
