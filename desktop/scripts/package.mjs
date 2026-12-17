@@ -29,8 +29,34 @@ function run(cmd, cmdArgs, cwd = desktopDir, extraEnv = {}) {
     cwd,
     stdio: "inherit",
     shell: process.platform === "win32",
-    env: { ...process.env, ...extraEnv },
+    env: signingSafeEnv({ ...process.env, ...extraEnv }),
   });
+}
+
+/**
+ * CI passes unset secrets as empty strings (`CSC_LINK: ${{ secrets.CSC_LINK }}`). electron-builder
+ * reads an empty CSC_LINK as a certificate path relative to the project, resolves it to the
+ * desktop folder itself and stops with "⨯ .../desktop not a file" (the macOS release failure of
+ * desktop-v0.1.4-rc.1). Drop empty signing variables so an unsigned build stays unsigned.
+ */
+export function signingSafeEnv(env) {
+  const out = { ...env };
+  for (const k of [
+    "CSC_LINK",
+    "CSC_KEY_PASSWORD",
+    "CSC_NAME",
+    "WIN_CSC_LINK",
+    "WIN_CSC_KEY_PASSWORD",
+    "APPLE_ID",
+    "APPLE_APP_SPECIFIC_PASSWORD",
+    "APPLE_TEAM_ID",
+    "APPLE_API_KEY",
+    "APPLE_API_KEY_ID",
+    "APPLE_API_ISSUER",
+  ]) {
+    if (typeof out[k] === "string" && out[k].trim() === "") delete out[k];
+  }
+  return out;
 }
 
 // 1. Ensure web frontend dist exists (does not rebuild if already present unless --rebuild-web is passed).
@@ -70,7 +96,8 @@ if (dirOnly) {
 
 // Allow unsigned CI/local macOS builds when no Apple Developer ID certificate is loaded.
 const extraEnv = {};
-if (process.platform === "darwin" && !process.env.CSC_LINK && !process.env.CSC_NAME) {
+const hasCert = Boolean(process.env.CSC_LINK?.trim() || process.env.CSC_NAME?.trim());
+if (process.platform === "darwin" && !hasCert) {
   extraEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
 }
 
