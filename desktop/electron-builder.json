@@ -59,7 +59,7 @@
   },
   "deb": {
     "depends": [
-      "libgtk-3-0",
+      "libgtk-3-0 | libgtk-3-0t64",
       "libnss3",
       "libasound2 | libasound2t64",
       "libgbm1",

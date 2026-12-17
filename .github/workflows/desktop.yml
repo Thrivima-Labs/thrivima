@@ -1,19 +1,65 @@
 name: Desktop Release (Linux, Windows, macOS)
 
 on:
-  workflow_dispatch:
   push:
     tags:
       - "desktop-v*"
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Which installers to build"
+        type: choice
+        default: all
+        options: [all, linux, macos, windows]
+      release_tag:
+        description: "Attach the installers to this release tag (e.g. desktop-v0.1.4); empty = build only"
+        type: string
+        default: ""
 
 permissions:
   contents: write
 
+# A newer push of the same tag (or a re-dispatch) replaces the run in progress.
+concurrency:
+  group: desktop-${{ github.event.inputs.release_tag || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The release this run attaches installers to: the pushed tag, or the dispatch input.
+  RELEASE_TAG: ${{ github.event.inputs.release_tag || (startsWith(github.ref, 'refs/tags/desktop-v') && github.ref_name) || '' }}
+
 jobs:
-  # 1. Build the shared Web + WASM bundle once and share it across all 3 OS packagers.
+  # 0. Which installers this run builds (all on a tag push; the chosen family on a dispatch).
+  plan:
+    name: Plan platforms
+    runs-on: ubuntu-24.04
+    outputs:
+      linux: ${{ steps.plan.outputs.linux }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        shell: bash
+        env:
+          WANT: ${{ github.event.inputs.platforms || 'all' }}
+        run: |
+          set -euo pipefail
+          # macos-26 (Apple Silicon) is the current macos-latest image; the macos-15 arm64 pool
+          # reported "capacity constraints" and never acquired a runner for desktop-v0.1.1..0.1.3.
+          ALL='[
+            {"label":"macos-arm64","family":"macos","os":"macos-26","artifacts":"desktop/dist/*.dmg\ndesktop/dist/*.zip"},
+            {"label":"macos-x64","family":"macos","os":"macos-15-intel","artifacts":"desktop/dist/*.dmg\ndesktop/dist/*.zip"},
+            {"label":"windows-x64","family":"windows","os":"windows-2022","artifacts":"desktop/dist/*.exe\ndesktop/dist/*.zip"}
+          ]'
+          if [ "$WANT" = all ]; then SEL="$ALL"; else SEL=$(echo "$ALL" | jq -c --arg f "$WANT" '[.[] | select(.family == $f)]'); fi
+          echo "matrix=$(echo "$SEL" | jq -c '{include: .}')" >> "$GITHUB_OUTPUT"
+          if [ "$WANT" = all ] || [ "$WANT" = linux ]; then echo "linux=true" >> "$GITHUB_OUTPUT"; else echo "linux=false" >> "$GITHUB_OUTPUT"; fi
+          echo "Building: $WANT"; echo "$SEL" | jq -r '.[].label'
+
+  # 1. Build the shared Web + WASM bundle once and share it across all OS packagers.
   web-bundle:
     name: Build Web & WASM Assets
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -34,35 +80,130 @@ jobs:
           path: apps/web/dist
           if-no-files-found: error
 
-  # 2. Package Desktop Installers natively on Ubuntu Linux, Windows MSVC, and macOS (Apple Silicon & Intel).
+  # 2a. Linux: ONE AppImage + .deb for Ubuntu 22.04 and every newer distribution.
+  #
+  # glibc and libstdc++ come from the host (bundle-native.mjs leaves them out, as the AppImage
+  # excludelist requires), and both are forward compatible only. Compiling on ubuntu-24.04 made
+  # gc-server need GLIBC_2.38 (C23 __isoc23_* redirects) and GLIBCXX_3.4.32, so it would not start
+  # on 22.04. Building inside an ubuntu:22.04 container pins the baseline to GLIBC_2.35 /
+  # GLIBCXX_3.4.30, which runs on 22.04, 24.04, 26.04, Debian 12+, Mint, Pop!_OS, Fedora and Arch.
+  # (The container keeps working after GitHub retires its own ubuntu-22.04 runner image.)
+  #
+  # OCCT: Ubuntu 22.04's apt has only 7.5, and conda-forge's linux-64 7.9.3 needs libstdcxx >= 14
+  # (GLIBCXX_3.4.32+), so OCCT 7.9.3 is built from source here with the same minimal options as
+  # deploy/docker/occt.Dockerfile, and cached.
+  package-linux:
+    name: Package (linux-x64, Ubuntu 22.04+)
+    needs: [plan, web-bundle]
+    if: ${{ needs.plan.outputs.linux == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      OCCT_TAG: V7_9_3
+      OCCT_SHA256: 5ecf094ec6b12d5413dfb851d8c3590c354058aee556e32e408bdfbf8c357d57
+    steps:
+      - name: Install the Ubuntu 22.04 toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git xz-utils zstd unzip file binutils \
+            build-essential cmake ninja-build pkg-config clang libclang-dev patchelf \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxext-dev libxi-dev libgl-dev libegl-dev
+          ldd --version | head -n 1
+          g++ --version | head -n 1
+
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download built web assets
+        uses: actions/download-artifact@v4
+        with:
+          name: thrivima-web-dist
+          path: apps/web/dist
+
+      - name: Restore OCCT 7.9.3 (Ubuntu 22.04 build)
+        id: occt-cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/occt
+          key: occt-7.9.3-ubuntu22.04-minimal-v1
+
+      - name: Build OCCT 7.9.3 from source
+        if: steps.occt-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/occt && cd /tmp/occt
+          curl -fsSL -o occt.tar.gz "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/${OCCT_TAG}.tar.gz"
+          echo "${OCCT_SHA256}  occt.tar.gz" | sha256sum -c -
+          mkdir src && tar -xzf occt.tar.gz -C src --strip-components=1 && rm occt.tar.gz
+          cmake -G Ninja -S src -B out -DCMAKE_BUILD_TYPE=Release -DINSTALL_DIR=/opt/occt -DBUILD_LIBRARY_TYPE=Shared \
+            -DBUILD_MODULE_Draw=OFF -DBUILD_MODULE_DETools=OFF -DBUILD_MODULE_Visualization=ON \
+            -DBUILD_MODULE_ApplicationFramework=ON -DBUILD_MODULE_DataExchange=ON \
+            -DUSE_FREEIMAGE=OFF -DUSE_RAPIDJSON=OFF -DUSE_DRACO=OFF -DUSE_TBB=OFF -DUSE_VTK=OFF -DUSE_TK=OFF \
+            -DUSE_FFMPEG=OFF -DUSE_OPENVR=OFF -DUSE_GLES2=OFF -DBUILD_DOC_Overview=OFF -DBUILD_USE_PCH=OFF
+          ninja -C out install
+          mkdir -p /opt/occt/share/licenses
+          cp src/LICENSE_LGPL_21.txt src/OCCT_LGPL_EXCEPTION.txt /opt/occt/share/licenses/
+          cd / && rm -rf /tmp/occt
+
+      - name: Point the build at OCCT 7.9.3
+        run: |
+          {
+            echo "OCCT_INCLUDE_DIR=/opt/occt/include/opencascade"
+            echo "OCCT_LIB_DIR=/opt/occt/lib"
+            echo "LD_LIBRARY_PATH=/opt/occt/lib"
+          } >> "$GITHUB_ENV"
+          ls -la /opt/occt/include/opencascade/Standard_Version.hxx /opt/occt/lib/libTKernel.so
+
+      # The app reports package.json's version (Help, update checks): make it the tag's.
+      - name: Set the version from the tag
+        if: env.RELEASE_TAG != ''
+        working-directory: desktop
+        run: npm version --no-git-tag-version --allow-same-version "${RELEASE_TAG#desktop-v}"
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Build gc-server, bundle OCCT, run sync tests, build AppImage + .deb
+        working-directory: desktop
+        run: node scripts/package.mjs
+
+      - name: Verify the Ubuntu 22.04 ABI baseline (GLIBC <= 2.35, GLIBCXX <= 3.4.30)
+        working-directory: desktop
+        run: node scripts/check-glibc.mjs
+
+      - name: Upload Linux installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: thrivima-desktop-linux-x64
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+          if-no-files-found: error
+
+  # 2b. macOS (Apple Silicon & Intel) and Windows, with prebuilt conda-forge OCCT 7.9.3.
   package-desktop:
     name: Package (${{ matrix.label }})
-    needs: web-bundle
+    needs: [plan, web-bundle]
+    if: ${{ needs.plan.outputs.matrix != '{"include":[]}' }}
     runs-on: ${{ matrix.os }}
+    # A hosted runner that never picks the job up is cancelled by GitHub after its own queue
+    # timeout; this bounds a job that did start.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - label: linux-x64
-            os: ubuntu-24.04
-            artifacts: |
-              desktop/dist/*.AppImage
-              desktop/dist/*.deb
-          - label: macos-arm64
-            os: macos-15
-            artifacts: |
-              desktop/dist/*.dmg
-              desktop/dist/*.zip
-          - label: macos-x64
-            os: macos-15-intel
-            artifacts: |
-              desktop/dist/*.dmg
-              desktop/dist/*.zip
-          - label: windows-x64
-            os: windows-2022
-            artifacts: |
-              desktop/dist/*.exe
-              desktop/dist/*.zip
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
 
     env:
       CARGO_INCREMENTAL: "0"
@@ -83,18 +224,7 @@ jobs:
           name: thrivima-web-dist
           path: apps/web/dist
 
-      # ---------- Platform OpenCASCADE (OCCT) Dependencies ----------
-      - name: Install OCCT & packaging tools (Linux)
-        if: runner.os == 'Linux'
-        run: >-
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          build-essential clang pkg-config patchelf rpm
-          libocct-foundation-dev libocct-modeling-algorithms-dev
-          libocct-modeling-data-dev libocct-data-exchange-dev
-          libocct-ocaf-dev libocct-visualization-dev
-
-      - name: Install prebuilt OCCT 7.9.3 (macOS & Windows via conda-forge)
-        if: runner.os == 'macOS' || runner.os == 'Windows'
+      - name: Install prebuilt OCCT 7.9.3 (conda-forge)
         id: occt-mamba
         uses: mamba-org/setup-micromamba@v2
         with:
@@ -125,14 +255,14 @@ jobs:
           echo "CXXFLAGS=/D_USE_MATH_DEFINES /DNOMINMAX" >> $env:GITHUB_ENV
           Get-Item "$occtPrefix\include\opencascade\Standard_Version.hxx","$occtPrefix\lib\TKernel.lib","$occtPrefix\bin\TKernel.dll"
 
-      # ---------- Build Sidecar, Bundle OCCT Libs, Test & Package ----------
       # The app reports package.json's version (Help, update checks): make it the tag's, or a
       # desktop-v0.2.0 release would still call itself 0.1.0 and keep offering itself as an update.
       - name: Set the version from the tag
-        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        if: env.RELEASE_TAG != ''
         working-directory: desktop
         shell: bash
-        run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#desktop-v}"
+        run: npm version --no-git-tag-version --allow-same-version "${RELEASE_TAG#desktop-v}"
+
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm install --no-audit --no-fund
@@ -154,28 +284,40 @@ jobs:
           path: ${{ matrix.artifacts }}
           if-no-files-found: error
 
-  # 3. Publish GitHub Release automatically on `desktop-v*` tags.
+  # 3. Publish (or update) the GitHub Release. Runs even when one platform failed or its runner
+  # never arrived, so the others still ship; a later "Run workflow" with platforms=macos and the
+  # same release_tag adds the missing installers to the same release.
   publish-release:
     name: Publish GitHub Release
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/desktop-v') && needs.web-bundle.result == 'success' }}
-    needs: [web-bundle, package-desktop]
+    if: ${{ !cancelled() && needs.web-bundle.result == 'success' && (startsWith(github.ref, 'refs/tags/desktop-v') || github.event.inputs.release_tag != '') }}
+    needs: [plan, web-bundle, package-linux, package-desktop]
     runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Download all platform installers
+      - name: Download this run's installers
         uses: actions/download-artifact@v4
         with:
           pattern: thrivima-desktop-*
           path: release-assets
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
-        working-directory: release-assets
+      - name: Create the release, or add to it
+        shell: bash
         run: |
-          test -n "$(ls -A .)" || { echo "No release assets were produced"; exit 1; }
-          sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release-assets/*
-          generate_release_notes: true
+          set -euo pipefail
+          cd release-assets
+          test -n "$(ls -A .)" || { echo "No installers were produced in this run"; exit 1; }
+          PRE=""
+          if [[ "$RELEASE_TAG" == *-* ]]; then PRE="--prerelease"; fi   # desktop-v0.2.0-rc.1
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            # Keep the other platforms' installers already on the release, so SHA256SUMS covers all.
+            gh release download "$RELEASE_TAG" --skip-existing --pattern '*' || true
+            rm -f SHA256SUMS.txt
+            sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+            gh release upload "$RELEASE_TAG" ./* --clobber
+          else
+            sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+            gh release create "$RELEASE_TAG" ./* --title "$RELEASE_TAG" --generate-notes --verify-tag $PRE
+          fi

@@ -59,7 +59,7 @@ npm run package
 
 | Platform | Command | Output Installers |
 |---|---|---|
-| **Ubuntu / Linux** | `npm run package` (or `npm run dist:linux`) | `Thrivima-linux-amd64.deb`, `Thrivima-linux-x86_64.AppImage` |
+| **Ubuntu / Linux** | `npm run package` (or `npm run dist:linux`) | `Thrivima-linux-amd64.deb`, `Thrivima-linux-x86_64.AppImage` (one build for Ubuntu 22.04+, Debian 12+, Mint 21+, Pop!_OS 22.04+, Fedora, Arch) |
 | **Windows 10 / 11** | `npm run package` (or `npm run dist:win`) | `Thrivima-Setup-win-x64.exe` (NSIS), `Thrivima-Setup-win-x64.zip` |
 | **macOS (arm64 / x64)** | `npm run package` (or `npm run dist:mac`) | `Thrivima-mac-arm64.dmg`, `Thrivima-mac-x64.dmg`, `.zip` |
 
@@ -70,4 +70,11 @@ npm run package
 [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) builds all 4 targets (`linux-x64`, `windows-x64`, `macos-arm64`, `macos-x64`) in parallel:
 - **Manual run**: Trigger **Desktop Release (Linux, Windows, macOS)** from the GitHub Actions tab.
 - **File names carry no version** (the release does), so `releases/latest/download/<file>` always gets the newest build on `https://github.com/Thrivima-Labs/thrivima/releases`, and `thrivima.com/download` links directly to those exact filenames.
-- **Tagged release**: Push a tag matching `desktop-v*` (e.g. `git tag desktop-v0.1.0 && git push origin desktop-v0.1.0`) to automatically attach `.deb`, `.AppImage`, `.exe`, `.dmg`, `.zip`, and `SHA256SUMS.txt` to a GitHub Release.
+- **Tagged release**: Push a tag matching `desktop-v*` (e.g. `git tag desktop-v0.1.0 && git push origin desktop-v0.1.0`) to automatically attach `.deb`, `.AppImage`, `.exe`, `.dmg`, `.zip`, and `SHA256SUMS.txt` to a GitHub Release. A tag with a suffix (`desktop-v0.2.0-rc.1`) becomes a pre-release, which the in-app update check ignores.
+- **Adding a missing platform later**: if one platform failed or its hosted runner never arrived (macOS runners can queue out with *"The job was not acquired by Runner of type hosted"*), run the workflow manually with `platforms: macos` (or `linux` / `windows`) and `release_tag: desktop-v0.2.0`. The new installers are added to that release and `SHA256SUMS.txt` is regenerated over every file on it.
+
+### Linux compatibility (glibc baseline)
+
+The AppImage and `.deb` take glibc and libstdc++ from the host system (the AppImage rules forbid bundling them), and both are only forward compatible. CI therefore builds the Linux sidecar and OCCT 7.9.3 inside an `ubuntu:22.04` container, so one build needs at most `GLIBC_2.35` / `GLIBCXX_3.4.30` and runs on Ubuntu 22.04 and everything newer. A build made directly on Ubuntu 24.04 would need `GLIBC_2.38` and refuse to start on 22.04.
+
+`node scripts/check-glibc.mjs` checks `desktop/bin` (the sidecar and every bundled `.so`) against that baseline and fails the release job if anything newer slips in. Override the limits with `THRIVIMA_MAX_GLIBC`, `THRIVIMA_MAX_GLIBCXX` and `THRIVIMA_MAX_CXXABI`.
