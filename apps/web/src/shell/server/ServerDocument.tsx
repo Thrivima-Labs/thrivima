@@ -448,6 +448,7 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
           theme={prefs.theme}
           navPreset={prefs.navPreset}
           regenFor={(tab, cfg) => regen.regen(doc, tab, null, cfg)}
+          regenPreviewFor={regen.previews ? (tab, cfg, ops, signal) => regen.regen(session.doc(), tab, null, cfg, { preview: ops, signal }) : undefined}
           regenBatchFor={regen.regenBatch ? (items, onItem, onError, signal) => regen.regenBatch!(doc, items, onItem, onError, signal) : undefined}
           onOpenTab={openTab}
         />

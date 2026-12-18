@@ -2,7 +2,7 @@
  * The Assembly assistant through the real agent loop, the real document ops
  * and gc-assembly (wasm): it builds a two-joint arm, saves poses, makes an
  * animation and plays it, explodes the view, each request one undo step; view
- * actions wait for the save; Component tools are not offered; voice keeps to
+ * actions wait for the save; parts are modelled around the assembly in a Component in focus; voice keeps to
  * its own tools; view-only refuses changes.
  */
 import { beforeAll, describe, expect, it } from "vitest";
@@ -197,7 +197,105 @@ describe("assembly assistant", () => {
     expect(ws.voice?.rules).toMatch(/assembly/);
     const names = ws.toolset.functions.map((f) => f.function.name);
     expect(names).toEqual(expect.arrayContaining(["get_assembly", "create_animation", "play_animation", "show_exploded", "generate_image"]));
-    expect(names.some((n) => /^add_(extrude|fillet|hole)$|create_sketch/.test(n))).toBe(false);
+    // Typed, parts are modelled from here (work_in_component); by voice, long sketches are left to typing.
+    expect(names).toEqual(expect.arrayContaining(["work_in_component", "instance_geometry", "create_sketch", "add_feature"]));
+    for (const name of ["work_in_component", "instance_geometry", "create_sketch", "add_feature", "edit_feature"]) expect(assemblyVoiceTool(name)).toBe(false);
     ws.rollback();
+  });
+});
+
+describe("modelling a part around the assembly", () => {
+  /** A 40 × 30 × 1.6 board with one Ø3.2 mounting hole at (5, 5) of its own frame. */
+  const board = {
+    id: "board", name: "Board",
+    positions: new Float32Array([0, 0, 0, 40, 30, 1.6]),
+    bbox: { min: [0, 0, 0], max: [40, 30, 1.6] },
+    faceInfo: [
+      { ref: "face:pcb.top", type: "plane", area: 1200, origin: [20, 15, 1.6], normal: [0, 0, 1] },
+      { ref: "face:pcb.h1", type: "cylinder", area: 16, origin: [6.6, 5, 0.8], axis: { origin: [5, 5, 0], dir: [0, 0, 1] }, radius: 1.6, class: "hole", group: "hole1", role: "bore" },
+    ],
+    edges: [],
+  } as unknown as RegenResult["bodies"][number];
+
+  /** The fake kernel: a Component's features all build; once it has an extrude it is one 50 × 40 × 10 body. */
+  const regenOf = (d: Document, tab: string): RegenResult => {
+    if (tab === "board") return { bodies: [board], features: {} } as unknown as RegenResult;
+    const t = d.tabs[tab];
+    const feats = t?.kind.type === "part_studio" ? Object.values(t.kind.features) : [];
+    const features = Object.fromEntries(feats.map((f) => [f.id, { status: "ok" }]));
+    const bodies = feats.some((f) => f.kind === "extrude")
+      ? [{ id: "cover", name: "Cover", positions: new Float32Array([5, -5, 0, 55, 35, 10]), bbox: { min: [5, -5, 0], max: [55, 35, 10] }, faceInfo: [], edges: [] }]
+      : [];
+    return { bodies, features } as unknown as RegenResult;
+  };
+
+  function setup() {
+    const f = fakeAssembly();
+    f.state.doc = { ...f.state.doc, tabs: { ...f.state.doc.tabs, board: { id: "board", name: "Board", order: "e", kind: { type: "part_studio", variables: {}, features: {} } } } };
+    const previews: string[] = [];
+    f.host.regenFor = async (tab) => regenOf(f.state.doc, tab);
+    f.host.regenPreviewFor = async (tab, _cfg, ops) => {
+      previews.push(tab);
+      let d = f.state.doc;
+      for (const op of ops) d = local.docApply<Document, Op>(d, op).doc;
+      return regenOf(d, tab);
+    };
+    return { ...f, previews };
+  }
+
+  it("reads the board in place, models a cover in a new Component, inserts it where it was modelled and groups it, as one undo step", async () => {
+    const { state, host, previews } = setup();
+    await run(host, [{ calls: [{ name: "insert_instance", args: { part_studio: "Board", name: "Board", position: [10, 0, 0] } }] }, { say: "Placed." }]);
+    const out = await run(host, [
+      { calls: [{ name: "instance_geometry", args: { instance: "Board" } }] },
+      { calls: [{ name: "work_in_component", args: { create: "Cover" } }] },
+      { calls: [{ name: "create_sketch", args: { plane: "plane:top", name: "Outline", entities: [{ type: "rectangle", id: "o", center: [30, 15], width: 50, height: 40, fixed: true }] } }] },
+      { calls: [{ name: "add_feature", args: { kind: "extrude", params: { profiles: ["${2.regions.0.ref}"], depth: 10 }, name: "Shell" } }] },
+      { calls: [{ name: "insert_instance", args: { part_studio: "Cover", name: "Cover" } }] },
+      { calls: [{ name: "create_rigid_group", args: { instances: ["Board", "Cover"], name: "Board and cover" } }] },
+      { say: "Made Cover around the board and grouped them." },
+    ], "make a cover around the board and group them");
+    expect(out.steps.map((s) => [s.tool, s.status, s.status === "error" ? s.detail : ""])).toEqual([
+      ["instance_geometry", "ok", ""], ["work_in_component", "ok", ""], ["create_sketch", "ok", ""], ["add_feature", "ok", ""], ["insert_instance", "ok", ""], ["create_rigid_group", "ok", ""],
+    ]);
+    const cover = Object.values(state.doc.tabs).find((t) => t.name === "Cover")!;
+    expect(cover.kind.type).toBe("part_studio");
+    expect(Object.values((cover.kind as { features: Record<string, { kind: string }> }).features).map((f) => f.kind).sort()).toEqual(["extrude", "sketch"]);
+    // Checked against the Cover's own rebuild, with the request's staged changes.
+    expect(previews).toContain(cover.id);
+    const a = asm(state.doc);
+    expect(Object.values(a.instances).map((i) => i.name).sort()).toEqual(["Board", "Cover"]);
+    expect(Object.values(a.groups ?? {}).map((g) => g.name)).toEqual(["Board and cover"]);
+    // One save for the Component and the assembly together.
+    expect(state.commits).toHaveLength(2);
+    expect(out.changes?.title).toMatch(/in Cover/);
+    expect(out.changes?.title).toMatch(/link|group/i);
+  });
+
+  it("gives a placed part's holes and faces in the assembly's coordinates", async () => {
+    const { host } = setup();
+    await run(host, [{ calls: [{ name: "insert_instance", args: { part_studio: "Board", name: "Board", position: [10, 0, 0] } }] }, { say: "Placed." }]);
+    let result: Record<string, unknown> = {};
+    await runAgent({
+      workspace: async (o) => {
+        const ws = await assemblyWorkspace(host, o);
+        return { ...ws, toolset: { ...ws.toolset, run: async (n, a) => (result = await ws.toolset.run(n, a)) } };
+      },
+      model: scriptedModel([{ calls: [{ name: "instance_geometry", args: { instance: "Board" } }] }, { say: "Read." }]),
+      history: [],
+      prompt: "where are the board's holes?",
+    });
+    expect(result.ok).toBe(true);
+    expect(result.bbox_mm).toEqual({ min: [10, 0, 0], max: [50, 30, 1.6] });
+    expect(result.holes).toEqual([{ hole: "hole1", origin: [16.6, 5, 0.8], axis: { origin: [15, 5, 0], dir: [0, 0, 1] }, diameter: 3.2 }]);
+    expect((result.flat_faces as { origin: number[] }[])[0].origin).toEqual([30, 15, 1.6]);
+  });
+
+  it("refuses Component tools until a Component is in focus", async () => {
+    const { host, state } = setup();
+    const out = await run(host, [{ calls: [{ name: "create_sketch", args: { plane: "plane:top", entities: [{ type: "circle", id: "c", center: [0, 0], radius: 5 }] } }] }, { say: "No." }]);
+    expect(out.steps[0].status).toBe("error");
+    expect(out.steps[0].detail).toMatch(/work_in_component/);
+    expect(state.commits).toHaveLength(0);
   });
 });

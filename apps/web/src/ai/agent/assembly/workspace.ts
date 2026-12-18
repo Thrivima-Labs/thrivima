@@ -8,7 +8,7 @@
  * make a picture) act on the tab itself; they run once the request's changes
  * are saved, so "make a wave and play it" plays the wave just made.
  */
-import { asFunctionTool, assemblyData, assemblyLayout, runTool, type BodyView, type RegenView, type ToolDef, type ToolResult } from "@graphicad/ai-core";
+import { applyM, asFunctionTool, assemblyData, assemblyLayout, boxMoved, createEngine, rotateM, runTool, type BodyView, type FaceInfo, type M16, type RegenView, type ToolDef, type ToolResult } from "@graphicad/ai-core";
 import type { Document, Op } from "../../../doc/types";
 import type { RegenResult } from "../../../partstudio/regen";
 import { requestAd } from "../../ads/adRequest";
@@ -33,6 +33,11 @@ export interface AsmAgentHost {
   readOnlyReason(): string | null;
   /** A Component's parts (the tab's own rebuild of it). */
   regenFor(tab: string, configuration: string | null): Promise<RegenResult>;
+  /**
+   * A Component rebuilt with `ops` on top, never saved: the Component tools check each change with it, and a part
+   * modelled in this request can be measured and inserted before it is saved. Without it they work unchecked.
+   */
+  regenPreviewFor?(tab: string, configuration: string | null, ops: Op[], signal?: AbortSignal): Promise<RegenResult>;
   /** Selected instance ids. */
   selection(): string[];
   nextId(): string;
@@ -56,9 +61,18 @@ export const ASSEMBLY_TOOLS: ReadonlySet<string> = new Set([
   "add_cam_coupling", "set_cam_profile", "inspect_cam", "add_motion_link", "add_as_built_joint", "reach_pose", "find_joint_limits",
 ]);
 
-/** By voice: everything here except reshaping links and connectors, which wants the typed assistant's longer answers. */
+
+
+/** The Component tools (ai-core engine.ts), offered here for the Component in focus (work_in_component). */
+const COMPONENT_TOOLS: ReadonlySet<string> = new Set([
+  "get_feature_catalog", "list_features", "get_feature", "list_bodies", "find_faces", "find_edges", "measure", "list_variables",
+  "add_feature", "edit_feature", "delete_feature", "create_sketch", "edit_sketch", "set_variable", "move_feature", "set_part",
+  "set_feature_color", "sketch_vocabulary", "sketch_section", "sketch_loose_ends",
+]);
+
+/** By voice: everything here except reshaping links and connectors and modelling parts, which want the typed assistant's longer answers. */
 const VOICE_OFF = /^(insert_subassembly|add_mate_connector|create_rigid_group|edit_rigid_group|dissolve_rigid_group|ignore_interference|unignore_interference|check_connectors|repair_connectors|list_tabs|list_attachments|read_attachment)$/;
-export const assemblyVoiceTool = (name: string) => !VOICE_OFF.test(name);
+export const assemblyVoiceTool = (name: string) => !VOICE_OFF.test(name) && !COMPONENT_TOOLS.has(name) && name !== "work_in_component" && name !== "instance_geometry";
 
 const TITLES: Record<string, string> = {
   get_assembly: "Read the assembly",
@@ -84,8 +98,12 @@ const TITLES: Record<string, string> = {
   generate_image: "Make a picture",
 };
 
-/** The transaction's view of the tab: no Component of its own, so changes are checked by the solver, not a rebuild. */
-function txHost(h: AsmAgentHost): AgentHost {
+/**
+ * The transaction's view of the tab. Assembly changes are checked by the solver, not a rebuild; once a Component is in
+ * focus (work_in_component), its changes are rebuilt and checked as in the Component's own assistant.
+ */
+function txHost(h: AsmAgentHost, focus: () => string | null): AgentHost {
+  const preview = h.regenPreviewFor;
   return {
     apply: (op, label) => h.apply(op, label),
     waitIdle: async () => {},
@@ -105,8 +123,17 @@ function txHost(h: AsmAgentHost): AgentHost {
     orderKeys: () => [],
     readOnly: !!h.readOnlyReason(),
     doc: () => h.doc(),
-    // The tools here change only the assembly, so a Component's rebuild is the tab's own (cached) one.
-    regenTab: (tab, configuration) => h.regenFor(tab, configuration),
+    // With this request's changes on top when there are any, so a part modelled just now can be inserted and measured.
+    regenTab: (tab, configuration, ops, signal) => (preview && ops.length ? preview(tab, configuration, ops, signal) : h.regenFor(tab, configuration)),
+    ...(preview
+      ? {
+        regenPreview: (ops: Op[], signal?: AbortSignal) => {
+          const tab = focus();
+          return tab ? preview(tab, null, ops, signal) : Promise.reject(new Error("No Component is in focus."));
+        },
+        canVerify: () => focus() !== null,
+      }
+      : {}),
     kernelReason: () => null,
     readOnlyReason: () => h.readOnlyReason(),
     conversationKey: () => `asm:${h.doc().id}:${h.tabId}`,
@@ -215,8 +242,34 @@ export function assemblySummary(ops: readonly Op[], before: Document, after: Doc
   return { title: `Assistant: ${phrases.join(", ")}`, items, featureIds: [], fingerprint: asmFingerprint(after, tab) };
 }
 
+/** The change card for a request: the assembly's changes, then what was modelled in each Component it touched. */
+export function requestSummary(ops: readonly Op[], before: Document, after: Document, tab: string): ChangeSummary {
+  const asm = assemblySummary(ops, before, after, tab);
+  const touched = new Set(ops.flatMap(flat).flatMap((op) => {
+    const t = (op as { tab?: unknown }).tab;
+    if (typeof t === "string") return [t];
+    if (op.op === "create_tab") return [(op as { tab: { id: string } }).tab.id];
+    return [];
+  }));
+  const parts = [...touched].filter((t) => t !== tab && after.tabs[t]?.kind.type === "part_studio").map((t) => {
+    const s = summarizeChanges(ops.flatMap(flat).filter((op) => (op as { tab?: unknown }).tab === t || (op.op === "create_tab" && (op as { tab: { id: string } }).tab.id === t)), before, after, t);
+    return { name: after.tabs[t].name, s };
+  });
+  if (!parts.length) return asm;
+  const asmItems = asm.items.filter((i) => i.detail !== "tab");
+  const said = parts.map((p) => `${p.s.title.replace(/^Assistant:\s*/, "")} in ${p.name}`);
+  const asmSaid = asmItems.length ? asm.title.replace(/^Assistant:\s*/, "") : "";
+  return {
+    title: `Assistant: ${[...said, asmSaid].filter(Boolean).join("; ")}`,
+    items: [...parts.flatMap((p) => p.s.items), ...asmItems],
+    featureIds: parts.flatMap((p) => p.s.featureIds),
+    fingerprint: asm.fingerprint,
+  };
+}
+
 export async function assemblyWorkspace(h: AsmAgentHost, o: { signal?: AbortSignal; allowDestructive: () => boolean; attachments?: readonly ChatAttachment[] }): Promise<AgentWorkspace> {
-  const tx = new AgentTransaction(txHost(h), { signal: o.signal, allowDestructive: o.allowDestructive });
+  // `tx` is read lazily: the host asks which Component is in focus only once the request runs.
+  const tx: AgentTransaction = new AgentTransaction(txHost(h, () => tx.focused), { signal: o.signal, allowDestructive: o.allowDestructive });
   const before = tx.doc();
   const layout = await assemblyLayoutOf(before, h.tabId, (tab, cfg) => tx.regenTab(tab, cfg));
   /** View actions, in order, for after the changes are saved. */
@@ -298,9 +351,111 @@ export async function assemblyWorkspace(h: AsmAgentHost, o: { signal?: AbortSign
       : []),
     openTabTool({ doc: () => tx.doc(), currentTabId: h.tabId, openTab: h.onOpenTab, after }),
   ];
-  const tools = [...docTools(tx).filter((t) => ASSEMBLY_TOOLS.has(t.name)), ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
-  const byName = new Map(tools.map((t) => [t.name, t] as const));
+  const docs = docTools(tx);
+  const createTab = docs.find((t) => t.name === "create_tab");
   const runHost = { readOnlyReason: () => tx.readOnlyReason(), allowDestructive: () => o.allowDestructive() };
+  const engine = createEngine(tx);
+  const modelling = engine.tools().filter((t) => COMPONENT_TOOLS.has(t.name)).map((t): ToolDef => ({
+    ...t,
+    description: `In the Component in focus (work_in_component). ${t.description}`,
+    async run(args) {
+      if (!tx.focused) return { ok: false, error: "No Component is in focus. Call work_in_component first: create a new one for a new part (an enclosure, a bracket), or name an existing one to change it." };
+      return engine.run(t.name, args);
+    },
+  }));
+  const geometry: ToolDef = {
+    name: "instance_geometry",
+    description:
+      "A placed part's shape in the assembly's coordinates (mm), for modelling a new part around it: its box, its holes (centre, axis, diameter, depth), its round faces (bosses, pins, bores) and its largest flat faces (origin, outward normal, area). Read the parts a new part must fit before sketching it: an enclosure's walls from the board's box, its posts from the board's mounting holes, its openings from the connectors' boxes.",
+    parameters: {
+      type: "object",
+      properties: { instance: { type: "string", minLength: 1, description: "Instance id or name (the context's Layout, get_assembly)" } },
+      required: ["instance"],
+      additionalProperties: false,
+    },
+    async run(args) {
+      const t = tx.doc().tabs[h.tabId];
+      const d = assemblyData((t?.kind as { collections?: Record<string, Record<string, unknown>> })?.collections);
+      const key = String(args.instance).trim();
+      const all = Object.values(d.instances);
+      const inst = all.find((i) => i.id === key) ?? all.find((i) => i.name.toLowerCase() === key.toLowerCase());
+      if (!inst) return { ok: false, error: `There is no instance ${JSON.stringify(key)}. Instances: ${all.slice(0, 40).map((i) => i.name).join(", ")}.` };
+      if (inst.kind === "assembly" || (inst.source.document && inst.source.document !== tx.doc().id)) return { ok: false, error: `${inst.name} is a sub-assembly or a part of another document: read its parts' boxes in the context's Layout instead.` };
+      const view = await tx.regenTab(inst.source.tab, inst.source.configuration ?? null);
+      const body = view?.bodies.find((b) => b.id === inst.source.part) ?? (view?.bodies.length === 1 ? view.bodies[0] : undefined);
+      if (!body) return { ok: false, error: `${inst.name}'s part could not be rebuilt here${tx.kernelReason() ? `: ${tx.kernelReason()}` : ""}.` };
+      const m = inst.transform as M16;
+      const r = (v: readonly number[]) => v.map((x) => Math.round(x * 100) / 100);
+      const at = (f: FaceInfo) => ({
+        ...(f.origin ? { origin: r(applyM(m, f.origin)) } : {}),
+        ...(f.normal ? { normal: r(rotateM(m, f.normal)) } : {}),
+        ...(f.axis ? { axis: { origin: r(applyM(m, f.axis.origin)), dir: r(rotateM(m, f.axis.dir)) } } : {}),
+      });
+      const holes = new Map<string, Record<string, unknown>>();
+      for (const f of body.faces) {
+        if (f.class !== "hole" || !f.group || f.role !== "bore" || !f.axis || !f.radius) continue;
+        if (holes.has(f.group)) continue;
+        const depth = (f as { depth?: number }).depth;
+        holes.set(f.group, { hole: f.group, ...at(f), diameter: Math.round(f.radius * 200) / 100, ...(depth ? { depth } : {}) });
+      }
+      const rounds = body.faces.filter((f) => f.axis && f.radius && f.role !== "bore").slice(0, 24).map((f) => ({ ref: f.ref, type: f.type, ...(f.class ? { class: f.class } : {}), ...at(f), diameter: Math.round((f.radius ?? 0) * 200) / 100 }));
+      const flats = body.faces.filter((f) => f.type === "plane" && f.normal && f.origin).sort((a, b) => (b.area ?? 0) - (a.area ?? 0)).slice(0, 12).map((f) => ({ ref: f.ref, ...at(f), area: Math.round(f.area ?? 0) }));
+      const box = body.bbox ? boxMoved(body.bbox, m) : null;
+      return {
+        ok: true,
+        instance: { id: inst.id, name: inst.name, component: tx.doc().tabs[inst.source.tab]?.name ?? inst.source.tab },
+        ...(box ? { bbox_mm: { min: r(box.min), max: r(box.max) } } : {}),
+        holes: [...holes.values()].slice(0, 40),
+        round_faces: rounds,
+        flat_faces: flats,
+      };
+    },
+  };
+  const components = () => Object.values(tx.doc().tabs).filter((t) => t.kind.type === "part_studio");
+  const focusTool: ToolDef = {
+    name: "work_in_component",
+    description:
+      "Model a part from here: make a new Component (create) or pick an existing one (component), and the Component tools (create_sketch, add_feature with any kind such as extrude, shell, hole, fillet, pattern; edit_feature, find_faces, measure, list_bodies, …) then work in it. A Component's origin is the assembly's origin, so model in the assembly's coordinates (the Layout's origin_mm and bbox_mm) and insert_instance the part without a position: it lands where you modelled it. Changes to the Component and the assembly are saved together as one undo step.",
+    parameters: {
+      type: "object",
+      properties: {
+        create: { type: "string", minLength: 1, maxLength: 80, description: "Name of a new Component to make, e.g. \"Enclosure\"" },
+        component: { type: "string", minLength: 1, description: "An existing Component: its id or name" },
+      },
+      additionalProperties: false,
+    },
+    mutates: true,
+    async run(args) {
+      const create = typeof args.create === "string" ? args.create.trim() : "";
+      const want = typeof args.component === "string" ? args.component.trim() : "";
+      if (!!create === !!want) return { ok: false, error: "Give either create (a new Component's name) or component (an existing one's id or name)." };
+      let id: string;
+      if (create) {
+        if (!createTab) return { ok: false, error: "Components cannot be made here." };
+        const made = await runTool(runHost, createTab, { type: "part_studio", name: create });
+        if (!made.ok) return made;
+        id = String((made.tab as { id?: string } | undefined)?.id ?? "");
+        if (!id) return { ok: false, error: "The Component was not made." };
+      } else {
+        const key = want.toLowerCase();
+        const hit = components().find((t) => t.id === want) ?? components().find((t) => t.name.toLowerCase() === key);
+        if (!hit) return { ok: false, error: `There is no Component ${JSON.stringify(want)}. Components: ${components().map((t) => t.name).join(", ") || "none"}; or create a new one.` };
+        id = hit.id;
+      }
+      await tx.focusOn(id);
+      const tab = tx.doc().tabs[id];
+      const features = tab?.kind.type === "part_studio" ? Object.keys(tab.kind.features).length : 0;
+      const bodies = (tx.regen()?.bodies ?? []).map((b) => ({ id: b.id, name: b.name, ...(b.bbox ? { bbox_mm: b.bbox } : {}) }));
+      return {
+        ok: true,
+        summary: `${create ? "Made" : "Working in"} Component ${tab?.name ?? id}${create ? "" : ` (${features} feature${features === 1 ? "" : "s"})`}.`,
+        component: { id, name: tab?.name ?? id, features, bodies },
+        ...(tx.kernelReason() || !h.regenPreviewFor ? { note: "Changes are not rebuilt here, so they cannot be checked or measured: tell the user to check the part in its Component." } : {}),
+      };
+    },
+  };
+  const tools = [...docs.filter((t) => ASSEMBLY_TOOLS.has(t.name)), geometry, focusTool, ...modelling, ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
+  const byName = new Map(tools.map((t) => [t.name, t] as const));
   const flush = () => {
     const list = after.splice(0);
     // Once React has drawn the saved document (its new animation or explode steps).
@@ -332,7 +487,7 @@ export async function assemblyWorkspace(h: AsmAgentHost, o: { signal?: AbortSign
         flush();
         return null;
       }
-      const summary = assemblySummary(staged.map((s) => s.op), before, tx.result, h.tabId);
+      const summary = requestSummary(staged.map((s) => s.op), before, tx.result, h.tabId);
       const ok = tx.commit(summary.title);
       if (ok) flush();
       else after.length = 0;

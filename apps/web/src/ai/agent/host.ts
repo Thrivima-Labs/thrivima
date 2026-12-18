@@ -17,6 +17,8 @@ export interface AgentHost extends StudioApi {
   regenPreview?(ops: Op[], signal?: AbortSignal): Promise<RegenResult>;
   /** Rebuild another Component of the document with `ops` on top (the document tools: assemblies, BOMs). */
   regenTab?(tab: string, configuration: string | null, ops: Op[], signal?: AbortSignal): Promise<RegenResult>;
+  /** Whether `regenPreview` can check the next change (an assembly's can only once a Component is in focus); default true. */
+  canVerify?(): boolean;
   /** Why solids cannot be built here (local mode), or null when a kernel is behind the Component. */
   kernelReason?(): string | null;
   /** Why the document cannot be edited, when it cannot ("This document is view only."). */

@@ -100,6 +100,8 @@ export class AgentTransaction implements EngineHost {
   private signal?: AbortSignal;
   private destructive: () => boolean;
   private afterCommit: (() => void)[] = [];
+  /** A Component of the document the Component tools work on instead of the host's tab (the Assembly assistant's). */
+  private focus: string | null = null;
 
   constructor(private readonly host: AgentHost, opts: { signal?: AbortSignal; allowDestructive?: () => boolean } = {}) {
     const snap = host.snapshot();
@@ -114,7 +116,30 @@ export class AgentTransaction implements EngineHost {
   // ---------------------------------------------------------------- EngineHost
 
   doc = (): Document => this.working;
-  tabId = (): string => this.host.snapshot().tabId;
+  tabId = (): string => this.focus ?? this.host.snapshot().tabId;
+
+  /** The Component in focus, or null when the tools work on the host's own tab. */
+  get focused(): string | null {
+    return this.focus;
+  }
+
+  /**
+   * Point the Component tools at another Component of the document (null: back to the host's tab). The host's
+   * `regenPreview` must follow `focused`. Its rebuild, with this request's changes, becomes the baseline new
+   * changes are judged against, so a feature that was already broken is not blamed on the next one.
+   */
+  async focusOn(tab: string | null): Promise<void> {
+    this.focus = tab;
+    this.last = null;
+    this.baselined = true;
+    if (!tab || this.kernelReason() || !this.host.regenPreview) return;
+    try {
+      const r = await this.host.regenPreview(this.staged.map((s) => s.op), this.signal);
+      if (!r.offline) this.last = r;
+    } catch (e) {
+      if (this.signal?.aborted) throw e;
+    }
+  }
   catalog = (): readonly FeatureDef[] => {
     try {
       return catalog();
@@ -154,7 +179,7 @@ export class AgentTransaction implements EngineHost {
     } catch (e) {
       return { ok: false, error: `The change does not apply to the document: ${e instanceof Error ? e.message : String(e)}` };
     }
-    if (noKernel || !this.host.regenPreview) {
+    if (noKernel || !this.host.regenPreview || this.host.canVerify?.() === false) {
       this.keep(op, change, next, this.last);
       return { ok: true, statuses: this.last?.features ?? {}, warnings: [], verified: false };
     }
@@ -461,6 +486,10 @@ export class AgentTransaction implements EngineHost {
       region: snap.names.region,
       body: snap.names.body,
     };
+    if (this.focus) {
+      // The host's snapshot is of its own tab (an assembly): the Component in focus has no selection there.
+      return { ...snap, tabId: this.focus, tabName: this.working.tabs[this.focus]?.name ?? this.focus, selection: [], features, ps, result: this.last, names };
+    }
     return { ...snap, features, ps, result: this.last ?? snap.result, names };
   }
 

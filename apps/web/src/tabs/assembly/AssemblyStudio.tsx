@@ -164,6 +164,8 @@ export interface AssemblyTabProps {
   theme: "dark" | "light";
   navPreset: NavPreset;
   regenFor: (tab: string, configuration?: string | null) => Promise<RegenResult>;
+  /** A Component rebuilt with unsaved ops on top: the Assistant checks the parts it models from here with it. */
+  regenPreviewFor?: (tab: string, configuration: string | null, ops: Op[], signal?: AbortSignal) => Promise<RegenResult>;
   /** Optional batched streaming loader for all local part studios in an assembly open. */
   regenBatchFor?: (
     items: readonly RegenBatchItem[],
@@ -223,7 +225,7 @@ interface TriadSpec { key: string; style: "preselect" | "select" | "select-2" | 
 
 const NUMERIC_COLLATOR = new Intl.Collator(undefined, { numeric: true });
 
-export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, regenBatchFor, branch, onOpenTab }: AssemblyTabProps) {
+export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, regenPreviewFor, regenBatchFor, branch, onOpenTab }: AssemblyTabProps) {
   const [, force] = useState(0);
   useEffect(() => session.subscribe(() => force((n) => n + 1)), [session]);
   const doc = session.doc();
@@ -3088,6 +3090,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     apply: (op, label) => !readOnly && session.apply(op, { label }),
     readOnlyReason: () => editReason,
     regenFor: (t, configuration) => regenFor(t, configuration),
+    ...(regenPreviewFor ? { regenPreviewFor } : {}),
     selection: () => [...selRef.current],
     nextId: () => newId(""),
     playAnimation: (id, loop) => window.dispatchEvent(new CustomEvent("graphicad:play-trajectory", { detail: { id, loop } })),
