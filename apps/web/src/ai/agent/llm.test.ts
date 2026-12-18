@@ -68,6 +68,17 @@ describe("responses", () => {
     expect(msg).toEqual({ role: "assistant", content: "Adding a hole.", tool_calls: [{ id: "c1", type: "function", function: { name: "add_hole", arguments: '{"points":[]}' } }] });
   });
 
+  it("reports why the answer ended, so an empty one can be explained", async () => {
+    const reasons: string[] = [];
+    const msg = await readStream(stream([
+      'data: {"choices":[{"delta":{"role":"assistant"}}]}\n',
+      'data: {"choices":[{"finish_reason":"length"}]}\n',
+      "data: [DONE]\n",
+    ]), undefined, undefined, undefined, (r) => reasons.push(r));
+    expect(msg).toEqual({ role: "assistant", content: null });
+    expect(reasons).toEqual(["length"]);
+  });
+
   it("reads the token counts from the last chunk, cached input included", async () => {
     const counts: ChatUsage[] = [];
     const msg = await readStream(stream([

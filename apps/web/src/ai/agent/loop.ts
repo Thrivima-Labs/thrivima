@@ -123,6 +123,26 @@ export function diagnoseNoChange(
   return { summary, tip };
 }
 
+/**
+ * Empty answers in a row (no words, no tool call) the model is asked to carry on from. Reasoning models
+ * send one after only thinking, and some hosts when a tool call came out malformed; asking again usually works.
+ */
+const MAX_EMPTY_REPLIES = 2;
+
+/** Why an empty answer was empty, when the provider's finish reason says more than "it ended". */
+function emptyCause(finish: string): string | null {
+  if (/malformed|function_call_filter|unexpected_tool/i.test(finish)) return "its tool call was malformed";
+  if (/length|max_tokens/i.test(finish)) return "it ran out of room for its answer";
+  if (/content_filter|safety|recitation|refusal/i.test(finish)) return "the provider filtered its answer";
+  return null;
+}
+
+/** What the model is told after an empty answer. It may have had nothing to change, so answering in words is as good. */
+function carryOn(finish: string): string {
+  const cause = emptyCause(finish);
+  return `Your last reply was empty${cause ? ` (${cause})` : ""}: no text and no tool call reached the user. Continue the request from here: call the next tool with valid arguments, or, if nothing should change or you are missing something, say so in words.`;
+}
+
 /** The user's words allow a destructive change: they asked for it, or said go ahead. */
 export function allowsDestructive(text: string): boolean {
   return /\b(delete|remove|erase|clear|get rid|drop|discard|yes|yeah|yep|go ahead|confirm(ed)?|proceed|do it|sure|ok(ay)?)\b/i.test(text);
@@ -314,6 +334,7 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
   let failures = 0;
   let lastError = "";
   let needsConfirmation = false;
+  let empties = 0;
   let n = 0;
 
   const finish = (reply: string, rollback?: string): AgentOutcome => {
@@ -348,11 +369,15 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
         return { ...finish(`${why} Nothing was changed. Try asking for one part at a time.`, why), noChangeHint: diagnoseNoChange(steps).tip };
       }
       sentTokens += Math.round((messagesSize(messages) + toolsChars) / 4);
+      let ended = "";
       const msg = await o.model({
         messages,
         tools: tiers.tools,
         signal: o.signal,
         requestId,
+        onFinish: (reason) => {
+          ended = reason;
+        },
         onText: (d) => {
           text += d;
           o.events?.onText?.(text);
@@ -365,17 +390,31 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
       const said = textOf(msg.content);
       if (!calls.length) {
         const finalText = (said || text).trim();
+        const cause = emptyCause(ended);
+        // Silence after finished work means "done", unless the provider says the answer was cut off.
+        if (!finalText && (!worked() || cause)) {
+          if (empties < MAX_EMPTY_REPLIES) {
+            empties++;
+            // The empty message itself is dropped: some providers refuse one in the history.
+            messages.pop();
+            messages.push({ role: "user", content: carryOn(ended) });
+            continue;
+          }
+          const why = `The model stopped without an answer${cause ? `: ${cause}` : ""}.`;
+          if (worked()) return keep(`${why} The work so far is kept as one step — press Continue to carry on from here.`);
+          const failed = steps.some((s) => s.status === "error");
+          return failed
+            ? { ...finish(diagnoseNoChange(steps).summary), noChangeHint: diagnoseNoChange(steps).tip }
+            : { ...finish(`${why} Nothing was changed.`), noChangeHint: "Tip: retry, or try another model." };
+        }
         if (worked()) return finish(finalText || "Done.");
         const diag = diagnoseNoChange(steps);
-        if (!finalText) {
-          if (steps.length > 0) return { ...finish(diag.summary), noChangeHint: diag.tip };
-          return finish("I didn't change anything.");
-        }
         if (steps.some((s) => s.status === "error")) {
           return { ...finish(finalText), noChangeHint: diag.tip };
         }
         return finish(finalText);
       }
+      empties = 0;
       if (said.trim()) o.events?.onText?.(said.trim());
       for (const call of calls) {
         if (o.signal?.aborted) throw new DOMException("Aborted", "AbortError");

@@ -68,6 +68,8 @@ export interface ChatRequest {
   onToolDraft?: (draft: { name: string; chars: number }) => void;
   /** The provider's token counts for this step, when it sends them (the console's AI usage page). */
   onUsage?: (usage: ChatUsage) => void;
+  /** Why the provider ended this answer ("stop", "length", "content_filter"…), when it says: an empty answer is explained by it. */
+  onFinish?: (reason: string) => void;
   /** One id for every step of one Assistant message: Thrivima's keys count a guest's messages by it. */
   requestId?: string;
 }
@@ -189,7 +191,7 @@ export function plainMessages(messages: readonly LlmMessage[]): LlmMessage[] {
  * `error` (the proxy's way to fail mid-stream) throws; one with
  * `anthropic_content` (the proxy's last chunk for Claude) is kept.
  */
-export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: string) => void, onToolDraft?: ChatRequest["onToolDraft"], onUsage?: ChatRequest["onUsage"]): Promise<LlmMessage> {
+export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: string) => void, onToolDraft?: ChatRequest["onToolDraft"], onUsage?: ChatRequest["onUsage"], onFinish?: ChatRequest["onFinish"]): Promise<LlmMessage> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
@@ -198,12 +200,13 @@ export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: 
   let native: unknown[] | undefined;
   const reasoning: Record<string, unknown>[] = [];
   let usage: ChatUsage | null = null;
+  let finished = "";
   const handle = (line: string) => {
     if (!line.startsWith("data:")) return;
     const data = line.slice(5).trim();
     if (!data || data === "[DONE]") return;
     let chunk: {
-      choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[]; reasoning_details?: unknown } }[];
+      choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[]; reasoning_details?: unknown }; finish_reason?: unknown }[];
       error?: { message?: string } | string;
       anthropic_content?: unknown[];
       usage?: unknown;
@@ -220,6 +223,9 @@ export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: 
     if (Array.isArray(chunk.anthropic_content)) native = chunk.anthropic_content;
     // With stream_options.include_usage the counts come in the last chunk, its choices empty.
     usage = usageOf(chunk.usage) ?? usage;
+    // Before the delta check: the last chunk may carry the reason alone.
+    const reason = chunk.choices?.[0]?.finish_reason;
+    if (typeof reason === "string" && reason) finished = reason;
     const delta = chunk.choices?.[0]?.delta;
     if (!delta) return;
     mergeReasoning(reasoning, delta.reasoning_details);
@@ -256,6 +262,7 @@ export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: 
   }
   if (buf.trim()) handle(buf.trim());
   if (usage) onUsage?.(usage);
+  if (finished) onFinish?.(finished);
   const tool_calls = calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${i}`, type: "function" as const, function: { name: c.name, arguments: c.args || "{}" }, ...(c.extra != null ? { extra_content: c.extra } : {}) }));
   return { role: "assistant", content: content || null, ...(tool_calls.length ? { tool_calls } : {}), ...(native?.length ? { anthropic_content: native } : {}), ...(reasoning.length ? { reasoning_details: reasoning } : {}) };
 }
@@ -389,6 +396,12 @@ async function viaPlatform(s: AiSettings, req: ChatRequest): Promise<LlmMessage>
   }
 }
 
+/** The finish reason of a whole (not streamed) answer. */
+function finishOf(data: unknown): string {
+  const reason = (data as { choices?: { finish_reason?: unknown }[] } | undefined)?.choices?.[0]?.finish_reason;
+  return typeof reason === "string" ? reason : "";
+}
+
 /** POSTs a chat request to the server and reads the streamed (or whole) answer. */
 async function postChat(url: string, req: ChatRequest, body: Record<string, unknown>, extra: Record<string, string> = {}): Promise<LlmMessage> {
   const r = await fetch(url, {
@@ -399,7 +412,7 @@ async function postChat(url: string, req: ChatRequest, body: Record<string, unkn
     body: JSON.stringify(body),
   });
   const type = r.headers.get("content-type") ?? "";
-  if (r.ok && r.body && type.includes("event-stream")) return readStream(r.body, req.onText, req.onToolDraft, req.onUsage);
+  if (r.ok && r.body && type.includes("event-stream")) return readStream(r.body, req.onText, req.onToolDraft, req.onUsage, req.onFinish);
   const text = await r.text();
   let json: unknown = undefined;
   try {
@@ -415,6 +428,7 @@ async function postChat(url: string, req: ChatRequest, body: Record<string, unkn
   const counted = usageOf((json as { usage?: unknown } | undefined)?.usage);
   if (counted) req.onUsage?.(counted);
   const msg = messageOf(json);
+  if (finishOf(json)) req.onFinish?.(finishOf(json));
   if (msg.content) req.onText?.(textOf(msg.content));
   return msg;
 }
@@ -461,11 +475,12 @@ async function viaDirect(s: AiSettings, req: ChatRequest): Promise<LlmMessage> {
     throw new ApiError(r.status, msg || "The model host rejected the request.", undefined);
   }
   const type = r.headers.get("content-type") ?? "";
-  if (r.body && type.includes("event-stream")) return readStream(r.body, req.onText, req.onToolDraft, req.onUsage);
+  if (r.body && type.includes("event-stream")) return readStream(r.body, req.onText, req.onToolDraft, req.onUsage, req.onFinish);
   const data = await r.json();
   const counted = usageOf((data as { usage?: unknown })?.usage);
   if (counted) req.onUsage?.(counted);
   const msg = messageOf(data);
+  if (finishOf(data)) req.onFinish?.(finishOf(data));
   if (msg.content) req.onText?.(textOf(msg.content));
   return msg;
 }

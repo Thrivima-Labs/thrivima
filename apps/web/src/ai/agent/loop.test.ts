@@ -9,7 +9,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { ApiError } from "../../api/http";
 import { diagnoseNoChange, runAgent } from "./loop";
-import { textOf } from "./llm";
+import { textOf, type LlmMessage } from "./llm";
 import { blankDoc, fakeStudio, loadWasm, TAB } from "./fakeStudio";
 import { scriptedModel, type ScriptTurn } from "./scripted";
 
@@ -504,6 +504,8 @@ describe("no-change diagnostics and recovery hints", () => {
     const out = await run(studio, [
       { calls: [{ name: "add_fillet", args: { edges: ["face:missing.end"], radius: 4 } }] },
       { say: "" },
+      { say: "" },
+      { say: "" },
     ], "round the back edge");
     expect(out.changes).toBeNull();
     expect(out.reply).toMatch(/Couldn't apply the edit/i);
@@ -512,15 +514,50 @@ describe("no-change diagnostics and recovery hints", () => {
     expect(out.noChangeHint).toMatch(/another model/i);
   });
 
-  it("explains when the model inspected the model without making edits and returned empty text", async () => {
+  it("asks the model to carry on after an empty reply, and the edit goes through", async () => {
     const studio = fakeStudio();
-    const out = await run(studio, [
+    const inner = scriptedModel([
       { calls: [{ name: "list_features" }] },
       { say: "" },
-    ], "add an angled phone slot");
+      { calls: [{ name: "set_variable", args: { name: "width", value: 60 } }] },
+      { say: "Added width." },
+    ]);
+    const sent: LlmMessage[][] = [];
+    const out = await run(studio, [], "add a width variable", {
+      model: (req) => {
+        sent.push([...req.messages]);
+        return inner(req);
+      },
+    });
+    expect(out.reply).toBe("Added width.");
+    expect(out.changes).not.toBeNull();
+    expect(out.noChangeHint).toBeUndefined();
+    // The nudge follows the tool result; the empty message is not sent back.
+    expect(sent[2].at(-1)).toMatchObject({ role: "user", content: expect.stringMatching(/last reply was empty/) });
+    expect(sent[2].at(-2)?.role).toBe("tool");
+  });
+
+  it("says the model stopped when it stays silent, naming the provider's reason", async () => {
+    const studio = fakeStudio();
+    let asked = 0;
+    const out = await run(studio, [], "add an angled phone slot", {
+      model: async (req) => {
+        if (asked++ === 0) return { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "list_features", arguments: "{}" } }] };
+        req.onFinish?.("function_call_filter: MALFORMED_FUNCTION_CALL");
+        return { role: "assistant", content: null };
+      },
+    });
+    expect(asked).toBe(4);
     expect(out.changes).toBeNull();
-    expect(out.reply).toMatch(/inspected the model/i);
-    expect(out.noChangeHint).toMatch(/@/);
+    expect(out.reply).toBe("The model stopped without an answer: its tool call was malformed. Nothing was changed.");
+    expect(out.noChangeHint).toMatch(/another model/i);
+  });
+
+  it("silence after finished work still means done, without asking again", async () => {
+    const studio = fakeStudio();
+    const out = await run(studio, [{ calls: [{ name: "set_variable", args: { name: "width", value: 60 } }] }, { say: "" }, { say: "never reached" }]);
+    expect(out.reply).toBe("Done.");
+    expect(out.changes).not.toBeNull();
   });
 
   it("does not attach a failure tip to normal Q&A replies with no errors", async () => {
