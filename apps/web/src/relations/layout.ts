@@ -46,7 +46,8 @@ export interface LayoutOptions {
   nodeGap?: number;
 }
 
-type V = { id: string; w: number; h: number; dummy: boolean; rank: number; order: number; x: number };
+// Neighbours are kept on the vertex itself: the sweeps below run over every waypoint many times, and map lookups by id dominated.
+type V = { id: string; w: number; h: number; dummy: boolean; rank: number; order: number; x: number; up: V[]; down: V[] };
 
 export function layoutGraph(nodes: readonly LayoutNode[], edges: readonly LayoutEdge[], opts: LayoutOptions = {}): LayoutResult {
   const right = opts.direction === "right";
@@ -54,7 +55,7 @@ export function layoutGraph(nodes: readonly LayoutNode[], edges: readonly Layout
   const nodeGap = opts.nodeGap ?? 32;
   // Work as if ranks were rows; "right" swaps the axes at the end.
   const size = (n: LayoutNode) => (right ? { w: n.h, h: n.w } : { w: n.w, h: n.h });
-  const vs = new Map<string, V>(nodes.map((n, i) => [n.id, { id: n.id, ...size(n), dummy: false, rank: 0, order: i, x: 0 }]));
+  const vs = new Map<string, V>(nodes.map((n, i) => [n.id, { id: n.id, ...size(n), dummy: false, rank: 0, order: i, x: 0, up: [], down: [] }]));
   const known = edges.filter((e) => vs.has(e.from) && vs.has(e.to) && e.from !== e.to);
 
   // 1. Back edges: the marked ones, and any that would close a loop (found by a depth-first walk).
@@ -95,10 +96,12 @@ export function layoutGraph(nodes: readonly LayoutNode[], edges: readonly Layout
     v.rank = n.rank === "first" ? 0 : n.rank === "last" ? maxRank + 1 : rankOf(n.id);
   }
   // A node with no inputs sits one rank above its first consumer, not at the top: a linked document near what uses it.
+  const fwdOut = new Map<string, string[]>();
+  for (const e of forward) (fwdOut.get(e.from) ?? fwdOut.set(e.from, []).get(e.from)!).push(e.to);
   for (const n of nodes) {
     const v = vs.get(n.id)!;
     if (n.rank || (ins.get(n.id) ?? []).length) continue;
-    const below = forward.filter((e) => e.from === n.id).map((e) => vs.get(e.to)!.rank);
+    const below = (fwdOut.get(n.id) ?? []).map((to) => vs.get(to)!.rank);
     if (below.length) v.rank = Math.max(0, Math.min(...below) - 1);
   }
 
@@ -113,19 +116,19 @@ export function layoutGraph(nodes: readonly LayoutNode[], edges: readonly Layout
     const chain = [top.id];
     for (let r = top.rank + 1; r < bottom.rank; r++) {
       const id = `\u0000d${dummies++}`;
-      vs.set(id, { id, w: 8, h: 8, dummy: true, rank: r, order: top.order, x: 0 });
+      vs.set(id, { id, w: 8, h: 8, dummy: true, rank: r, order: top.order, x: 0, up: [], down: [] });
       chain.push(id);
     }
     chain.push(bottom.id);
     for (let i = 0; i + 1 < chain.length; i++) if (chain[i] !== chain[i + 1]) adj.push([chain[i], chain[i + 1]]);
     chains.set(e.id, a.rank <= b.rank ? chain : [...chain].reverse());
   }
-  const up = new Map<string, string[]>();
-  const down = new Map<string, string[]>();
   for (const [a, b] of adj) {
-    const [hi, lo] = vs.get(a)!.rank <= vs.get(b)!.rank ? [a, b] : [b, a];
-    (down.get(hi) ?? down.set(hi, []).get(hi)!).push(lo);
-    (up.get(lo) ?? up.set(lo, []).get(lo)!).push(hi);
+    const va = vs.get(a)!;
+    const vb = vs.get(b)!;
+    const [hi, lo] = va.rank <= vb.rank ? [va, vb] : [vb, va];
+    hi.down.push(lo);
+    lo.up.push(hi);
   }
 
   // 4. Order within ranks.
@@ -134,16 +137,18 @@ export function layoutGraph(nodes: readonly LayoutNode[], edges: readonly Layout
   for (let r = 0; r < ranks.length; r++) ranks[r] = (ranks[r] ?? []).sort((a, b) => a.order - b.order);
   const renumber = (row: V[]) => row.forEach((v, i) => (v.order = i));
   ranks.forEach(renumber);
-  const bary = (v: V, nbrs: Map<string, string[]>) => {
-    const ns = (nbrs.get(v.id) ?? []).map((id) => vs.get(id)!.order);
-    return ns.length ? ns.reduce((s, o) => s + o, 0) / ns.length : v.order;
+  const bary = (v: V, ns: V[]) => {
+    if (!ns.length) return v.order;
+    let s = 0;
+    for (const n of ns) s += n.order;
+    return s / ns.length;
   };
   for (let pass = 0; pass < 8; pass++) {
     const sweep = pass % 2 === 0 ? ranks.map((_, i) => i).slice(1) : ranks.map((_, i) => ranks.length - 1 - i).slice(1);
     for (const r of sweep) {
       const row = ranks[r];
-      const key = new Map(row.map((v) => [v.id, bary(v, pass % 2 === 0 ? up : down)]));
-      row.sort((a, b) => key.get(a.id)! - key.get(b.id)! || a.order - b.order);
+      const key = new Map(row.map((v) => [v, bary(v, pass % 2 === 0 ? v.up : v.down)]));
+      row.sort((a, b) => key.get(a)! - key.get(b)! || a.order - b.order);
       renumber(row);
     }
   }
@@ -167,8 +172,12 @@ export function layoutGraph(nodes: readonly LayoutNode[], edges: readonly Layout
     const order = pass % 2 === 0 ? ranks : [...ranks].reverse();
     for (const row of order) {
       for (const v of row) {
-        const ns = [...(up.get(v.id) ?? []), ...(down.get(v.id) ?? [])].map((id) => vs.get(id)!.x);
-        if (ns.length) v.x = (v.x + ns.reduce((s, x) => s + x, 0) / ns.length) / 2;
+        const k = v.up.length + v.down.length;
+        if (!k) continue;
+        let s = 0;
+        for (const n of v.up) s += n.x;
+        for (const n of v.down) s += n.x;
+        v.x = (v.x + s / k) / 2;
       }
       separate(row);
     }

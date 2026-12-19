@@ -10,12 +10,12 @@
  * - Nothing: the document's checks.
  */
 import { phrase } from "../i18n";
-import { ArrowRight, ArrowUpCircle, Crosshair, ExternalLink, Flag, Focus, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowUpCircle, Crosshair, ExternalLink, Flag, Focus, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { rulesActive, RULE_WORDS, type RelEdge, type RelGraph, type RelIssue, type RelNode, type VariableTrace } from "@graphicad/ai-core";
 import type { DocSession } from "../doc/session";
 import type { Document } from "../doc/types";
-import { Badge, Button, Input, Select, toast } from "../ui";
+import { Badge, Button, IconButton, Input, Select, toast } from "../ui";
 import { useRoute } from "../shell/router";
 import { repinEdge, setScaffold, setVariable, waive } from "./actions";
 import type { LinkedInfo } from "./data";
@@ -46,6 +46,8 @@ interface Props {
   onOpenTab: (id: string) => void;
   onVariableChanged: (name: string, tab?: string) => void;
   onRefresh: () => void;
+  /** A phone: the panel is a sheet over the list, closed by clearing the selection. */
+  onClose?: () => void;
 }
 
 export function Inspector(p: Props) {
@@ -54,6 +56,11 @@ export function Inspector(p: Props) {
   const edge = s?.type === "edge" ? p.graph.edges.find((e) => e.id === s.id) : undefined;
   return (
     <aside className="rel-inspector" aria-label={phrase("Details")}>
+      {p.onClose && (
+        <div className="rel-inspector-bar">
+          <IconButton label="Close details" icon={X} size={28} onClick={p.onClose} />
+        </div>
+      )}
       {node ? <NodePanel {...p} node={node} /> : edge ? <EdgePanel {...p} edge={edge} /> : p.trace ? <VariablePanel {...p} trace={p.trace} /> : <Overview {...p} />}
     </aside>
   );

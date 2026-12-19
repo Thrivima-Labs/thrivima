@@ -17,7 +17,8 @@
 //   - The source document lists this one under "uses this document" (the
 //     server's used-by index); Esc closes.
 // Usage: node e2e/relations.mjs [url] [outDir]
-import { api, args, assert, finish, launch, shot, step, waitUntil } from "./lib/common.mjs";
+import { api, args, assert, finish, launch, newPage, shot, step, waitUntil } from "./lib/common.mjs";
+import * as phone from "./lib/phoneChat.mjs";
 import * as shell from "./lib/shell.mjs";
 
 const { url } = args();
@@ -186,5 +187,26 @@ assert(usedBy.used_by.some((r) => r.document === doc), "the server lists the usi
 await view.locator(".rel-node.k-consumer").first().waitFor({ timeout: 10000 });
 await shot(page, "rel5-used-by");
 await page.keyboard.press("Escape");
+
+step("on a phone the List is the view");
+// A phone context (touch, small screen) signed in as the same user; no keyboard: Tools, the Links card, its button.
+const phonePage = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, storageState: await page.context().storageState(), label: "phone", url });
+await shell.openDocument(phonePage, url, doc);
+await phone.waitBar(phonePage, { box: false });
+await phone.runTool(phonePage, "Links");
+await phonePage.getByRole("button", { name: "Open the Relationships graph" }).tap();
+const pview = phonePage.locator(".rel-view");
+await pview.waitFor({ timeout: 15000 });
+await pview.locator(".rel-list tbody tr").first().waitFor({ timeout: 15000 });
+result.phone = { list: await pview.locator(".rel-list").isVisible(), canvas: await pview.locator(".rel-canvas").count(), rows: await pview.locator(".rel-list tbody tr").count() };
+assert(result.phone.list && result.phone.canvas === 0 && result.phone.rows >= 5, "a phone gets the List, not the graph", result.phone);
+assert((await pview.locator(".rel-inspector").count()) === 0, "no details sheet until something is picked");
+await shot(phonePage, "rel6-phone");
+await pview.locator(".rel-list .rel-link").first().tap();
+await pview.locator(".rel-inspector").waitFor({ timeout: 5000 });
+await shot(phonePage, "rel7-phone-details");
+await pview.getByRole("button", { name: "Close details" }).tap();
+await pview.locator(".rel-inspector").waitFor({ state: "detached", timeout: 5000 });
+result.phoneSheet = "opens on a pick, closes";
 
 await finish(browser, result);

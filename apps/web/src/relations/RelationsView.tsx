@@ -21,7 +21,7 @@ import { orderedTabs, type Document } from "../doc/types";
 import { local } from "../kernel/local";
 import { studioScope } from "../docvars/scope";
 import { elementReport, useElementReports } from "../shell/elementState";
-import { Button, Checkbox, IconButton, Input, Popover, Segmented, Tooltip, usePersistentState } from "../ui";
+import { Button, Checkbox, IconButton, Input, Popover, Segmented, Tooltip, usePersistentState, usePhone } from "../ui";
 import { edgePath, layoutGraph, midpoint } from "./layout";
 import { useRelationsData } from "./data";
 import { setVariable } from "./actions";
@@ -80,7 +80,10 @@ export default function RelationsView(p: RelationsViewProps) {
   const issues = useMemo(() => relationIssues(doc, graph), [doc, graph]);
   const values = useValues(doc);
 
-  const [view, setView] = usePersistentState<"graph" | "list">("graphicad.relations.view", "graph");
+  const [chosen, setView] = usePersistentState<"graph" | "list">("graphicad.relations.view", "graph");
+  // On a phone the List is the view: a graph of tens of nodes is not readable at that width, and the table is.
+  const phone = usePhone();
+  const view = phone ? "list" : chosen;
   const [direction, setDirection] = usePersistentState<"down" | "right">("graphicad.relations.direction", "down");
   const [hidden, setHidden] = usePersistentState<Group[]>("graphicad.relations.hidden", []);
   const [flow, setFlow] = usePersistentState<boolean>("graphicad.relations.flow", true);
@@ -96,7 +99,8 @@ export default function RelationsView(p: RelationsViewProps) {
   useEffect(() => {
     const r = p.request;
     if (r.variable) setSel({ type: "var", name: r.variable.name, tab: r.variable.tab });
-    else if (r.focus && graph.nodes.some((n) => n.id === r.focus)) setSel({ type: "node", id: r.focus });
+    // A phone shows details as a sheet over the list: only when something is picked.
+    else if (r.focus && !phone && graph.nodes.some((n) => n.id === r.focus)) setSel({ type: "node", id: r.focus });
     if (graph.nodes.length > BIG && (r.focus ?? p.activeTab)) setFocus(r.focus ?? p.activeTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.request.n]);
@@ -394,16 +398,18 @@ export default function RelationsView(p: RelationsViewProps) {
             {data.loading && <span className="rel-loading">{phrase("reading linked documents…")}</span>}
           </span>
         </span>
-        <Segmented
-          aria-label={phrase("Show as")}
-          size={24}
-          value={view}
-          onValueChange={(v) => setView(v as "graph" | "list")}
-          options={[
-            { value: "graph", label: "Graph", icon: Network },
-            { value: "list", label: "List", icon: Table2 },
-          ]}
-        />
+        {!phone && (
+          <Segmented
+            aria-label={phrase("Show as")}
+            size={24}
+            value={view}
+            onValueChange={(v) => setView(v as "graph" | "list")}
+            options={[
+              { value: "graph", label: "Graph", icon: Network },
+              { value: "list", label: "List", icon: Table2 },
+            ]}
+          />
+        )}
         <div className="rel-search">
           <Search size={14} aria-hidden="true" />
           <Input
@@ -436,7 +442,9 @@ export default function RelationsView(p: RelationsViewProps) {
             <Checkbox label={phrase("Animate data flow")} checked={flow} onCheckedChange={setFlow} />
           </div>
         </Popover>
-        <IconButton label={direction === "down" ? "Lay out left to right" : "Lay out top to bottom"} icon={direction === "down" ? ArrowRightToLine : ArrowDownToLine} onClick={() => setDirection(direction === "down" ? "right" : "down")} />
+        {view === "graph" && (
+          <IconButton label={direction === "down" ? "Lay out left to right" : "Lay out top to bottom"} icon={direction === "down" ? ArrowRightToLine : ArrowDownToLine} onClick={() => setDirection(direction === "down" ? "right" : "down")} />
+        )}
         <IconButton label="Download the links as CSV" icon={Download} onClick={exportCsv} />
         <IconButton label="Close Relationships (Esc)" icon={X} onClick={p.onClose} />
       </div>
@@ -574,7 +582,7 @@ export default function RelationsView(p: RelationsViewProps) {
           )}
         </div>
 
-        <Inspector
+        {(!phone || sel) && <Inspector
           session={session}
           doc={doc}
           graph={graph}
@@ -601,7 +609,8 @@ export default function RelationsView(p: RelationsViewProps) {
           }}
           onVariableChanged={changed}
           onRefresh={() => setRefresh((n) => n + 1)}
-        />
+        {...(phone ? { onClose: () => setSel(null) } : {})}
+        />}
       </div>
     </div>
   );

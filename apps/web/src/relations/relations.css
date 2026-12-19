@@ -286,9 +286,13 @@
   .rel-edge-line, .rel-canvas.is-flow .rel-edge .rel-edge-line, .rel-edge.is-pulse .rel-edge-line { animation: none !important; }
   .rel-node.is-pulse { animation: none; }
 }
+.rel-inspector-bar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: flex-end; padding: var(--sp-1) var(--sp-1) 0; background: var(--bg-panel); }
 @media (max-width: 760px) {
   .rel-vars { display: none; }
-  .rel-search { width: 120px; }
+  .rel-bar { flex-wrap: wrap; row-gap: var(--sp-1); }
+  .rel-sub { display: none; }
+  .rel-search { order: 10; flex: 1 1 100%; width: auto; }
+  .rel-inspector { z-index: 3; }
   .rel-body { position: relative; }
   .rel-inspector { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 45%; border-left: 0; border-top: 1px solid var(--border); box-shadow: var(--shadow-lg); }
   .rel-legend { display: none; }
