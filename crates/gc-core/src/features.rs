@@ -856,6 +856,7 @@ pub fn catalog() -> Vec<FeatureDef> {
     .chain(catalog_r7_surfaces())
     .chain(catalog_r7_weld())
     .chain(catalog_r7_form()) // R7-E
+    .chain(catalog_top_down())
     .collect()
 }
 
@@ -1779,6 +1780,19 @@ fn catalog_r7_form() -> Vec<FeatureDef> {
             params: media_params(Select::Faces, "Faces", None, "40 mm", "1"),
         },
     ]
+}
+
+/// Top-down design: features a part Component needs once it derives a
+/// Scaffold Component's geometry. Appended last so older lists keep their order.
+fn catalog_top_down() -> Vec<FeatureDef> {
+    vec![FeatureDef {
+        kind: "remove_parts",
+        label: "Remove parts",
+        category: "Body",
+        summary: "Drop parts from this point in the tree, such as scaffold geometry you derived and used.",
+        shortcut: None,
+        params: vec![p("bodies", "Parts", refs(Select::Bodies, 1, None), empty_refs())],
+    }]
 }
 
 /// R7-G: the parameters a canvas and a decal share. `x`, `y` and `rotation`

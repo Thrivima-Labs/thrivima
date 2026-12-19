@@ -153,5 +153,8 @@ const part: Record<string, string> = {
   "fit:Close": "क्लोज़",
   "fit:Normal": "नॉर्मल",
   "fit:Loose": "लूज़",
+  // Top-down design: Remove parts.
+  "Remove parts": "पार्ट हटाएँ",
+  "Drop parts from this point in the tree, such as scaffold geometry you derived and used.": "ट्री के इस बिंदु से पार्ट हटाएँ, जैसे स्कैफ़ोल्ड ज्यामिति जिसे आपने डिराइव करके इस्तेमाल किया।",
 };
 export default part;

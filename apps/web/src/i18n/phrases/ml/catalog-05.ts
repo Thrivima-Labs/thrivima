@@ -142,5 +142,8 @@ const part: Record<string, string> = {
   "Δx": "Δx",
   "Δy": "Δy",
   "Δz": "Δz",
+  // Top-down design: Remove parts.
+  "Remove parts": "പാർട്ടുകൾ നീക്കുക",
+  "Drop parts from this point in the tree, such as scaffold geometry you derived and used.": "ട്രീയിലെ ഈ പോയിന്റ് മുതൽ പാർട്ടുകൾ നീക്കുക, ഉദാഹരണത്തിന് നിങ്ങൾ ഡിറൈവ് ചെയ്ത് ഉപയോഗിച്ച സ്കാഫോൾഡ് ജ്യാമിതി.",
 };
 export default part;

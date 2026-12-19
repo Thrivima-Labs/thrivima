@@ -109,6 +109,8 @@ export const FEATURE_KIND_ICONS = {
   // R7-G
   canvas: ReferenceCanvas,
   decal: Decal,
+  // Top-down design: drops derived scaffold parts (an existing glyph, no icon bytes).
+  remove_parts: DeleteFace,
 } as const satisfies Record<string, CadIcon>;
 
 export type FeatureKind = keyof typeof FEATURE_KIND_ICONS;

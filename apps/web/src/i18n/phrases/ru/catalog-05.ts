@@ -153,5 +153,8 @@ const part: Record<string, string> = {
   "fit:Close": "Плотная",
   "fit:Normal": "Нормальная",
   "fit:Loose": "Свободная",
+  // Top-down design: Remove parts.
+  "Remove parts": "Убрать детали",
+  "Drop parts from this point in the tree, such as scaffold geometry you derived and used.": "Убирает детали с этого места дерева, например геометрию каркаса, которую вы перенесли и использовали.",
 };
 export default part;

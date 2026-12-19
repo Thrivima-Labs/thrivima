@@ -19,6 +19,13 @@ export const GUIDES: Guide[] = [
     sources: [SRC.dof],
   },
   {
+    id: "asm-scaffold-components",
+    title: "Scaffold Components: one source of truth for top-down design",
+    minutes: 6,
+    tags: ["assembly", "top-down", "scaffold", "skeleton", "master model", "layout", "derived", "remove parts", "relationships", "variables", "data flow"],
+    track: "assemblies",
+  },
+  {
     id: "asm-mate-connectors",
     title: "Connectors and what to reference",
     minutes: 7,

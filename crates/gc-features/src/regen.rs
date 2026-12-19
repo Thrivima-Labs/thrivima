@@ -48,6 +48,7 @@ mod pattern;
 mod project;
 mod r6;
 mod recognize; // R7-D
+mod remove_parts; // drop derived scaffold parts mid-tree
 mod revolve; // revolve end conditions
 pub mod sheet; // R7-B: sheet metal
 mod split;
@@ -2239,6 +2240,7 @@ impl Regen {
             "coil" => self.coil(f, &p),
             "spring" => self.spring(f, &p),
             k if r6::handles(k) => self.r6_feature(f, &p),
+            "remove_parts" => self.remove_parts(f, &p),
             k if direct::handles(k) => self.direct_feature(f, &p), // R7-D
             "deform" => self.deform(f, &p),
             k if sheet::handles(k) => self.sheet_feature(f, &p),

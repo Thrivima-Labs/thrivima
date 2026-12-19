@@ -12,13 +12,14 @@ There are two ways to build an assembly, and most real products use both. The ch
 - One change at the top flows down to every part that depends on it.
 - The risk is hidden dependency. Change the layout and parts you were not thinking about move. Classic CAD tools also suffer rebuild cascades and circular references here.
 
-**Three ways to do top-down in Thrivima.**
+**Four ways to do top-down in Thrivima.**
 
 | Way | What it is | Use it when |
 |---|---|---|
 | Several parts in one Component | Model them side by side; later features see earlier parts. A [Component mate](lesson:asm-studio-mates) places one on another. | The parts are designed together by one person and change together |
 | Shared variables | Document variables used by several Components | A few numbers (a wall, a pitch, a width) drive many parts |
 | Design in context | [Edit in context](cmd:assembly.editInContext) or [New part in context](cmd:assembly.newPartInContext) captures a neighbour's faces and edges into the part's Component | Parts live in separate Components but must fit a neighbour as it sits in the assembly |
+| Scaffold Component + Derived | One Component holds the shared sketches; each part Component derives them and builds in place. See [Scaffold Components](guide:asm-scaffold-components) | Many parts share sizes and hole patterns that must stay aligned as the design grows |
 
 Design in context is the most powerful and the one to use with care: see [Design in context, its risks](guide:asm-design-in-context).
 

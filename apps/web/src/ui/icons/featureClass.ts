@@ -42,7 +42,7 @@ const KIND_CLASS: Record<string, FeatureClass> = {
   extrude: "add", revolve: "add", sweep: "add", loft: "add", rib: "add", thicken: "add", pipe: "add", frame: "add",
   coil: "add", spring: "add", dome: "add", surface_extrude: "add", surface_loft: "add", boundary_surface: "add", fill: "add",
   sheet_metal: "add", flange: "add", hem: "add", gusset: "add", end_cap: "add", weld_bead: "add",
-  hole: "cut", delete_face: "cut",
+  hole: "cut", delete_face: "cut", remove_parts: "cut",
   linear_pattern: "pattern", circular_pattern: "pattern", curve_pattern: "pattern", mirror: "pattern", transform: "pattern",
   fillet: "modify", chamfer: "modify", shell: "modify", draft: "modify", thread: "modify", offset_face: "modify", move_face: "modify",
   replace_face: "modify", deform: "modify", offset_surface: "modify", surface_fillet: "modify", knit: "modify", trim: "modify", extend_surface: "modify",

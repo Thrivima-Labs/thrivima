@@ -63,7 +63,7 @@ export const STRIP_CLUSTERS: readonly StripCluster[] = [
       { heading: "Shape" }, "shell", "draft", "thread",
       { heading: "Direct edit" }, "offset_face", "move_face", "delete_face", "replace_face", "deform",
       // Boolean and Mate open a list of their own (their operations and types): StudioToolbar builds those.
-      { heading: "Parts" }, "boolean", "transform", "mate", "split",
+      { heading: "Parts" }, "boolean", "transform", "mate", "split", "remove_parts",
     ],
   },
   { id: "pattern", label: "Pattern", primary: [{ kind: "linear_pattern", family: ["feature.linear_pattern", "feature.circular_pattern", "feature.curve_pattern", "feature.mirror"] }], more: [] },

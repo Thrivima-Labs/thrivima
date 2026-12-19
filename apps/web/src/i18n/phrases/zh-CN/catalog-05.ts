@@ -153,5 +153,8 @@ const part: Record<string, string> = {
   "fit:Close": "紧密",
   "fit:Normal": "标准",
   "fit:Loose": "宽松",
+  // Top-down design: Remove parts.
+  "Remove parts": "移除零件",
+  "Drop parts from this point in the tree, such as scaffold geometry you derived and used.": "从特征树的这一位置起移除零件，例如已派生并用过的骨架几何。",
 };
 export default part;
