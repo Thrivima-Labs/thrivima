@@ -69,3 +69,5 @@ export * from "./holes";
 export { threadTools, THREAD_LEVELS, PART_THREAD_KEY, type ThreadLevel, type ThreadModelView } from "./threadTools";
 // Where parts sit relative to each other: gaps, contact, facing and coaxial faces (the assistants' layout and get_relations).
 export { assemblyLayout, boxGap, coaxialFaces, facingFaces, matesOf, placedPart, placement, relatePair, relations, TOUCH_MM, type RelationOptions, type SpatialPart } from "./spatial";
+// The relationship graph of a document (Relationships view, get_relationships).
+export * from "./relations";
