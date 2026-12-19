@@ -24,8 +24,12 @@ export interface ChangeSummary {
   items: ChangeItem[];
   /** Features that still exist after the request (for "Show in tree"). */
   featureIds: string[];
+  /** Component tab id owning `featureIds`, when different from the open tab. */
+  tabId?: string;
   /** The tab's content right after the commit: Undo is safe only while the document still matches it. */
   fingerprint: string;
+  /** Compact hash of the whole document right after commit (tabs + doc variables), for cross-tab Undo safety. */
+  docFingerprint?: string;
   /** OpenSCAD: the first changed line, where "Show in code" goes. */
   line?: number;
 }
@@ -39,6 +43,30 @@ const psOf = (doc: Document, tab: string): PartStudio | null => {
 export function fingerprint(doc: Document, tab: string): string {
   const ps = psOf(doc, tab);
   return ps ? JSON.stringify([ps.features, ps.variables, ps.configurations ?? null]) : "";
+}
+
+/** Deterministic compact hash of the whole document (two 32-bit FNV-1a hashes, ~22 chars). */
+export function docFingerprint(doc: Document): string {
+  const s = JSON.stringify([
+    doc.variables ?? null,
+    Object.values(doc.tabs)
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((t) => [t.id, t.name, t.order, t.kind]),
+  ]);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
+  }
+  return `doc:${(h1 >>> 0).toString(16)}:${(h2 >>> 0).toString(16)}`;
+}
+
+/** Check whether Undo is still safe against the current document, preferring `docFingerprint` for cross-tab requests. */
+export function undoFingerprintMatches(doc: Document | undefined, c: ChangeSummary, fallback: () => boolean): boolean {
+  if (c.docFingerprint && doc) return docFingerprint(doc) === c.docFingerprint;
+  return fallback();
 }
 
 const TAB_WORDS: Record<string, string> = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "BOM", scad: "OpenSCAD tab" };
@@ -74,45 +102,69 @@ function list(parts: string[]): string {
 }
 
 export function summarizeChanges(ops: readonly Op[], before: Document, after: Document, tab: string, label: (kind: string) => string = (k) => k.replace(/_/g, " ")): ChangeSummary {
-  const was = psOf(before, tab);
-  const now = psOf(after, tab);
   const added = new Map<string, ChangeItem>();
   const changed = new Map<string, ChangeItem>();
   const deleted = new Map<string, ChangeItem>();
   const vars = new Map<string, ChangeItem>();
   const configs: ChangeItem[] = [];
+  const featureMeta = new Map<string, { tab: string; id: string }>();
+  const touchedTabs = new Set<string>();
+  const tabNameOf = (t: string) => after.tabs[t]?.name ?? before.tabs[t]?.name ?? t;
+  const whereSuffix = (t: string) => (t !== tab ? ` in ${tabNameOf(t)}` : "");
   // Beyond this Component (the document tools): tabs, and entries of assemblies, drawings and BOMs.
   const tabs: ChangeItem[] = [];
   const entries = new Map<string, ChangeItem>();
   const entryCounts = new Map<string, number>();
   for (const op of ops.flatMap(flatten)) {
     switch (op.op) {
-      case "add_feature":
-        added.set(op.feature.id, { verb: "added", id: op.feature.id, name: op.feature.name, kind: op.feature.kind });
+      case "add_feature": {
+        const key = `${op.tab}/${op.feature.id}`;
+        touchedTabs.add(op.tab);
+        featureMeta.set(key, { tab: op.tab, id: op.feature.id });
+        added.set(key, { verb: "added", id: op.feature.id, name: op.feature.name, kind: op.feature.kind, ...(op.tab !== tab ? { detail: tabNameOf(op.tab) } : {}) });
         break;
-      case "delete_feature":
-        if (added.delete(op.feature)) break;
-        changed.delete(op.feature);
-        if (was?.features[op.feature]) {
-          const f = was.features[op.feature];
-          deleted.set(f.id, { verb: "deleted", id: f.id, name: f.name, kind: f.kind });
+      }
+      case "delete_feature": {
+        const key = `${op.tab}/${op.feature}`;
+        touchedTabs.add(op.tab);
+        if (added.delete(key)) {
+          featureMeta.delete(key);
+          break;
+        }
+        changed.delete(key);
+        const f = psOf(before, op.tab)?.features[op.feature];
+        if (f) {
+          featureMeta.set(key, { tab: op.tab, id: f.id });
+          deleted.set(key, { verb: "deleted", id: f.id, name: f.name, kind: f.kind, ...(op.tab !== tab ? { detail: tabNameOf(op.tab) } : {}) });
         }
         break;
+      }
       case "set_param":
       case "rename_feature":
       case "set_suppressed":
       case "move_feature": {
-        if (added.has(op.feature)) break;
-        const f = now?.features[op.feature] ?? was?.features[op.feature];
-        if (f) changed.set(f.id, { verb: "changed", id: f.id, name: f.name, kind: f.kind });
+        const key = `${op.tab}/${op.feature}`;
+        touchedTabs.add(op.tab);
+        if (added.has(key)) break;
+        const f = psOf(after, op.tab)?.features[op.feature] ?? psOf(before, op.tab)?.features[op.feature];
+        if (f) {
+          featureMeta.set(key, { tab: op.tab, id: f.id });
+          changed.set(key, { verb: "changed", id: f.id, name: f.name, kind: f.kind, ...(op.tab !== tab ? { detail: tabNameOf(op.tab) } : {}) });
+        }
         break;
       }
-      case "set_variable":
-        vars.set(op.name, { verb: "variable", name: op.name, detail: op.expr == null ? "removed" : `= ${op.expr}` });
+      case "set_variable": {
+        touchedTabs.add(op.tab);
+        const vDetail = op.expr == null ? "removed" : `= ${op.expr}`;
+        vars.set(`${op.tab}/${op.name}`, { verb: "variable", name: op.name, detail: `${vDetail}${whereSuffix(op.tab)}` });
         break;
-      case "set_config_value":
-        configs.push({ verb: "configuration", name: `${op.configuration}: ${op.name}`, detail: op.expr == null ? "cleared" : `= ${op.expr}` });
+      }
+      case "set_config_value": {
+        touchedTabs.add(op.tab);
+        const cDetail = op.expr == null ? "cleared" : `= ${op.expr}`;
+        configs.push({ verb: "configuration", name: `${op.configuration}: ${op.name}`, detail: `${cDetail}${whereSuffix(op.tab)}` });
         break;
+      }
       case "set_doc_variable":
         vars.set(`doc:${op.name}`, { verb: "variable", name: op.name, detail: op.expr == null ? "removed from the document" : `= ${op.expr} (document)` });
         break;
@@ -143,13 +195,20 @@ export function summarizeChanges(ops: readonly Op[], before: Document, after: Do
     }
   }
   // Names and kinds as they ended up (a feature renamed after it was added).
-  for (const item of [...added.values(), ...changed.values()]) {
-    const f = item.id ? now?.features[item.id] : undefined;
-    if (!f) continue;
+  for (const [key, item] of [...added.entries(), ...changed.entries()]) {
+    const meta = featureMeta.get(key);
+    const f = meta ? psOf(after, meta.tab)?.features[meta.id] : undefined;
+    if (!meta || !f) continue;
     item.name = f.name;
     item.kind = f.kind;
     if (f.params.operation?.t === "choice") item.operation = f.params.operation.v;
-    if (f.kind === "hole") item.detail = `${holeCount(f)} hole${holeCount(f) === 1 ? "" : "s"}`;
+    const where = whereSuffix(meta.tab);
+    if (f.kind === "hole") {
+      const n = holeCount(f);
+      item.detail = `${n} hole${n === 1 ? "" : "s"}${where}`;
+    } else if (meta.tab !== tab) {
+      item.detail = tabNameOf(meta.tab);
+    }
   }
   for (const item of entries.values()) {
     const noun = (item.detail ?? "").split(",")[0];
@@ -161,8 +220,9 @@ export function summarizeChanges(ops: readonly Op[], before: Document, after: Do
   const parts: string[] = [];
   if (added.size) {
     const counts = new Map<string, number>();
-    for (const item of added.values()) {
-      const f = item.id ? now?.features[item.id] : undefined;
+    for (const [key] of added.entries()) {
+      const meta = featureMeta.get(key);
+      const f = meta ? psOf(after, meta.tab)?.features[meta.id] : undefined;
       if (!f) continue;
       const noun = nounOf(f, label);
       counts.set(noun, (counts.get(noun) ?? 0) + (f.kind === "hole" ? holeCount(f) : 1));
@@ -179,10 +239,36 @@ export function summarizeChanges(ops: readonly Op[], before: Document, after: Do
     parts.push(`${verb} ${phrase(n, noun.join(" "))}`);
   }
   const title = parts.length ? `Assistant: ${list(parts)}` : "Assistant: no changes";
+  // Prefer surviving features in the open tab; if none, point at the first touched Component with surviving features.
+  const hostNow = psOf(after, tab);
+  const hostFeatureIds = [...added.entries(), ...changed.entries()]
+    .map(([key, item]) => ({ meta: featureMeta.get(key), item }))
+    .filter(({ meta, item }) => meta?.tab === tab && item.id && hostNow?.features[item.id])
+    .map(({ item }) => item.id!);
+  let featureIds = hostFeatureIds;
+  let ownerTabId: string | undefined;
+  if (!featureIds.length) {
+    for (const t of touchedTabs) {
+      if (t === tab) continue;
+      const ps = psOf(after, t);
+      if (!ps) continue;
+      const ids = [...added.entries(), ...changed.entries()]
+        .map(([key, item]) => ({ meta: featureMeta.get(key), item }))
+        .filter(({ meta, item }) => meta?.tab === t && item.id && ps.features[item.id])
+        .map(({ item }) => item.id!);
+      if (ids.length) {
+        featureIds = ids;
+        ownerTabId = t;
+        break;
+      }
+    }
+  }
   return {
     title,
     items,
-    featureIds: items.filter((i) => i.id && now?.features[i.id]).map((i) => i.id!),
+    featureIds,
+    ...(ownerTabId ? { tabId: ownerTabId } : {}),
     fingerprint: fingerprint(after, tab),
+    docFingerprint: docFingerprint(after),
   };
 }

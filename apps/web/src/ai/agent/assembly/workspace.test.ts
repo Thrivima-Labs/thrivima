@@ -198,8 +198,31 @@ describe("assembly assistant", () => {
     const names = ws.toolset.functions.map((f) => f.function.name);
     expect(names).toEqual(expect.arrayContaining(["get_assembly", "create_animation", "play_animation", "show_exploded", "generate_image"]));
     // Typed, parts are modelled from here (work_in_component); by voice, long sketches are left to typing.
-    expect(names).toEqual(expect.arrayContaining(["work_in_component", "instance_geometry", "create_sketch", "add_feature"]));
-    for (const name of ["work_in_component", "instance_geometry", "create_sketch", "add_feature", "edit_feature"]) expect(assemblyVoiceTool(name)).toBe(false);
+    expect(names).toEqual(expect.arrayContaining([
+      "work_in_component", "instance_geometry", "create_sketch", "add_feature",
+      "list_standard_parts", "insert_standard_part", "list_document_variables", "set_document_variable", "get_relationships",
+    ]));
+    for (const name of [
+      "work_in_component", "instance_geometry", "create_sketch", "add_feature", "edit_feature",
+      "list_standard_parts", "insert_standard_part", "list_document_variables", "set_document_variable", "get_relationships",
+    ]) expect(assemblyVoiceTool(name)).toBe(false);
+    ws.rollback();
+  });
+
+  it("includes document tabs & variables in context and keeps assembly tools declared under tierAgentTools", async () => {
+    const { state, host } = fakeAssembly();
+    state.doc = { ...state.doc, variables: { pitch_d: "60 mm" } };
+    const ctx = assemblyContext(state.doc, "asm", [], "check shared vars");
+    expect(ctx).toContain("Document tabs:");
+    expect(ctx).toContain("Base (part_studio)");
+    expect(ctx).toContain("Document variables: pitch_d = 60 mm.");
+
+    const { tierAgentTools } = await import("../tiers");
+    const ws = await assemblyWorkspace(host, { allowDestructive: () => false });
+    const tiered = tierAgentTools(ws.toolset.functions as Parameters<typeof tierAgentTools>[0], { core: ws.coreTools });
+    for (const must of ["insert_instance", "add_mate", "work_in_component", "set_document_variable", "list_standard_parts", "insert_standard_part"]) {
+      expect(tiered.declared.has(must)).toBe(true);
+    }
     ws.rollback();
   });
 });

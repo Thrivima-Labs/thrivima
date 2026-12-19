@@ -81,7 +81,8 @@ import { ATTACH_ACCEPT, ATTACH_LOCAL_REASON, attachFile, kindOfName, nextAttachm
 import { AttachmentChips, tokensText } from "./AttachmentChips";
 import { admit, duplicateOf, fingerprintOf, limiter, MAX_FILES_PER_MESSAGE, MAX_MESSAGE_TOKENS, planMessage, settled, WARN_TOKENS, type PendingAttachment } from "./attachPlan";
 import type { StudioApi } from "../tools";
-import { fingerprint, type ChangeItem, type ChangeSummary } from "./changes";
+import { fingerprint, undoFingerprintMatches, type ChangeItem, type ChangeSummary } from "./changes";
+import { runCommand } from "../../ui/commands";
 import { attachmentsOf, entryId, historyOf, loadConversation, updateConversation, watchConversation, withContext, type ChatEntry } from "./conversation";
 import { bindItem, chatKeyOf, chatList, clearLocalOnlyChats, deleteChat, openChat, refreshChats, resumeChat, startNewChat, watchChats, type ChatMeta } from "./chats";
 import { endRun, liveRun, noticeIfAway, showingConversation, startRun, stopRun, subscribeRuns, updateRun, type LiveRun } from "./runs";
@@ -379,7 +380,7 @@ function partStudioSurface(api: StudioApi, phone = false): AgentSurface {
       if (!host.undo) return "Undo is not available here.";
       if (readOnly) return readOnly;
       const doc = host.doc?.();
-      if (doc && fingerprint(doc, api.snapshot().tabId) !== c.fingerprint) return `The model changed since; use ${phone ? "Undo at the top" : "Edit › Undo"} to step back.`;
+      if (!undoFingerprintMatches(doc, c, () => !doc || fingerprint(doc, api.snapshot().tabId) === c.fingerprint)) return `The model changed since; use ${phone ? "Undo at the top" : "Edit › Undo"} to step back.`;
       return null;
     },
     viewContext: api.viewContext
@@ -388,10 +389,23 @@ function partStudioSurface(api: StudioApi, phone = false): AgentSurface {
           return input ? buildViewContext(input, { perf: o?.perf, capturedAt: new Date().toISOString() }) : null;
         }
       : undefined,
-    // Show in tree opens a phone's tree sheet; an @-mention picked while writing only selects (host.ts).
-    show: (c) => host.revealFeatures?.(c.featureIds, { openTree: true }),
+    // Show in tree opens a phone's tree sheet; if features live in another Component, switch to that tab first.
+    show: (c) => {
+      const curTab = api.snapshot().tabId;
+      if (c.tabId && c.tabId !== curTab) {
+        void runCommand(`tab.open.${c.tabId}`);
+        return;
+      }
+      host.revealFeatures?.(c.featureIds, { openTree: true });
+    },
     showReason: (c) => {
       if (!c.featureIds.length) return "This change added or edited no features.";
+      const curTab = api.snapshot().tabId;
+      if (c.tabId && c.tabId !== curTab) {
+        const target = host.doc?.()?.tabs[c.tabId];
+        if (target?.kind.type === "part_studio" && c.featureIds.some((id) => target.kind.type === "part_studio" && target.kind.features[id])) return null;
+        return "Those features are no longer in that Component.";
+      }
       if (!host.revealFeatures) return "Not available here.";
       const ps = api.snapshot().ps;
       if (!c.featureIds.some((id) => ps.features[id])) return "Those features are no longer in the tree.";
@@ -409,8 +423,8 @@ function partStudioSurface(api: StudioApi, phone = false): AgentSurface {
  * show again on return, its reply lands in its own chat, and a notice says when it ends elsewhere.
  */
 export default function AgentPanel(props: { api?: StudioApi; surface?: AgentSurface }) {
-  const item = props.surface?.key ?? conversationKeyOf(props.api!);
   const docId = props.surface?.docId ?? (props.api ? asAgentHost(props.api).doc?.()?.id : undefined);
+  const item = docId ? `doc:${docId}` : (props.surface?.key ?? conversationKeyOf(props.api!));
   const activeBranch = useActiveBranch(docId);
   const branch = props.surface?.branch ?? (props.api ? asAgentHost(props.api).branch?.() : null) ?? activeBranch;
   // Each item keeps every chat (chats.ts); the panel shows the open one, keyed by it, so
@@ -825,7 +839,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
       askWaits.current = true;
       setSendWhenReady(true);
     }
-  }, { docId: surface.docId, tabId: surface.tabId }), []);
+  }, { docId: surface.docId, tabId: surface.tabId }), [surface.docId, surface.tabId]);
 
   // A preset sends once its picture is attached (or could not be: then with the context alone).
   useEffect(() => {
@@ -1483,8 +1497,9 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
   ) : null;
   const voiceBar = voiceWorkspace && (
     <VoiceBar
-      // Each tab's panel is its own (AgentPanel's key), so moving to another tab ends Talk; it starts again in one press.
-      scope={surface.key}
+      // Keyed by tab so switching tabs cleanly resets tab-specific voice sessions & 3D marks while keeping the document-wide chat open.
+      key={surface.tabId ?? surface.key}
+      scope={surface.tabId ?? surface.key}
       relay={relay}
       partOf={(ref) => (api ? partOfRef(api.snapshot(), ref) : null)}
       workspace={voiceWorkspace}

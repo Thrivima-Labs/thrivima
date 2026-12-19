@@ -53,10 +53,10 @@ export function fakeStudio(opts: { kernel?: boolean; readOnly?: boolean; doc?: D
   const previews: (RegenResult | null)[] = [];
   const regens: Op[][] = [];
   let n = 0;
-  const regenOf = (doc: Document): RegenResult => {
-    const tab = doc.tabs[TAB];
+  const regenOf = (doc: Document, tabId = TAB): RegenResult => {
+    const tab = doc.tabs[tabId];
     const features: RegenResult["features"] = {};
-    if (tab.kind.type === "part_studio") {
+    if (tab?.kind.type === "part_studio") {
       for (const f of Object.values(tab.kind.features)) {
         const msg = fail.rule?.(f) ?? null;
         features[f.id] = msg ? { status: "error", message: msg } : { status: "ok" };
@@ -64,7 +64,7 @@ export function fakeStudio(opts: { kernel?: boolean; readOnly?: boolean; doc?: D
     }
     // A stand-in solid per new-body extrude: its start and end faces, enough for face sketches and refs.
     const bodies: RegenResult["bodies"] = [];
-    if (tab.kind.type === "part_studio") {
+    if (tab?.kind.type === "part_studio") {
       for (const f of Object.values(tab.kind.features)) {
         if (f.kind !== "extrude" || features[f.id]?.status === "error") continue;
         const op = f.params.operation?.t === "choice" ? f.params.operation.v : "new";
@@ -97,7 +97,7 @@ export function fakeStudio(opts: { kernel?: boolean; readOnly?: boolean; doc?: D
   const provider: RegenProvider = real ?? {
     previews: false,
     noKernel: !kernel,
-    regen: async (doc: Document) => (kernel ? regenOf(doc) : { bodies: [], features: {}, planes: {}, offline: true, message: "no kernel" }),
+    regen: async (doc: Document, tab?: string) => (kernel ? regenOf(doc, tab ?? TAB) : { bodies: [], features: {}, planes: {}, offline: true, message: "no kernel" }),
   };
   const ps = () => {
     const t = session.doc().tabs[TAB];
@@ -136,7 +136,7 @@ export function fakeStudio(opts: { kernel?: boolean; readOnly?: boolean; doc?: D
       regens.push(ops);
       return previewRegen(provider, session.doc(), TAB, null, ops, signal);
     },
-    regenTab: (_tab, configuration, ops, signal) => previewRegen(provider, session.doc(), TAB, configuration, ops, signal),
+    regenTab: (tab, configuration, ops, signal) => previewRegen(provider, session.doc(), tab, configuration, ops, signal),
     kernelReason: () => (kernel ? null : "Requires a Thrivima server"),
     readOnlyReason: () => (opts.readOnly ? "This document is view only." : null),
     showPreview: (r) => previews.push(r),

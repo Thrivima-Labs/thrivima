@@ -4,6 +4,7 @@
  */
 import type { AgentSurface } from "../AgentPanel";
 import type { Mention } from "../mentions";
+import { undoFingerprintMatches } from "../changes";
 import { tabFingerprint } from "../tabHost";
 import type { BomAgentHost } from "./workspace";
 
@@ -40,6 +41,6 @@ export function bomSurface(h: BomSurfaceHost): AgentSurface {
     },
     mentions: () => h.mentions(),
     undo: () => h.undo(),
-    undoReason: (c) => ro ?? (tabFingerprint(h.doc(), h.tabId) !== c.fingerprint ? "The BOM changed since; use Edit › Undo to step back." : null),
+    undoReason: (c) => ro ?? (!undoFingerprintMatches(h.doc(), c, () => tabFingerprint(h.doc(), h.tabId) === c.fingerprint) ? "The BOM changed since; use Edit › Undo to step back." : null),
   };
 }

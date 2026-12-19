@@ -226,7 +226,10 @@ export async function refreshChats(item: string): Promise<void> {
   const docId = docOf.get(item);
   if (!docId || localOnly.has(docId)) return;
   try {
-    const remote = await api<ServerMeta[]>("GET", `/ai/chats?document=${encodeURIComponent(docId)}&key=${encodeURIComponent(item)}`);
+    const query = item === `doc:${docId}`
+      ? `/ai/chats?document=${encodeURIComponent(docId)}`
+      : `/ai/chats?document=${encodeURIComponent(docId)}&key=${encodeURIComponent(item)}`;
+    const remote = await api<ServerMeta[]>("GET", query);
     const mine = new Map(chatList(item).map((c) => [c.id, c]));
     for (const r of remote) {
       const here = mine.get(r.id);

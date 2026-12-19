@@ -9,14 +9,14 @@
  * are saved, so "make a wave and play it" plays the wave just made.
  */
 import { applyM, asFunctionTool, assemblyData, assemblyLayout, boxMoved, createEngine, rotateM, runTool, type BodyView, type FaceInfo, type M16, type RegenView, type ToolDef, type ToolResult } from "@graphicad/ai-core";
-import type { Document, Op } from "../../../doc/types";
+import { orderedTabs, type Document, type Op } from "../../../doc/types";
 import type { RegenResult } from "../../../partstudio/regen";
 import { requestAd } from "../../ads/adRequest";
 import type { StudioSnapshot } from "../../context";
-import { summarizeChanges, type ChangeItem, type ChangeSummary } from "../changes";
+import { docFingerprint, summarizeChanges, type ChangeItem, type ChangeSummary } from "../changes";
 import type { AgentHost } from "../host";
 import type { AgentWorkspace } from "../loop";
-import { docTools } from "../toolset";
+import { docTools, libraryToolsFor, workInComponentTool } from "../toolset";
 import { accountTools } from "../accountTools";
 import { readAttachmentTools, type ChatAttachment } from "../attachments";
 import { AgentTransaction } from "../transaction";
@@ -54,7 +54,9 @@ export interface AsmAgentHost {
 
 /** The document tools that make sense in an assembly; the Component's own tools stay in Components. */
 export const ASSEMBLY_TOOLS: ReadonlySet<string> = new Set([
-  "list_tabs", "get_assembly", "get_relations", "insert_instance", "insert_subassembly", "set_instance", "add_mate_connector", "add_mate", "edit_mate", "delete_mate",
+  "list_tabs", "create_tab", "list_document_variables", "set_document_variable", "delete_document_variable",
+  "get_relationships", "mark_scaffold", "waive_relation_issue",
+  "get_assembly", "get_relations", "insert_instance", "insert_subassembly", "set_instance", "add_mate_connector", "add_mate", "edit_mate", "delete_mate",
   "add_relation", "delete_relation", "drive_mate", "solve_assembly", "add_explode_step",
   "set_joints", "save_pose", "go_to_pose", "list_poses", "delete_pose", "create_animation", "list_animations", "delete_animation",
   "create_rigid_group", "edit_rigid_group", "dissolve_rigid_group", "fix_instances", "ignore_interference", "unignore_interference", "check_connectors", "repair_connectors",
@@ -66,12 +68,12 @@ export const ASSEMBLY_TOOLS: ReadonlySet<string> = new Set([
 /** The Component tools (ai-core engine.ts), offered here for the Component in focus (work_in_component). */
 const COMPONENT_TOOLS: ReadonlySet<string> = new Set([
   "get_feature_catalog", "list_features", "get_feature", "list_bodies", "find_faces", "find_edges", "measure", "list_variables",
-  "add_feature", "edit_feature", "delete_feature", "create_sketch", "edit_sketch", "set_variable", "move_feature", "set_part",
-  "set_feature_color", "sketch_vocabulary", "sketch_section", "sketch_loose_ends",
+  "add_feature", "edit_feature", "delete_feature", "create_sketch", "edit_sketch", "set_variable", "delete_variable", "move_feature", "set_part",
+  "set_feature_color", "sketch_vocabulary", "sketch_section", "sketch_loose_ends", "add_derived",
 ]);
 
 /** By voice: everything here except reshaping links and connectors and modelling parts, which want the typed assistant's longer answers. */
-const VOICE_OFF = /^(insert_subassembly|add_mate_connector|create_rigid_group|edit_rigid_group|dissolve_rigid_group|ignore_interference|unignore_interference|check_connectors|repair_connectors|list_tabs|list_attachments|read_attachment)$/;
+const VOICE_OFF = /^(insert_subassembly|add_mate_connector|create_rigid_group|edit_rigid_group|dissolve_rigid_group|ignore_interference|unignore_interference|check_connectors|repair_connectors|list_tabs|create_tab|list_document_variables|set_document_variable|delete_document_variable|get_relationships|mark_scaffold|waive_relation_issue|list_standard_parts|insert_standard_part|list_attachments|read_attachment)$/;
 export const assemblyVoiceTool = (name: string) => !VOICE_OFF.test(name) && !COMPONENT_TOOLS.has(name) && name !== "work_in_component" && name !== "instance_geometry";
 
 const TITLES: Record<string, string> = {
@@ -185,8 +187,12 @@ export function assemblyContext(doc: Document, tabId: string, selection: readonl
   const joints = mates.filter((m) => m.kind && ["revolute", "slider", "cylindrical", "pin_slot"].includes(m.kind));
   const inst = c.instances ?? {};
   const sel = selection.map((id) => inst[id]?.name ?? id);
+  const tabsList = orderedTabs(doc).map((t) => `${t.name} (${t.kind.type}${t.id === tabId ? ", active" : ""})`).join(", ");
+  const docVars = Object.entries(doc.variables ?? {}).map(([k, v]) => `${k} = ${v}`).join(", ");
   const lines = [
     `Assembly tab "${tab?.name ?? tabId}" (id ${tabId}) of the document "${doc.name}".`,
+    `Document tabs: ${tabsList}.`,
+    ...(docVars ? [`Document variables: ${docVars}.`] : []),
     `Instances (${Object.keys(inst).length}): ${names("instances").join(", ") || "none"}.`,
     `Mates (${mates.length}): ${mates.slice(0, 40).map((m) => `${m.name} (${m.kind})`).join(", ") || "none"}. Joints that move: ${joints.map((m) => m.name).join(", ") || "none"}.`,
     `Poses: ${names("poses").join(", ") || "none"}. Animations: ${names("trajectories").join(", ") || "none"}. Explode steps: ${Object.keys(c.explode_steps ?? {}).length}.`,
@@ -233,13 +239,13 @@ export function assemblySummary(ops: readonly Op[], before: Document, after: Doc
     t.names.push((b ?? a)?.name ?? "");
     tally.set(k, t);
   }
-  if (!items.length) return { ...summarizeChanges(ops, before, after, tab), fingerprint: asmFingerprint(after, tab) };
+  if (!items.length) return { ...summarizeChanges(ops, before, after, tab), fingerprint: asmFingerprint(after, tab), docFingerprint: docFingerprint(after) };
   const phrases = [...tally.values()].map(({ verb, coll, names }) => {
     const [one, many] = NOUNS[coll] ?? [coll, coll];
     if (names.length > 1) return `${verb} ${names.length} ${many}`;
     return names[0] && coll !== "instances" ? `${verb} ${one} ${names[0]}` : `${verb} ${/^[aeiou]/.test(one) ? "an" : "a"} ${one}`;
   });
-  return { title: `Assistant: ${phrases.join(", ")}`, items, featureIds: [], fingerprint: asmFingerprint(after, tab) };
+  return { title: `Assistant: ${phrases.join(", ")}`, items, featureIds: [], fingerprint: asmFingerprint(after, tab), docFingerprint: docFingerprint(after) };
 }
 
 /** The change card for a request: the assembly's changes, then what was modelled in each Component it touched. */
@@ -264,6 +270,7 @@ export function requestSummary(ops: readonly Op[], before: Document, after: Docu
     items: [...parts.flatMap((p) => p.s.items), ...asmItems],
     featureIds: parts.flatMap((p) => p.s.featureIds),
     fingerprint: asm.fingerprint,
+    docFingerprint: asm.docFingerprint,
   };
 }
 
@@ -411,51 +418,23 @@ export async function assemblyWorkspace(h: AsmAgentHost, o: { signal?: AbortSign
       };
     },
   };
-  const components = () => Object.values(tx.doc().tabs).filter((t) => t.kind.type === "part_studio");
-  const focusTool: ToolDef = {
-    name: "work_in_component",
+  const focusTool = workInComponentTool(tx, createTab, {
+    runHost,
+    unverifiedNote: !!(tx.kernelReason() || !h.regenPreviewFor),
     description:
       "Model a part from here: make a new Component (create) or pick an existing one (component), and the Component tools (create_sketch, add_feature with any kind such as extrude, shell, hole, fillet, pattern; edit_feature, find_faces, measure, list_bodies, …) then work in it. A Component's origin is the assembly's origin, so model in the assembly's coordinates (the Layout's origin_mm and bbox_mm) and insert_instance the part without a position: it lands where you modelled it. Changes to the Component and the assembly are saved together as one undo step.",
-    parameters: {
-      type: "object",
-      properties: {
-        create: { type: "string", minLength: 1, maxLength: 80, description: "Name of a new Component to make, e.g. \"Enclosure\"" },
-        component: { type: "string", minLength: 1, description: "An existing Component: its id or name" },
-      },
-      additionalProperties: false,
-    },
-    mutates: true,
-    async run(args) {
-      const create = typeof args.create === "string" ? args.create.trim() : "";
-      const want = typeof args.component === "string" ? args.component.trim() : "";
-      if (!!create === !!want) return { ok: false, error: "Give either create (a new Component's name) or component (an existing one's id or name)." };
-      let id: string;
-      if (create) {
-        if (!createTab) return { ok: false, error: "Components cannot be made here." };
-        const made = await runTool(runHost, createTab, { type: "part_studio", name: create });
-        if (!made.ok) return made;
-        id = String((made.tab as { id?: string } | undefined)?.id ?? "");
-        if (!id) return { ok: false, error: "The Component was not made." };
-      } else {
-        const key = want.toLowerCase();
-        const hit = components().find((t) => t.id === want) ?? components().find((t) => t.name.toLowerCase() === key);
-        if (!hit) return { ok: false, error: `There is no Component ${JSON.stringify(want)}. Components: ${components().map((t) => t.name).join(", ") || "none"}; or create a new one.` };
-        id = hit.id;
-      }
-      await tx.focusOn(id);
-      const tab = tx.doc().tabs[id];
-      const features = tab?.kind.type === "part_studio" ? Object.keys(tab.kind.features).length : 0;
-      const bodies = (tx.regen()?.bodies ?? []).map((b) => ({ id: b.id, name: b.name, ...(b.bbox ? { bbox_mm: b.bbox } : {}) }));
-      return {
-        ok: true,
-        summary: `${create ? "Made" : "Working in"} Component ${tab?.name ?? id}${create ? "" : ` (${features} feature${features === 1 ? "" : "s"})`}.`,
-        component: { id, name: tab?.name ?? id, features, bodies },
-        ...(tx.kernelReason() || !h.regenPreviewFor ? { note: "Changes are not rebuilt here, so they cannot be checked or measured: tell the user to check the part in its Component." } : {}),
-      };
-    },
-  };
-  const tools = [...docs.filter((t) => ASSEMBLY_TOOLS.has(t.name)), geometry, focusTool, ...modelling, ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
+  });
+  const tools = [...docs.filter((t) => ASSEMBLY_TOOLS.has(t.name)), ...libraryToolsFor(tx), geometry, focusTool, ...modelling, ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
   const byName = new Map(tools.map((t) => [t.name, t] as const));
+  const coreTools = new Set<string>([
+    "get_assembly", "get_relations", "insert_instance", "set_instance", "add_mate", "edit_mate", "delete_mate",
+    "drive_mate", "set_joints", "save_pose", "go_to_pose", "list_poses", "create_animation", "list_animations",
+    "add_explode_step", "create_rigid_group", "fix_instances", "list_document_variables", "set_document_variable",
+    "get_relationships", "list_standard_parts", "insert_standard_part", "instance_geometry", "work_in_component",
+    "create_sketch", "edit_sketch", "add_feature", "edit_feature", "delete_feature", "set_variable",
+    "list_features", "list_bodies", "find_faces", "find_edges", "measure", "list_variables",
+    "play_animation", "stop_animation", "show_exploded", "open_tab", "generate_image", "create_tab",
+  ]);
   const flush = () => {
     const list = after.splice(0);
     // Once React has drawn the saved document (its new animation or explode steps).
@@ -466,6 +445,7 @@ export async function assemblyWorkspace(h: AsmAgentHost, o: { signal?: AbortSign
     voice: { rules: ASSEMBLY_VOICE_RULES, tool: assemblyVoiceTool },
     context: (prompt) => assemblyContext(tx.doc(), h.tabId, h.selection(), prompt, layout),
     stepTitle: (tool) => TITLES[tool] ?? tool.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()),
+    coreTools,
     toolset: {
       functions: tools.map(asFunctionTool),
       isMutating: (name) => !!byName.get(name)?.mutates,

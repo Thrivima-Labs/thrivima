@@ -4,6 +4,7 @@
  */
 import type { AgentSurface } from "../AgentPanel";
 import type { Mention } from "../mentions";
+import { undoFingerprintMatches } from "../changes";
 import { tabFingerprint } from "../tabHost";
 import type { DrawingAgentHost } from "./workspace";
 
@@ -47,7 +48,7 @@ export function drawingSurface(h: DrawingSurfaceHost): AgentSurface {
       else if (m.ref.startsWith("sheet:")) h.selectSheet?.(m.ref.slice(6));
     },
     undo: () => h.undo(),
-    undoReason: (c) => ro ?? (tabFingerprint(h.doc(), h.tabId) !== c.fingerprint ? "The drawing changed since; use Edit › Undo to step back." : null),
+    undoReason: (c) => ro ?? (!undoFingerprintMatches(h.doc(), c, () => tabFingerprint(h.doc(), h.tabId) === c.fingerprint) ? "The drawing changed since; use Edit › Undo to step back." : null),
     show: (c) => {
       const first = c.items[0]?.id;
       if (first) h.selectSheet?.(first);

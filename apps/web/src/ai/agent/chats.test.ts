@@ -75,6 +75,19 @@ describe("chats of a document item", () => {
     expect(chats.openChat(item)).toBe("far");
   });
 
+  it("fetches all document chats without a tab key filter for doc:<id> items", async () => {
+    const item = "doc:d7";
+    chats.bindItem(item, "d7");
+    calls.length = 0;
+    server["GET /ai/chats"] = [
+      { id: "old-tab", title: "Old tab chat", count: 2, updated_at: Date.now() - 1000 },
+      { id: "doc-wide", title: "Document chat", count: 4, updated_at: Date.now() },
+    ];
+    await chats.refreshChats(item);
+    expect(calls[0]).toMatchObject({ method: "GET", path: "/ai/chats?document=d7" });
+    expect(chats.chatList(item).map((c) => c.id)).toEqual(["doc-wide", "old-tab"]);
+  });
+
   it("a local document stays in this browser after the server says it doesn't know it", async () => {
     const item = "local:t1";
     chats.bindItem(item, "local");

@@ -3,7 +3,7 @@
  * the agent loop and tools load lazily with the first request.
  */
 import type { AgentSurface } from "../AgentPanel";
-import type { ChangeSummary } from "../changes";
+import { undoFingerprintMatches, type ChangeSummary } from "../changes";
 import type { Mention } from "../mentions";
 import { tabFingerprint } from "../tabHost";
 import type { CamAgentHost } from "./workspace";
@@ -56,7 +56,7 @@ export function camSurface(h: CamSurfaceHost): AgentSurface {
       else if (m.ref.startsWith("op:")) h.selectOp?.(m.ref.slice(3));
     },
     undo: () => h.undo(),
-    undoReason: (c) => ro ?? (tabFingerprint(h.doc(), h.tabId) !== c.fingerprint ? "The CAM setup changed since; use Edit › Undo to step back." : null),
+    undoReason: (c) => ro ?? (!undoFingerprintMatches(h.doc(), c, () => tabFingerprint(h.doc(), h.tabId) === c.fingerprint) ? "The CAM setup changed since; use Edit › Undo to step back." : null),
     show: (c) => {
       const opId = existingOpId(c);
       if (opId) h.selectOp?.(opId);

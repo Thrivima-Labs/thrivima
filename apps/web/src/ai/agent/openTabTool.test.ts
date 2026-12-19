@@ -74,4 +74,39 @@ describe("openTabTool", () => {
       unsub();
     }
   });
+
+  it("supports dynamic currentTabId, onSelect metadata, and deferred onCommit switching", async () => {
+    const doc = makeDoc();
+    let active = "ps1";
+    const selected: string[] = [];
+    const committed: (() => void)[] = [];
+    const opened: string[] = [];
+    const tool = openTabTool({
+      doc: () => doc,
+      currentTabId: () => active,
+      openTab: (id) => opened.push(id),
+      onCommit: (fn) => committed.push(fn),
+      onSelect: async (tab) => {
+        selected.push(tab.id);
+        active = tab.id;
+        return { focused: true };
+      },
+    });
+
+    const r1 = await tool.run({ tab: "Robot Assembly" });
+    expect(r1.ok).toBe(true);
+    expect(r1.focused).toBe(true);
+    expect(selected).toEqual(["asm1"]);
+    // Not switched yet until onCommit flushes.
+    expect(opened).toEqual([]);
+    committed.forEach((fn) => fn());
+    expect(opened).toEqual(["asm1"]);
+
+    // Calling open_tab on the now-current tab still invokes onSelect.
+    const r2 = await tool.run({ tab: "Robot Assembly" });
+    expect(r2.ok).toBe(true);
+    expect(r2.summary).toMatch(/Already viewing/i);
+    expect(r2.focused).toBe(true);
+    expect(selected).toEqual(["asm1", "asm1"]);
+  });
 });

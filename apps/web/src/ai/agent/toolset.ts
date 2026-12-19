@@ -5,6 +5,7 @@
  * TOOL_DEFS lists, now staged and verified like the rest), and the command
  * bridge to the C4 registry for UI actions.
  */
+import { orderedFeatures, type Tab } from "../../doc/types";
 import { asFunctionTool, createDocEngine, createEngine, failureText, runTool, SIM_TOOL_NAMES, standardsKernel, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
 import { local } from "../../kernel/local";
 import { libraryTools } from "@graphicad/ai-core/src/library";
@@ -312,7 +313,7 @@ export function docTools(tx: AgentTransaction): ToolDef[] {
 }
 
 /** The standard parts library (list_standard_parts, insert_standard_part), staged and verified with the rest of the request. */
-function libraryToolsFor(tx: AgentTransaction): ToolDef[] {
+export function libraryToolsFor(tx: AgentTransaction): ToolDef[] {
   return libraryTools({
     doc: tx.doc,
     currentTab: tx.tabId,
@@ -326,6 +327,83 @@ function libraryToolsFor(tx: AgentTransaction): ToolDef[] {
       return { ok: false, error: out.failures?.length ? `The change was not kept because the rebuild failed: ${failureText(out.failures)}.` : out.error };
     },
   });
+}
+
+/** Compact summary of the Component now in focus (variables, features, bodies). */
+export function componentFocusSummary(tx: AgentTransaction, id: string) {
+  const tab = tx.doc().tabs[id];
+  const ps = tab?.kind.type === "part_studio" ? tab.kind : null;
+  const features = ps ? orderedFeatures(ps).slice(0, 60).map((f) => ({ id: f.id, name: f.name, kind: f.kind, ...(f.suppressed ? { suppressed: true } : {}) })) : [];
+  const bodies = (tx.regen()?.bodies ?? []).slice(0, 40).map((b) => ({ id: b.id, name: b.name, ...(b.bbox ? { bbox_mm: b.bbox } : {}) }));
+  return {
+    id,
+    name: tab?.name ?? id,
+    variables: ps?.variables ?? {},
+    features,
+    bodies,
+  };
+}
+
+const DEFAULT_WORK_IN_COMPONENT_DESC =
+  "Switch modelling focus to another Component in this document (component) or create a new one (create). After calling it, all Component tools (create_sketch, edit_sketch, add_feature, add_extrude, add_hole, set_variable, list_features, find_faces, measure, …) operate on that Component — no need to ask the user to click tabs. Changes across Components and Assemblies save together as one undo step.";
+
+/** Shared tool to create or switch modelling focus to a Component inside the current transaction. */
+export function workInComponentTool(
+  tx: AgentTransaction,
+  createTab: ToolDef | undefined,
+  opts: { unverifiedNote?: boolean; description?: string; runHost?: { readOnlyReason(): string | null; allowDestructive(): boolean } } = {},
+): ToolDef {
+  const host = opts.runHost ?? tx;
+  const components = () => Object.values(tx.doc().tabs).filter((t) => t.kind.type === "part_studio");
+  return {
+    name: "work_in_component",
+    description: opts.description ?? DEFAULT_WORK_IN_COMPONENT_DESC,
+    parameters: {
+      type: "object",
+      properties: {
+        create: { type: "string", minLength: 1, maxLength: 80, description: "Name of a new Component to make, e.g. \"Plate\"" },
+        component: { type: "string", minLength: 1, description: "An existing Component: its id or name" },
+      },
+      additionalProperties: false,
+    },
+    mutates: true,
+    async run(args) {
+      const create = typeof args.create === "string" ? args.create.trim() : "";
+      const want = typeof args.component === "string" ? args.component.trim() : "";
+      if (!!create === !!want) return { ok: false, error: "Give either create (a new Component's name) or component (an existing one's id or name)." };
+      let id: string;
+      if (create) {
+        if (!createTab) return { ok: false, error: "Components cannot be made here." };
+        const made = await runTool(host, createTab, { type: "part_studio", name: create });
+        if (!made.ok) return made;
+        id = String((made.tab as { id?: string } | undefined)?.id ?? "");
+        if (!id) return { ok: false, error: "The Component was not made." };
+      } else {
+        const key = want.toLowerCase();
+        const hit = components().find((t) => t.id === want) ?? components().find((t) => t.name.toLowerCase() === key);
+        if (!hit) {
+          const other = Object.values(tx.doc().tabs).find((t) => t.id === want || t.name.toLowerCase() === key);
+          if (other) {
+            return {
+              ok: false,
+              error: `"${other.name}" is a ${other.kind.type} tab, not a Component. Edit it directly using its tools with tab: ${JSON.stringify(other.name)} (no focus switch needed).`,
+            };
+          }
+          return { ok: false, error: `There is no Component ${JSON.stringify(want)}. Components: ${components().map((t) => t.name).join(", ") || "none"}; or create a new one.` };
+        }
+        id = hit.id;
+      }
+      await tx.focusOn(id);
+      const summaryObj = componentFocusSummary(tx, id);
+      const n = summaryObj.features.length;
+      return {
+        ok: true,
+        summary: `${create ? "Made" : "Working in"} Component ${summaryObj.name}${create ? "" : ` (${n} feature${n === 1 ? "" : "s"})`}.`,
+        component: summaryObj,
+        ...(opts.unverifiedNote ? { note: "Changes are not rebuilt here, so they cannot be checked or measured: tell the user to check the part in its Component." } : {}),
+      };
+    },
+  };
 }
 
 export interface Toolset {
@@ -379,7 +457,25 @@ export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAtt
     ...gen,
     ...legacyTools(tx, taken),
     ...commandTools(),
-    openTabTool({ doc: () => tx.doc(), currentTabId: tx.tabId() }),
+    workInComponentTool(tx, docs.find((t) => t.name === "create_tab")),
+    openTabTool({
+      doc: () => tx.doc(),
+      currentTabId: () => tx.tabId(),
+      onCommit: (fn) => tx.onCommit(fn),
+      onSelect: async (hit: Tab) => {
+        if (hit.kind.type === "part_studio") {
+          await tx.focusOn(hit.id);
+          return {
+            focused: true,
+            component: componentFocusSummary(tx, hit.id),
+            summary: `Switched modelling focus to Component ${hit.name} (and opening its tab when finished). Component tools now target ${hit.name}.`,
+          };
+        }
+        return {
+          note: `Opening ${hit.name} when finished. You can already edit it in this reply using its tools with tab: ${JSON.stringify(hit.name)}.`,
+        };
+      },
+    }),
     ...imageTools(tx),
     ...libraryToolsFor(tx),
     ...attachmentTools(tx, attachments),

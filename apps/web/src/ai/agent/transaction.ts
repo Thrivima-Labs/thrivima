@@ -68,9 +68,14 @@ const kernelKind = (op: Op): string | null => {
   return null;
 };
 
-/** Whether an op changes what the Component rebuilds (part properties, for one, do not). */
-const rebuilds = (op: Op): boolean =>
-  op.op === "batch" ? op.ops.some(rebuilds) : op.op !== "set_entry" && op.op !== "rename_tab" && op.op !== "move_tab";
+/** Whether an op changes what the host tab rebuilds (part properties, for one, do not). */
+const rebuildsHost = (op: Op, hostTabId: string): boolean => {
+  if (op.op === "batch") return op.ops.some((o) => rebuildsHost(o, hostTabId));
+  if (op.op === "set_doc_variable") return true;
+  if (op.op === "set_entry" || op.op === "rename_tab" || op.op === "move_tab") return false;
+  const tab = (op as { tab?: unknown }).tab;
+  return tab === undefined || tab === hostTabId;
+};
 
 /** Feature ids an op adds, edits or deletes. */
 export function touchedFeatures(op: Op): string[] {
@@ -100,11 +105,14 @@ export class AgentTransaction implements EngineHost {
   private signal?: AbortSignal;
   private destructive: () => boolean;
   private afterCommit: (() => void)[] = [];
-  /** A Component of the document the Component tools work on instead of the host's tab (the Assembly assistant's). */
+  /** The tab that opened this transaction (the host viewport's own tab). */
+  private readonly hostTabId: string;
+  /** A Component of the document the Component tools work on instead of the host's tab. */
   private focus: string | null = null;
 
   constructor(private readonly host: AgentHost, opts: { signal?: AbortSignal; allowDestructive?: () => boolean } = {}) {
     const snap = host.snapshot();
+    this.hostTabId = snap.tabId;
     this.started = host.doc?.() ?? docFromSnapshot(snap);
     this.base = this.started;
     this.working = this.started;
@@ -116,25 +124,38 @@ export class AgentTransaction implements EngineHost {
   // ---------------------------------------------------------------- EngineHost
 
   doc = (): Document => this.working;
-  tabId = (): string => this.focus ?? this.host.snapshot().tabId;
+  tabId = (): string => this.focus ?? this.hostTabId;
+  /** The tab that started this transaction, even when modeling tools are focused on another Component. */
+  originTabId = (): string => this.hostTabId;
+  private isHostTab = (): boolean => this.tabId() === this.hostTabId;
 
   /** The Component in focus, or null when the tools work on the host's own tab. */
   get focused(): string | null {
     return this.focus;
   }
 
+  private rebuildTarget(ops: Op[]): Promise<RegenResult> {
+    const target = this.tabId();
+    if (target !== this.hostTabId && this.host.regenTab) {
+      return this.host.regenTab(target, null, ops, this.signal);
+    }
+    return this.host.regenPreview!(ops, this.signal);
+  }
+
   /**
-   * Point the Component tools at another Component of the document (null: back to the host's tab). The host's
-   * `regenPreview` must follow `focused`. Its rebuild, with this request's changes, becomes the baseline new
+   * Point the Component tools at another Component of the document (null or the host's tab: back to the host's tab).
+   * When focusing a Component other than the host tab, `rebuildTarget` uses `regenTab` so the host tab's preview
+   * endpoint and viewport are left untouched. Its rebuild, with this request's changes, becomes the baseline new
    * changes are judged against, so a feature that was already broken is not blamed on the next one.
    */
   async focusOn(tab: string | null): Promise<void> {
-    this.focus = tab;
+    this.focus = tab && tab !== this.hostTabId ? tab : null;
     this.last = null;
     this.baselined = true;
-    if (!tab || this.kernelReason() || !this.host.regenPreview) return;
+    const target = this.tabId();
+    if (this.working.tabs[target]?.kind.type !== "part_studio" || this.kernelReason() || !this.host.regenPreview) return;
     try {
-      const r = await this.host.regenPreview(this.staged.map((s) => s.op), this.signal);
+      const r = await this.rebuildTarget(this.staged.map((s) => s.op));
       if (!r.offline) this.last = r;
     } catch (e) {
       if (this.signal?.aborted) throw e;
@@ -163,7 +184,7 @@ export class AgentTransaction implements EngineHost {
   /** R7-B: flat_pattern's DXF and SVG, written by the server from the document plus this request's changes. */
   exportFlat = async (format: "dxf" | "svg", part?: string): Promise<{ text: string }> => {
     if (!this.host.exportFlat) throw new Error(NEEDS_SERVER);
-    return { text: await this.host.exportFlat(format, part, this.staged.map((s) => s.op)) };
+    return { text: await this.host.exportFlat(format, part, this.staged.map((s) => s.op), this.tabId()) };
   };
 
   async apply(op: Op, change: ChangeInfo): Promise<ApplyOutcome> {
@@ -179,7 +200,8 @@ export class AgentTransaction implements EngineHost {
     } catch (e) {
       return { ok: false, error: `The change does not apply to the document: ${e instanceof Error ? e.message : String(e)}` };
     }
-    if (noKernel || !this.host.regenPreview || this.host.canVerify?.() === false) {
+    const targetIsPartStudio = this.working.tabs[this.tabId()]?.kind.type === "part_studio";
+    if (noKernel || !this.host.regenPreview || this.host.canVerify?.() === false || !targetIsPartStudio) {
       this.keep(op, change, next, this.last);
       return { ok: true, statuses: this.last?.features ?? {}, warnings: [], verified: false };
     }
@@ -188,9 +210,9 @@ export class AgentTransaction implements EngineHost {
       // The canvas's rebuild may stop at the rollback bar or use another configuration: compare like with like.
       if (!this.baselined) {
         this.baselined = true;
-        if (!this.staged.length) this.last = await this.host.regenPreview([], this.signal);
+        if (!this.staged.length) this.last = await this.rebuildTarget([]);
       }
-      result = await this.host.regenPreview([...this.staged.map((s) => s.op), op], this.signal);
+      result = await this.rebuildTarget([...this.staged.map((s) => s.op), op]);
     } catch (e) {
       if (this.signal?.aborted) throw e;
       return { ok: false, error: `The rebuild could not run, so the change was not kept: ${e instanceof Error ? e.message : String(e)}` };
@@ -204,7 +226,7 @@ export class AgentTransaction implements EngineHost {
     const verdict = judge(this.last?.features ?? {}, result.features, next, this.tabId());
     if (verdict.failures.length) return { ok: false, error: "rebuild failed", failures: verdict.failures };
     this.keep(op, change, next, result);
-    this.host.showPreview?.(result);
+    if (this.isHostTab()) this.host.showPreview?.(result);
     return { ok: true, statuses: result.features, warnings: verdict.warnings, verified: true };
   }
 
@@ -255,7 +277,7 @@ export class AgentTransaction implements EngineHost {
     }
     if (isPartStudio && this.host.regenPreview && !this.kernelReason()) {
       try {
-        const r = await this.host.regenPreview(this.staged.map((s) => s.op), this.signal);
+        const r = await this.rebuildTarget(this.staged.map((s) => s.op));
         // The assistant's own features must still build on what the other person left.
         const mine = new Set(this.staged.flatMap((s) => touchedFeatures(s.op)));
         const broken = Object.entries(r.features).filter(([id, st]) => mine.has(id) && st.status === "error");
@@ -264,7 +286,7 @@ export class AgentTransaction implements EngineHost {
           return { conflict: `The document was changed by someone else while the assistant worked (${summary || "this Component changed"}), and the assistant's changes no longer build: ${broken.map(([id, st]) => `${ps?.features[id]?.name ?? id}: ${st.message ?? "error"}`).join("; ")}` };
         }
         this.last = r;
-        this.host.showPreview?.(this.staged.length ? r : null);
+        if (this.isHostTab()) this.host.showPreview?.(this.staged.length ? r : null);
       } catch (e) {
         if (this.signal?.aborted) throw e;
       }
@@ -394,8 +416,8 @@ export class AgentTransaction implements EngineHost {
     }
     const op: Op = this.staged.length === 1 ? this.staged[0].op : { op: "batch", ops: this.staged.map((s) => s.op) };
     const ok = this.host.apply(op, label);
-    // A change that rebuilds keeps the preview on screen until the studio's own rebuild replaces it (no flash of the old model).
-    const needsRebuild = ok && this.staged.some((s) => rebuilds(s.op));
+    // A change that rebuilds the host tab keeps its preview on screen until the studio's own rebuild replaces it (no flash of the old model).
+    const needsRebuild = ok && this.staged.some((s) => rebuildsHost(s.op, this.hostTabId));
     if (!ok || !needsRebuild) this.host.showPreview?.(null);
     else this.host.settlePreview?.();
     if (ok) flush(needsRebuild);

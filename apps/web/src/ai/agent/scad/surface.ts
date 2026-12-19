@@ -3,7 +3,9 @@
  * agent loop, its tools and ai-core load with the first request, not with
  * the tab.
  */
+import type { Document } from "../../../doc/types";
 import type { AgentSurface } from "../AgentPanel";
+import { undoFingerprintMatches } from "../changes";
 import { scadFingerprint } from "./fingerprint";
 import type { ScadAgentHost } from "./workspace";
 
@@ -11,6 +13,7 @@ export interface ScadSurfaceHost extends ScadAgentHost {
   conversationKey(): string;
   /** The document, whose closing stops a request still running (ai/agent/runs.ts). */
   docId?(): string;
+  doc?(): Document;
   undo(): void;
   revealLine(line: number): void;
   stats(): { lines: number; objects: number; selected: number };
@@ -39,7 +42,7 @@ export function scadSurface(h: ScadSurfaceHost): AgentSurface {
       return runAgent({ ...o, workspace });
     },
     undo: () => h.undo(),
-    undoReason: (c) => ro ?? (scadFingerprint(h.source()) !== c.fingerprint ? "The code changed since; use Edit › Undo to step back." : null),
+    undoReason: (c) => ro ?? (!undoFingerprintMatches(h.doc?.(), c, () => scadFingerprint(h.source()) === c.fingerprint) ? "The code changed since; use Edit › Undo to step back." : null),
     show: (c) => {
       if (c.line) h.revealLine(c.line);
     },

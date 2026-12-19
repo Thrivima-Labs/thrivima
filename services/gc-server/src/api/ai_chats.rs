@@ -34,7 +34,7 @@ const MAX_KEY: usize = 200;
 #[derive(Deserialize)]
 pub struct ListQ {
     pub document: String,
-    pub key: String,
+    pub key: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -82,14 +82,11 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<ChatMeta>>> {
     load_doc(&st, &a.user.id, &q.document, true).await?;
     let uid = a.user.id.clone();
+    let key = q.key.filter(|k| !k.is_empty());
     let rows = st
         .db
         .call(move |c| {
-            let mut s = c.prepare(
-                "SELECT id, chat_key, title, count, created_at, updated_at FROM ai_chats
-                 WHERE user_id = ?1 AND document_id = ?2 AND chat_key = ?3 ORDER BY updated_at DESC",
-            )?;
-            let rows = s.query_map(rusqlite::params![uid, q.document, q.key], |r| {
+            let map_row = |r: &rusqlite::Row<'_>| {
                 Ok(ChatMeta {
                     id: r.get(0)?,
                     key: r.get(1)?,
@@ -98,8 +95,22 @@ pub async fn list(
                     created_at: r.get(4)?,
                     updated_at: r.get(5)?,
                 })
-            })?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            };
+            if let Some(k) = key {
+                let mut s = c.prepare(
+                    "SELECT id, chat_key, title, count, created_at, updated_at FROM ai_chats
+                     WHERE user_id = ?1 AND document_id = ?2 AND chat_key = ?3 ORDER BY updated_at DESC",
+                )?;
+                let rows = s.query_map(rusqlite::params![uid, q.document, k], map_row)?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            } else {
+                let mut s = c.prepare(
+                    "SELECT id, chat_key, title, count, created_at, updated_at FROM ai_chats
+                     WHERE user_id = ?1 AND document_id = ?2 ORDER BY updated_at DESC",
+                )?;
+                let rows = s.query_map(rusqlite::params![uid, q.document], map_row)?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            }
         })
         .await?;
     Ok(Json(rows))

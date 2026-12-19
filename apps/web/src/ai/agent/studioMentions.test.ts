@@ -56,6 +56,7 @@ const doc: Document = {
   tabs: {
     ps_main: { id: "ps_main", name: "Main", order: "a", kind: { type: "part_studio", ...ps } },
     ps_lid: { id: "ps_lid", name: "Lid", order: "b", kind: { type: "part_studio", variables: {}, features: { x: feat("x", "Plate", "extrude") } } },
+    asm_main: { id: "asm_main", name: "Assembly 1", order: "c", kind: { type: "assembly", collections: {} } } as unknown as Document["tabs"][string],
   },
 };
 
@@ -86,12 +87,15 @@ describe("what @ offers in a Component", () => {
       ["clearance", "Document variable", "= 0.2 mm"],
       ["wall", "Variable", "= 2 mm"],
     ]);
-    expect(list.filter((m) => m.group === "Studios").map((m) => [m.ref, m.label, m.detail])).toEqual([["tab:ps_lid", "Lid", "another tab, 1 feature"]]);
+    expect(list.filter((m) => m.group === "Tabs").map((m) => [m.ref, m.label, m.detail])).toEqual([
+      ["tab:ps_lid", "Lid", "another tab, 1 feature"],
+      ["tab:asm_main", "Assembly 1", "another tab, Assembly"],
+    ]);
   });
 
   it("works without a document (no variables beyond the studio's, no other tabs)", () => {
     const list = studioMentions(snap());
-    expect(list.filter((m) => m.group === "Studios")).toEqual([]);
+    expect(list.filter((m) => m.group === "Tabs")).toEqual([]);
     expect(byRef(list, "variable:wall")).toBeTruthy();
   });
 

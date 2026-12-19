@@ -41,7 +41,7 @@ export interface AgentHost extends StudioApi {
   /** Active branch on a server document, or null in local mode (scopes live runs and previews). */
   branch?(): string | null;
   /** R7-B: the server's flat-pattern file of a sheet-metal part, with `ops` on top. */
-  exportFlat?(format: "dxf" | "svg", part: string | undefined, ops: Op[]): Promise<string>;
+  exportFlat?(format: "dxf" | "svg", part: string | undefined, ops: Op[], tab?: string): Promise<string>;
   /** The configuration the Component shows (null: Default), and showing another (R7-C design tables). */
   configuration?(): string | null;
   setConfiguration?(configuration: string | null): void;
@@ -106,7 +106,7 @@ export function agentExtras(w: AgentWiring): Required<Pick<AgentHost, "doc" | "r
     conversationKey: () => `${w.session.doc().id}:${w.tabId}`,
     branch: () => w.regen.server?.branch ?? null,
     // R7-B: the server writes the flat pattern; local mode has no writer.
-    ...(w.regen.flatFile ? { exportFlat: (format: "dxf" | "svg", part: string | undefined, ops: Op[]) => w.regen.flatFile!(w.tabId, format, part, ops) } : {}),
+    ...(w.regen.flatFile ? { exportFlat: (format: "dxf" | "svg", part: string | undefined, ops: Op[], tab?: string) => w.regen.flatFile!(tab ?? w.tabId, format, part, ops) } : {}),
     configuration: () => w.configuration,
     setConfiguration: w.setConfiguration,
   };
@@ -135,7 +135,7 @@ export function forwardAgent(bag: { current: AgentHost | null }): Pick<AgentHost
     selectRefs: (refs) => bag.current!.selectRefs?.(refs),
     conversationKey: () => bag.current!.conversationKey?.() ?? "",
     branch: () => bag.current!.branch?.() ?? null,
-    exportFlat: (format, part, ops) => (bag.current!.exportFlat ? bag.current!.exportFlat(format, part, ops) : Promise.reject(new Error("Flat-pattern files are written by a Thrivima server."))),
+    exportFlat: (format, part, ops, tab) => (bag.current!.exportFlat ? bag.current!.exportFlat(format, part, ops, tab) : Promise.reject(new Error("Flat-pattern files are written by a Thrivima server."))),
     configuration: () => bag.current!.configuration?.() ?? null,
     setConfiguration: (c) => bag.current!.setConfiguration?.(c),
   };

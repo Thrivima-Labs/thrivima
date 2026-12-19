@@ -6,6 +6,7 @@
  */
 import { buildViewContext, type ViewContextInput } from "@graphicad/ai-core";
 import type { AgentSurface, SurfacePicture } from "../AgentPanel";
+import { undoFingerprintMatches } from "../changes";
 import { asmFingerprint } from "./fingerprint";
 import type { Mention } from "../mentions";
 import type { AsmAgentHost } from "./workspace";
@@ -58,7 +59,7 @@ export function assemblySurface(h: AsmSurfaceHost): AgentSurface {
       else if (m.ref.startsWith("mate:")) h.selectMate?.(m.ref.slice(5));
     },
     undo: () => h.undo(),
-    undoReason: (c) => ro ?? (asmFingerprint(h.doc(), h.tabId) !== c.fingerprint ? "The assembly changed since; use Edit › Undo to step back." : null),
+    undoReason: (c) => ro ?? (!undoFingerprintMatches(h.doc(), c, () => asmFingerprint(h.doc(), h.tabId) === c.fingerprint) ? "The assembly changed since; use Edit › Undo to step back." : null),
     show: (c) => {
       // Instances the request placed or moved; mates, poses and steps are not in the view to select.
       h.reveal(c.items.map((i) => i.id).filter((x): x is string => !!x));

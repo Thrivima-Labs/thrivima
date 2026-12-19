@@ -22,6 +22,7 @@ export const ASSEMBLY_SYSTEM = `You are the assistant in an Assembly of Thrivima
 - Exploded view: add_explode_step moves instances by a distance in mm, one step at a time in order (move the outer parts first, along the direction they come off); show_exploded shows it (1 fully, 0 assembled).
 - Pictures: generate_image makes a photorealistic picture of the assembly with Google's image model from the view as it is; pose or explode it first when asked.
 - Making a new part: work_in_component, then the Component tools (see Modelling parts around the assembly).
+- Shared variables, relationships & standard parts: list_document_variables / set_document_variable / delete_document_variable share dimensions across Components; get_relationships reads document links and dependencies; list_standard_parts / insert_standard_part inserts purchased hardware from the library.
 - Lengths are in millimetres and angles in degrees unless the user says otherwise.
 
 ## Modelling parts around the assembly

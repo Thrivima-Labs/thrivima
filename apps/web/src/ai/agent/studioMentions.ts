@@ -27,6 +27,16 @@ const MAX_FACES = 24;
 
 const round = (n: number) => String(Math.round(n * 100) / 100);
 
+const TAB_KIND_LABEL: Record<string, string> = {
+  part_studio: "Component",
+  assembly: "Assembly",
+  drawing: "Drawing",
+  bom: "BOM",
+  cam: "Manufacture",
+  sim: "Simulation",
+  scad: "OpenSCAD",
+};
+
 export function studioMentions(snap: StudioSnapshot, doc?: Document | null): Mention[] {
   const features = new Map(snap.features.map((f) => [f.id, f]));
   const bodies = snap.result?.bodies ?? [];
@@ -81,11 +91,12 @@ export function studioMentions(snap: StudioSnapshot, doc?: Document | null): Men
     detail: `= ${expr}`,
   }));
   const studios = Object.values(doc?.tabs ?? {})
-    .filter((t) => t.id !== snap.tabId && t.kind.type === "part_studio")
+    .filter((t) => t.id !== snap.tabId)
     .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
     .map((t): Mention => {
-      const n = t.kind.type === "part_studio" ? Object.keys(t.kind.features).length : 0;
-      return { ref: `tab:${t.id}`, label: t.name, kind: "Component", group: "Studios", icon: Box, detail: `another tab, ${n} feature${n === 1 ? "" : "s"}` };
+      const n = t.kind.type === "part_studio" ? Object.keys(t.kind.features).length : null;
+      const detail = n !== null ? `another tab, ${n} feature${n === 1 ? "" : "s"}` : `another tab, ${TAB_KIND_LABEL[t.kind.type] ?? t.kind.type}`;
+      return { ref: `tab:${t.id}`, label: t.name, kind: TAB_KIND_LABEL[t.kind.type] ?? t.kind.type, group: "Tabs", icon: Box, detail };
     });
   return uniqueLabels([...selected, ...faces, ...parts, ...feats, ...planes, ...variables, ...studios].filter((m): m is Mention => !!m));
 }

@@ -4,6 +4,7 @@
  */
 import type { AgentSurface } from "../AgentPanel";
 import type { Mention } from "../mentions";
+import { undoFingerprintMatches } from "../changes";
 import { tabFingerprint } from "../tabHost";
 import type { SimAgentHost } from "./workspace";
 
@@ -42,7 +43,7 @@ export function simSurface(h: SimSurfaceHost): AgentSurface {
     selectMention: () => {},
     undo: () => h.undo(),
     undoReason: (c) =>
-      ro ?? (tabFingerprint(h.doc(), h.tabId) !== c.fingerprint ? "The simulation changed since; use Edit › Undo to step back." : null),
+      ro ?? (!undoFingerprintMatches(h.doc(), c, () => tabFingerprint(h.doc(), h.tabId) === c.fingerprint) ? "The simulation changed since; use Edit › Undo to step back." : null),
     show: () => {},
     showReason: () => "View updated directly in the Simulation dock.",
   };

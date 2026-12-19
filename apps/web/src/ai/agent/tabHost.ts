@@ -6,7 +6,7 @@
 import type { Document, Op } from "../../doc/types";
 import type { RegenResult } from "../../partstudio/regen";
 import type { StudioSnapshot } from "../context";
-import { summarizeChanges, type ChangeItem, type ChangeSummary } from "./changes";
+import { docFingerprint, summarizeChanges, type ChangeItem, type ChangeSummary } from "./changes";
 import type { AgentHost } from "./host";
 
 export interface CollectionTabHost {
@@ -88,10 +88,10 @@ export function summarizeCollectionChanges(
     entry.names.push(name);
     tally.set(k, entry);
   }
-  if (!items.length) return { ...summarizeChanges(ops as Op[], before, after, tabId), fingerprint: tabFingerprint(after, tabId) };
+  if (!items.length) return { ...summarizeChanges(ops as Op[], before, after, tabId), fingerprint: tabFingerprint(after, tabId), docFingerprint: docFingerprint(after) };
   const phrases = [...tally.values()].map(({ verb, coll, names }) => {
     const [one, many] = nouns[coll] ?? [coll.replace(/s$/, ""), coll];
     return names.length > 1 ? `${verb} ${names.length} ${many}` : `${verb} ${one} ${names[0]}`;
   });
-  return { title: `Assistant: ${phrases.join(", ")}`, items, featureIds: [], fingerprint: tabFingerprint(after, tabId) };
+  return { title: `Assistant: ${phrases.join(", ")}`, items, featureIds: [], fingerprint: tabFingerprint(after, tabId), docFingerprint: docFingerprint(after) };
 }

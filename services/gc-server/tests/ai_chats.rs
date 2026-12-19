@@ -42,6 +42,17 @@ async fn chats_are_saved_per_item_and_private() {
     assert_eq!(l[0]["title"], "New chat");
     assert!(l[0].get("entries").is_none());
 
+    // Without key, returns all of Ada's chats for the document across tabs.
+    let all = a.ok_get(&format!("/api/ai/chats?document={doc}")).await;
+    let mut all_ids: Vec<_> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    all_ids.sort();
+    assert_eq!(all_ids, ["c1", "c2", "c3"]);
+
     // Saving again updates in place and moves it to the top.
     let more = json!([{ "id": "m1", "role": "user", "content": "Add four M5 holes" }, { "id": "m2", "role": "assistant", "content": "Done." }]);
     a.ok_put(
@@ -75,6 +86,7 @@ async fn chats_are_saved_per_item_and_private() {
     // Shared as a viewer, Bob sees the document but still not Ada's chats.
     a.share(&doc, "bob@example.com", "viewer").await;
     assert_eq!(b.ok_get(&list("d:t1")).await.as_array().unwrap().len(), 0);
+    assert_eq!(b.ok_get(&format!("/api/ai/chats?document={doc}")).await.as_array().unwrap().len(), 0);
 
     // Bad input.
     let (st, _) = a

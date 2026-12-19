@@ -6,6 +6,7 @@
  * and say why. Progress is reported step by step for the panel.
  */
 import { lengthUnitOf, type ToolResult } from "@graphicad/ai-core";
+import { orderedTabs } from "../../doc/types";
 import { catalog } from "../../partstudio/catalog";
 import { studioContext } from "../context";
 import type { FeaCardSummary } from "../../partstudio/analysis/feaStore";
@@ -168,6 +169,7 @@ const TITLES: Record<string, string> = {
   list_commands: "List commands",
   run_command: "Run a command",
   open_tab: "Open tab",
+  work_in_component: "Switch component",
   [SCHEMA_TOOL]: "Look up a tool",
 };
 
@@ -197,6 +199,9 @@ function contextMessage(tx: AgentTransaction, prompt: string): string {
   const vars = snap.ps.variables ?? {};
   context.variables = Object.keys(vars).length ? vars : undefined;
   if (snap.ps.configurations && Object.keys(snap.ps.configurations).length) context.configurations = snap.ps.configurations;
+  const doc = tx.doc();
+  context.document_tabs = orderedTabs(doc).map((t) => ({ id: t.id, name: t.name, type: t.kind.type, ...(t.id === tx.tabId() ? { active: true } : {}) }));
+  if (doc.variables && Object.keys(doc.variables).length) context.document_variables = doc.variables;
   const ro = tx.readOnlyReason();
   const nk = tx.kernelReason();
   if (ro) context.read_only = ro;
@@ -276,7 +281,7 @@ export async function partStudioWorkspace(host: AgentHost, o: { signal?: AbortSi
         tx.commit();
         return null;
       }
-      const summary = summarizeChanges(staged.map((s) => s.op), before, tx.result, tx.tabId(), (kind) => {
+      const summary = summarizeChanges(staged.map((s) => s.op), before, tx.result, tx.originTabId(), (kind) => {
         try {
           return catalog().find((d) => d.kind === kind)?.label ?? kind;
         } catch {
