@@ -26,7 +26,8 @@
  * scripts written against the strip find elements the same way.
  */
 import { phrase } from "../i18n";
-import { ArrowDown, ArrowUp, ArrowUpRight, ChevronDown, ChevronRight, Copy, CornerDownRight, Search, X } from "lucide-react";
+import { openRelations } from "../relations/bus";
+import { ArrowDown, ArrowUp, ArrowUpRight, ChevronDown, ChevronRight, Copy, CornerDownRight, Network, Search, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { openHelp } from "../learn/help";
 import { contextMenuItems, detectPlatform, Icon, IconButton, InlineEdit, Input, type MenuItem, standardItems, Tooltip, usePersistentState, usePhone } from "../ui";
@@ -613,6 +614,15 @@ export function DocumentNavigator(props: DocumentNavigatorProps) {
           pressed={showSearch && !collapsed}
           className="sh-docnav-search-btn"
           onClick={() => (searchOpen && !q ? closeSearch() : openSearch())}
+        />
+        <IconButton
+          size={24}
+          icon={Network}
+          label="Relationships"
+          shortcut="Mod+Shift+G"
+          description="Every link between the elements, the version each reads, and the variables they share, as a graph"
+          className="sh-docnav-rel-btn"
+          onClick={() => openRelations({ focus: active?.id })}
         />
         <AddTabMenu options={addOptions} onAdd={onAdd} disabledReason={readOnlyReason} side="bottom" label="Add element" className="sh-docnav-add" />
       </div>

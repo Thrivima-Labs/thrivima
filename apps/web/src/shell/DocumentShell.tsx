@@ -49,6 +49,7 @@ import { ExportMenu } from "./ExportMenu";
 import { focusMainContent, focusMainContentSoon } from "./focus";
 import { HelpDock } from "./HelpDock";
 import { DocVariablesDock } from "../docvars/DocVariablesDock";
+import { RelationsHost } from "../relations/RelationsHost";
 import { openPalette, setPaletteSelection } from "./palette/state";
 import type { AppPrefs } from "./prefs";
 import { duplicateTab, moveOrderKey, neighbourTab, newTab, type TabKindType } from "./tabs";
@@ -692,6 +693,7 @@ function Shell(p: DocumentShellProps) {
         </DockRailMenus>
         <HelpDock mode={p.mode} tabKind={active?.kind.type} go={go} mainId={panelId} />
         <DocVariablesDock session={session} readOnlyReason={p.readOnlyReason} />
+        <RelationsHost session={session} server={p.importServer} readOnlyReason={p.readOnlyReason} activeTab={active?.id ?? null} openTab={openTab} />
         <ManufactureHost session={session} server={p.importServer} />
         <GenerativeHost server={p.importServer} activeTab={active ? { id: active.id, kind: active.kind.type } : null} openTab={openTab} readOnlyReason={p.readOnlyReason} />
         <LibraryHost session={session} server={p.mode === "server"} activeTab={active ? { id: active.id, kind: active.kind.type } : null} readOnlyReason={p.readOnlyReason} openTab={openTab} />

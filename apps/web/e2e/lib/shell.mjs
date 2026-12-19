@@ -210,7 +210,7 @@ export async function addTab(page, kind) {
 /** Runs the first command-palette match for `query` (Ctrl+K, type, Enter). */
 export async function palette(page, query) {
   await page.keyboard.press("Control+k");
-  const input = page.getByPlaceholder("Type a command…");
+  const input = page.getByPlaceholder(/^Type a command/);
   await input.fill(query);
   await page.keyboard.press("Enter");
   await input.waitFor({ state: "hidden" });

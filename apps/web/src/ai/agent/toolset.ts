@@ -25,6 +25,7 @@ import { parametricTools } from "@graphicad/ai-core/src/gen/parametricTools";
 import { genHostFor, parametricHostFor } from "./genHost";
 import { openTabTool } from "./openTabTool";
 import { requestAd } from "../ads/adRequest";
+import { loadRelationOptions } from "../../relations/data";
 
 /** Commands the assistant may not run, and why. */
 const BLOCKED: Record<string, string> = {
@@ -185,6 +186,8 @@ const DOC_TOOLS_HERE = new Set([
   "get_assembly", "get_relations", "insert_instance", "insert_subassembly", "set_instance", "add_mate_connector", "add_mate", "edit_mate", "delete_mate", "add_relation", "delete_relation", "drive_mate", "solve_assembly", "add_explode_step",
   "create_bom", "get_bom", "set_bom_properties",
   "list_document_variables", "set_document_variable", "delete_document_variable",
+  // The Relationships view as tools (ai-core relationTools.ts).
+  "get_relationships", "mark_scaffold", "waive_relation_issue",
   "create_setup", "add_cam_operation", "generate_toolpaths", "simulate", "post_gcode", "recognize_holes", "auto_program", "import_tool_library",
   // R6-E: joints, poses, links and connectors as the Assembly tab has them.
   "set_joints", "save_pose", "go_to_pose", "list_poses", "delete_pose", "create_animation", "list_animations", "delete_animation", "create_rigid_group", "edit_rigid_group", "dissolve_rigid_group", "fix_instances",
@@ -246,6 +249,7 @@ export function docTools(tx: AgentTransaction): ToolDef[] {
       return r.ok ? { ok: true } : { ok: false, error: r.failures?.length ? `The rebuild failed: ${failureText(r.failures)}` : r.error };
     },
     regenTab: (tab, configuration) => tx.regenTab(tab, configuration ?? null),
+    ...(tx.genServer() ? { relationOptions: () => loadRelationOptions(tx.doc(), tx.genServer!()!.docId) } : {}),
     orderKeyBetween: (a, b) => tx.orderKeyBetween(a, b),
     newId: (prefix) => `${prefix}${tx.newId()}`,
     evaluate: tx.evaluate,
@@ -338,6 +342,8 @@ function withImages(tx: AgentTransaction): AgentTransaction {
   const extra: Record<string, unknown> = {
     imageInfo: (hash: string) => imageInfo(docId(), hash),
     renderImage: (hash: string, req: Parameters<typeof renderImage>[2]) => renderImage(docId(), hash, req),
+    // get_dependencies' document scope: other documents' versions and who uses this one, from the server.
+    ...(tx.genServer() ? { relationOptions: () => loadRelationOptions(tx.doc(), tx.genServer!()!.docId) } : {}),
   };
   return new Proxy(tx, {
     get(t, k, r) {

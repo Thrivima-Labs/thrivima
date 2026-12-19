@@ -45,8 +45,8 @@ function read(tab: Tab, docId: string): { detail: string; empty: boolean; source
   switch (k.type) {
     case "part_studio": {
       const n = Object.keys(k.features).length;
-      // A derived part names the Component it came from.
-      const sources = Object.values(k.features).flatMap((f) => (f.kind === "derived" ? [sourceTab(field(f.params.source, "v"), docId)] : [])).filter((s): s is string => !!s);
+      // A Derived feature names the Component it came from in its `tab` and `document` params; an empty document means this one.
+      const sources = Object.values(k.features).flatMap((f) => (f.kind === "derived" ? [sourceTab({ tab: field(f.params.tab, "v"), document: field(f.params.document, "v") }, docId)] : [])).filter((s): s is string => !!s);
       return { detail: count(n, "feature", "features"), empty: n === 0, sources };
     }
     case "scad": {
