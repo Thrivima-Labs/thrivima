@@ -274,3 +274,117 @@ fn not_an_assembly_or_empty() {
         .contains("no solid parts"));
     assert!(assembly_to_step(&d, "nope").is_err());
 }
+
+#[test]
+fn linked_document_and_derived_instances_export() {
+    use gc_features::regen::{source_key, with_sources, Sources};
+
+    let hash = "asm-step-linked";
+    let bytes = Arc::new(
+        std::fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/step/assembly_mm.step"),
+        )
+        .unwrap(),
+    );
+    let mut blobs = Blobs::new();
+    blobs.insert(hash, bytes);
+
+    // Library document containing one imported studio (`ps_lib`).
+    let mut lib = Document::new("lib", "Library");
+    let mut ps_lib = studio(hash);
+    ps_lib.id = "ps_lib".into();
+    ps_lib.name = "Lib studio".into();
+    lib.tabs.insert("ps_lib".into(), ps_lib);
+
+    let lib_rg = import::with_blobs(&blobs, || regenerate(&lib, "ps_lib", None)).unwrap();
+    let plate_id = lib_rg
+        .bodies
+        .iter()
+        .find(|b| b.name == "Plate")
+        .unwrap()
+        .id
+        .clone();
+
+    // Root document: one Derived studio reading lib@v1, and one assembly referencing both lib@v1 directly and the Derived body.
+    let mut root = Document::new("doc1", "Root");
+    let mut ps_der = PartStudio::default();
+    ps_der.features.insert(
+        "d1".into(),
+        Feature {
+            id: "d1".into(),
+            name: "Derived plate".into(),
+            order: "V".into(),
+            kind: "derived".into(),
+            params: [
+                ("document".to_string(), ParamValue::Text("lib".into())),
+                ("tab".to_string(), ParamValue::Text("ps_lib".into())),
+                ("version".to_string(), ParamValue::Text("v1".into())),
+            ]
+            .into_iter()
+            .collect(),
+            suppressed: false,
+        },
+    );
+    root.tabs.insert(
+        "ps_der".into(),
+        Tab {
+            id: "ps_der".into(),
+            name: "Derived studio".into(),
+            order: "V".into(),
+            kind: TabKind::PartStudio(ps_der),
+        },
+    );
+
+    let mut asm = DataTab::default();
+    asm.collections.insert(
+        "instances".into(),
+        [
+            (
+                "i_link".into(),
+                json!({
+                    "id": "i_link",
+                    "name": "Linked Plate",
+                    "kind": "part",
+                    "source": { "document": "lib", "tab": "ps_lib", "part": plate_id, "version": "v1" },
+                    "transform": translate_rot(0.0, 0.0, 0.0, 0),
+                    "fixed": true, "suppressed": false, "hidden": false
+                }),
+            ),
+            (
+                "i_der".into(),
+                json!({
+                    "id": "i_der",
+                    "name": "Derived Plate",
+                    "kind": "part",
+                    "source": { "document": "doc1", "tab": "ps_der", "part": format!("d1.{plate_id}") },
+                    "transform": translate_rot(50.0, 0.0, 0.0, 0),
+                    "fixed": false, "suppressed": false, "hidden": false
+                }),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    root.tabs.insert(
+        "asm".into(),
+        Tab {
+            id: "asm".into(),
+            name: "Combined".into(),
+            order: "W".into(),
+            kind: TabKind::Assembly(asm),
+        },
+    );
+
+    let mut sources = Sources::new();
+    sources.insert(source_key("lib", "v1"), Arc::new(lib));
+
+    let out = import::with_blobs(&blobs, || {
+        with_sources(&sources, || assembly_to_step(&root, "asm"))
+    })
+    .unwrap();
+    assert_eq!(out.instances, 2);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+
+    let tree = ProductTree::read(&out.bytes, CadFormat::Step, false).unwrap();
+    assert_eq!(tree.leaves().len(), 2);
+}

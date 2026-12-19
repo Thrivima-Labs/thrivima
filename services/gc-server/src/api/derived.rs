@@ -10,7 +10,7 @@ use super::{load_doc, vc::resolve_ref};
 use crate::error::ApiResult;
 use crate::AppState;
 use gc_core::Document;
-use gc_features::regen::{derived_sources, source_key, Sources};
+use gc_features::regen::{all_sources, source_key, Sources};
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
@@ -25,7 +25,7 @@ where
 {
     let mut sources = Sources::new();
     let mut seen = HashSet::new();
-    let mut frontier = derived_sources(doc);
+    let mut frontier = all_sources(doc);
     for _ in 0..DEPTH {
         let mut next = Vec::new();
         for (id, version) in frontier {
@@ -36,7 +36,7 @@ where
             let Some(resolved) = fetch(id, version).await else {
                 continue;
             };
-            next.extend(derived_sources(&resolved));
+            next.extend(all_sources(&resolved));
             sources.insert(key, Arc::new(resolved));
         }
         if next.is_empty() {
@@ -54,6 +54,8 @@ pub async fn sources_for(st: &AppState, user_id: &str, doc: &Document) -> ApiRes
         }
         let r = if version.is_empty() {
             "branch:main".to_string()
+        } else if version.starts_with("branch:") {
+            version
         } else {
             format!("version:{version}")
         };
@@ -148,5 +150,72 @@ mod tests {
         assert!(s2.contains_key(&source_key("docB", "")));
         assert!(s2.contains_key(&source_key("docA", "v1")));
         assert!(s2.contains_key(&source_key("docC", "")));
+    }
+
+    #[tokio::test]
+    async fn resolves_linked_assembly_instances_and_chained_derived_sources() {
+        use gc_core::model::DataTab;
+        use serde_json::json;
+
+        let mut root = Document::new("root", "root");
+        let mut asm = DataTab::default();
+        asm.collections.insert(
+            "instances".into(),
+            [
+                (
+                    "i_main".into(),
+                    json!({ "id": "i_main", "name": "Main part", "source": { "document": "libMain", "tab": "t1", "part": "b1" } }),
+                ),
+                (
+                    "i_pin".into(),
+                    json!({ "id": "i_pin", "name": "Pinned part", "source": { "document": "libPin", "tab": "t1", "part": "b1", "version": "v2" } }),
+                ),
+                (
+                    "i_br".into(),
+                    json!({ "id": "i_br", "name": "Branch part", "source": { "document": "libBr", "tab": "t1", "part": "b1", "version": "branch:exp" } }),
+                ),
+                (
+                    "i_off".into(),
+                    json!({ "id": "i_off", "name": "Suppressed", "suppressed": true, "source": { "document": "libOff", "tab": "t1", "part": "b1" } }),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        root.tabs.insert(
+            "asm".into(),
+            Tab {
+                id: "asm".into(),
+                name: "Asm".into(),
+                order: "a0".into(),
+                kind: TabKind::Assembly(asm),
+            },
+        );
+
+        let lib_main = doc_with_derived("libMain", "t1", "baseDoc", "t1", "");
+        let lib_pin = Document::new("libPin", "libPin");
+        let lib_br = Document::new("libBr", "libBr");
+        let base_doc = Document::new("baseDoc", "baseDoc");
+
+        let store: HashMap<(String, String), Document> = [
+            (("libMain".into(), "".into()), lib_main),
+            (("libPin".into(), "v2".into()), lib_pin),
+            (("libBr".into(), "branch:exp".into()), lib_br),
+            (("baseDoc".into(), "".into()), base_doc),
+        ]
+        .into_iter()
+        .collect();
+
+        let s = resolve_sources(&root, |id, ver| {
+            let d = store.get(&(id, ver)).cloned();
+            async move { d }
+        })
+        .await
+        .unwrap();
+        assert!(s.contains_key(&source_key("libMain", "")));
+        assert!(s.contains_key(&source_key("libPin", "v2")));
+        assert!(s.contains_key(&source_key("libBr", "branch:exp")));
+        assert!(s.contains_key(&source_key("baseDoc", "")));
+        assert!(!s.contains_key(&source_key("libOff", "")));
     }
 }

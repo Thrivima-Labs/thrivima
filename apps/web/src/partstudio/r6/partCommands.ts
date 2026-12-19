@@ -8,6 +8,7 @@ import { ListOrdered, Palette, Pin, Rotate3d } from "lucide-react";
 import type { Op } from "../../doc/types";
 import type { ObjectParamSchema } from "../../ui";
 import { BooleanUnion, SplitBody } from "../../ui/icons/cad/core";
+import { DeleteFace } from "../../ui/icons/cad/core/direct";
 import { editReason, findPart, targetFeatures, targetParts, type StudioApi, type StudioCommand } from "../commands";
 import { bodyOfRef } from "../measure";
 import { featureColorOp, type Rgb3 } from "../featureColors";
@@ -75,6 +76,13 @@ export function partCommands(api: StudioApi, x: Extra): StudioCommand[] {
       params: schema({ part: parts }),
       enabled: () => !why(2)(), disabledReason: () => why(2)(), reasonFor: why(2),
       run: (args) => api.createFeature("boolean", { params: { operation: "union", targets: targetParts(api, args).map((b) => `body:${b.id}`) } }),
+    },
+    {
+      id: "part.remove", label: "Remove part", group: "feature", icon: DeleteFace, keywords: ["remove", "drop", "scaffold", "delete", "body", "part"],
+      description: "Drop the selected parts at this point in the feature tree (features above keep using them).",
+      params: schema({ part: parts }),
+      enabled: () => !why(1)(), disabledReason: () => why(1)(), reasonFor: why(1),
+      run: (args) => api.createFeature("remove_parts", { params: { bodies: targetParts(api, args).map((b) => `body:${b.id}`) } }),
     },
     {
       id: "part.color", label: "Part colour", group: "edit", icon: Palette, keywords: ["colour", "color", "appearance", "tint"],

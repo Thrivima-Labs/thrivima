@@ -10,11 +10,12 @@
 //! mm). Folders carry no placement of their own, so a folder product sits at
 //! the identity and its children keep their assembly transforms.
 
-use crate::regen::{regenerate_config, Body, BodyKind};
+use crate::regen::{loaded_source, regenerate_config, Body, BodyKind};
 use gc_core::{Document, TabKind};
 use gc_occt::xde::{self, CadFormat, WriteInstance, WriteProduct, IDENTITY};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 /// The file and what had to be left out of it.
 #[derive(Debug)]
@@ -30,6 +31,10 @@ pub struct AssemblyStep {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct PartKey {
+    /// Empty for the root document; otherwise the linked source document id.
+    document: String,
+    /// Empty for the root document or main branch; otherwise version id or `branch:<name>`.
+    version: String,
     tab: String,
     configuration: Option<String>,
     part: String,
@@ -75,6 +80,7 @@ pub fn assembly_to_step(doc: &Document, tab_id: &str) -> Result<AssemblyStep, St
 
     let mut warnings = Vec::new();
     let mut other_doc = 0usize;
+    let mut source_docs: BTreeMap<(String, String), Arc<Document>> = BTreeMap::new();
     let mut insts: Vec<Inst> = Vec::new();
     for v in coll("instances").values() {
         if v.get("suppressed")
@@ -84,17 +90,33 @@ pub fn assembly_to_step(doc: &Document, tab_id: &str) -> Result<AssemblyStep, St
             continue;
         }
         let Some(src) = v.get("source") else { continue };
-        let document = text(src, "document").unwrap_or("");
-        if !document.is_empty() && document != doc.id {
-            other_doc += 1;
-            continue;
-        }
+        let document = text(src, "document").unwrap_or("").trim();
+        let (doc_key, ver_key) = if !document.is_empty() && document != doc.id {
+            let version = text(src, "version").unwrap_or("").trim();
+            let k = (document.to_string(), version.to_string());
+            if !source_docs.contains_key(&k) {
+                match loaded_source(document, version) {
+                    Some(sd) => {
+                        source_docs.insert(k.clone(), sd);
+                    }
+                    None => {
+                        other_doc += 1;
+                        continue;
+                    }
+                }
+            }
+            k
+        } else {
+            (String::new(), String::new())
+        };
         let (Some(t), Some(part)) = (text(src, "tab"), text(src, "part")) else {
             continue;
         };
         insts.push(Inst {
             name: text(v, "name").unwrap_or("").to_string(),
             key: PartKey {
+                document: doc_key,
+                version: ver_key,
                 tab: t.to_string(),
                 configuration: text(src, "configuration")
                     .filter(|c| !c.is_empty())
@@ -114,26 +136,48 @@ pub fn assembly_to_step(doc: &Document, tab_id: &str) -> Result<AssemblyStep, St
     // A stable file: instances in name order (the collection is keyed by id).
     insts.sort_by(|a, b| a.name.cmp(&b.name));
 
-    // Each (tab, configuration) regenerated once, however many instances use it.
-    let mut studios: BTreeMap<(String, Option<String>), Vec<Body>> = BTreeMap::new();
-    let mut failed: BTreeMap<String, usize> = BTreeMap::new();
+    // Each (document, version, tab, configuration) regenerated once, however many instances use it.
+    let target_doc = |document: &str, version: &str| -> &Document {
+        if document.is_empty() {
+            doc
+        } else {
+            source_docs
+                .get(&(document.to_string(), version.to_string()))
+                .map(Arc::as_ref)
+                .unwrap_or(doc)
+        }
+    };
+    let mut studios: BTreeMap<(String, String, String, Option<String>), Vec<Body>> =
+        BTreeMap::new();
+    let mut failed: BTreeMap<(String, String, String), usize> = BTreeMap::new();
     for i in &insts {
-        let k = (i.key.tab.clone(), i.key.configuration.clone());
-        if studios.contains_key(&k) || failed.contains_key(&i.key.tab) {
+        let k = (
+            i.key.document.clone(),
+            i.key.version.clone(),
+            i.key.tab.clone(),
+            i.key.configuration.clone(),
+        );
+        let tab_key = (
+            i.key.document.clone(),
+            i.key.version.clone(),
+            i.key.tab.clone(),
+        );
+        if studios.contains_key(&k) || failed.contains_key(&tab_key) {
             continue;
         }
-        match regenerate_config(doc, &k.0, None, k.1.as_deref()) {
+        let d = target_doc(&k.0, &k.1);
+        match regenerate_config(d, &k.2, None, k.3.as_deref()) {
             Ok(rg) => {
                 studios.insert(k, rg.bodies);
             }
             Err(e) => {
-                let name = doc
+                let name = d
                     .tabs
-                    .get(&k.0)
+                    .get(&k.2)
                     .map(|t| t.name.clone())
-                    .unwrap_or_else(|| k.0.clone());
+                    .unwrap_or_else(|| k.2.clone());
                 warnings.push(format!("{name} could not be rebuilt: {e}"));
-                failed.insert(k.0, 0);
+                failed.insert(tab_key, 0);
             }
         }
     }
@@ -193,7 +237,12 @@ pub fn assembly_to_step(doc: &Document, tab_id: &str) -> Result<AssemblyStep, St
     let mut missing = 0usize;
     let mut placed = 0usize;
     for i in &insts {
-        let Some(bodies) = studios.get(&(i.key.tab.clone(), i.key.configuration.clone())) else {
+        let Some(bodies) = studios.get(&(
+            i.key.document.clone(),
+            i.key.version.clone(),
+            i.key.tab.clone(),
+            i.key.configuration.clone(),
+        )) else {
             missing += 1;
             continue;
         };
@@ -208,7 +257,8 @@ pub fn assembly_to_step(doc: &Document, tab_id: &str) -> Result<AssemblyStep, St
                     missing += 1;
                     continue;
                 }
-                let props = match doc.tabs.get(&i.key.tab).map(|t| &t.kind) {
+                let src_doc = target_doc(&i.key.document, &i.key.version);
+                let props = match src_doc.tabs.get(&i.key.tab).map(|t| &t.kind) {
                     Some(TabKind::PartStudio(ps)) => {
                         ps.collections.get("parts").and_then(|c| c.get(&b.id))
                     }

@@ -58,6 +58,30 @@ describe("what a document says about its elements", () => {
     expect(facts.get("cam")?.missing).toBe(1);
     expect(facts.get("cam")?.uses).toEqual([]);
   });
+
+  it("counts same-document Derived links and broken Derived sources", () => {
+    const derivedDoc: Document = {
+      id: "d2",
+      name: "Derived test",
+      tabs: Object.fromEntries(
+        [
+          tab("src", "Scaffold", "a", { type: "part_studio", variables: {}, features: {} }),
+          tab("dst", "Bracket", "b", {
+            type: "part_studio",
+            variables: {},
+            features: {
+              d_ok: { id: "d_ok", name: "Derived Scaffold", order: "a", kind: "derived", suppressed: false, params: { tab: { t: "text", v: "src" } } },
+              d_bad: { id: "d_bad", name: "Derived Gone", order: "b", kind: "derived", suppressed: false, params: { tab: { t: "text", v: "gone" } } },
+            },
+          }),
+        ].map((t) => [t.id, t]),
+      ),
+    };
+    const f = elementFacts(derivedDoc);
+    expect(f.get("dst")?.uses).toEqual(["src"]);
+    expect(f.get("src")?.usedBy).toEqual(["dst"]);
+    expect(f.get("dst")?.missing).toBe(1);
+  });
 });
 
 describe("what the strip shows", () => {

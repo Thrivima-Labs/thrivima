@@ -66,7 +66,10 @@ pub mod dfm;
 pub mod fea; // structural analysis (gc-fea) with the 3D-printing criterion
 pub mod pmi;
 mod pmi_notes; // R8-A: hole and thread notes in AP242 // R7-I: design for manufacturing
-pub use derived::{referenced as derived_sources, source_key, with_sources, Sources};
+pub use derived::{
+    all_sources, linked_instance_sources, loaded_source, referenced as derived_sources, source_key,
+    with_sources, Sources,
+};
 pub use r6::Member;
 pub use vertices::{vertex_names, NamedVertex};
 

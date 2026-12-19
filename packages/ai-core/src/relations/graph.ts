@@ -12,7 +12,7 @@
 import type { Document, Tab } from "../types";
 import { componentVariables, type NodeVariables } from "./vars";
 
-export type RelNodeKind = "variables" | "part_studio" | "assembly" | "drawing" | "bom" | "cam" | "sim" | "scad" | "external" | "consumer" | "missing";
+export type RelNodeKind = "variables" | "part_studio" | "part" | "assembly" | "drawing" | "bom" | "cam" | "sim" | "scad" | "external" | "consumer" | "missing";
 
 export interface RelNode {
   /** A tab id; "vars" for the document variables; "doc:<id>" for another document this one uses; "used:<id>" for one that uses this one; "missing:<id>" for a source that is gone. */
@@ -32,6 +32,8 @@ export interface RelNode {
   scaffoldSuggested?: boolean;
   /** Part names a Component has named (its `parts` collection), for the node's expanded list. */
   parts?: string[];
+  /** Parts of a Component with their ids (from `collections.parts` and same-document assembly instances). */
+  partRefs?: { id: string; name: string }[];
   /** Configurations of a Component. */
   configurations?: string[];
 }
@@ -55,6 +57,10 @@ export interface RelHolder {
   kind: "instance" | "feature" | "view" | "setting" | "context";
   id: string;
   name: string;
+  /** The tab inside the source (this document or a linked document) that this holder reads. */
+  sourceTab?: string;
+  /** The part id inside `sourceTab` that an instance holder reads. */
+  sourcePart?: string;
 }
 
 export type RelStatus = "ok" | "newer" | "stale" | "broken";
@@ -183,10 +189,21 @@ export function buildRelations(doc: Document, opts: RelOptions = {}): RelGraph {
     switch (k.type) {
       case "part_studio": {
         const n = Object.keys(k.features).length;
-        const parts = entries(k.collections?.parts)
+        const partEntries = entries(k.collections?.parts);
+        const parts = partEntries
           .map(([, p]) => str(field(p, "name")))
           .filter(Boolean);
-        nodes.set(t.id, { ...base, kind: "part_studio", detail: plural(n, "feature"), vars: componentVariables(doc, k), scaffold: isScaffold(t), ...(parts.length ? { parts } : {}), configurations: Object.keys(k.configurations ?? {}) });
+        const partRefs = partEntries.map(([id, p]) => ({ id, name: str(field(p, "name")) || id }));
+        nodes.set(t.id, {
+          ...base,
+          kind: "part_studio",
+          detail: plural(n, "feature"),
+          vars: componentVariables(doc, k),
+          scaffold: isScaffold(t),
+          ...(parts.length ? { parts } : {}),
+          ...(partRefs.length ? { partRefs } : {}),
+          configurations: Object.keys(k.configurations ?? {}),
+        });
         break;
       }
       case "scad":
@@ -250,7 +267,7 @@ export function buildRelations(doc: Document, opts: RelOptions = {}): RelGraph {
         const document = text("document");
         const other = !!document && document !== doc.id;
         const from = sourceNode(src, document, text("version"), other);
-        const e = link(from, t.id, "derived", { tab: t.id, kind: "feature", id: f.id, name: f.name });
+        const e = link(from, t.id, "derived", { tab: t.id, kind: "feature", id: f.id, name: f.name, sourceTab: src });
         const cfg = text("configuration");
         if (cfg && !(e.configurations ?? []).includes(cfg)) e.configurations = [...(e.configurations ?? []), cfg];
         if (other && !opts.documentNames?.[document] && text("source_name")) {
@@ -280,15 +297,24 @@ export function buildRelations(doc: Document, opts: RelOptions = {}): RelGraph {
         const tab = str(field(s, "tab"));
         if (!tab) continue;
         const document = str(field(s, "document"));
-        const linked = s != null && typeof s === "object" && "version" in s && !!document;
+        const linked = !!document && document !== doc.id;
         const from = sourceNode(tab, document, field(s, "version"), linked);
         if (linked && !opts.documentNames?.[document]) {
           const n = nodes.get(from.id);
           const named = str(field(s, "document_name"));
           if (n && named && n.name === "Another document") n.name = named;
         }
+        const part = str(field(s, "part"));
+        const instName = str(field(inst, "name")) || iid;
         const sub = str(field(inst, "kind")) === "assembly";
-        const e = link(from, t.id, sub ? "subassembly" : "instance", { tab: t.id, kind: "instance", id: iid, name: str(field(inst, "name")) || iid });
+        const e = link(from, t.id, sub ? "subassembly" : "instance", { tab: t.id, kind: "instance", id: iid, name: instName, sourceTab: tab, ...(part ? { sourcePart: part } : {}) });
+        if (!linked && part) {
+          const srcNode = nodes.get(from.id);
+          if (srcNode && srcNode.kind === "part_studio") {
+            const refs = (srcNode.partRefs ??= []);
+            if (!refs.some((r) => r.id === part)) refs.push({ id: part, name: instName });
+          }
+        }
         const cfg = str(field(s, "configuration"));
         if (cfg && !(e.configurations ?? []).includes(cfg)) e.configurations = [...(e.configurations ?? []), cfg];
       }
@@ -299,7 +325,7 @@ export function buildRelations(doc: Document, opts: RelOptions = {}): RelGraph {
           const s = field(field(v, "kind"), "source") ?? field(v, "source");
           const tab = str(field(s, "tab"));
           if (!tab) continue;
-          link(sourceNode(tab, "", undefined, false), t.id, "drawing", { tab: t.id, kind: "view", id: str(field(v, "id")), name: str(field(v, "name")) || str(field(sheet, "name")) || "View" });
+          link(sourceNode(tab, "", undefined, false), t.id, "drawing", { tab: t.id, kind: "view", id: str(field(v, "id")), name: str(field(v, "name")) || str(field(sheet, "name")) || "View", sourceTab: tab });
         }
       }
     } else if (k.type === "bom") {
@@ -310,7 +336,7 @@ export function buildRelations(doc: Document, opts: RelOptions = {}): RelGraph {
         const s = field(setup, "source");
         const tab = str(field(s, "tab"));
         const document = str(field(s, "document"));
-        if (tab && (!document || document === doc.id)) link(sourceNode(tab, "", undefined, false), t.id, "cam", { tab: t.id, kind: "setting", id: sid, name: str(field(setup, "name")) || "Setup" });
+        if (tab && (!document || document === doc.id)) link(sourceNode(tab, "", undefined, false), t.id, "cam", { tab: t.id, kind: "setting", id: sid, name: str(field(setup, "name")) || "Setup", sourceTab: tab });
       }
     } else if (k.type === "sim") {
       const tab = str(field(field(colls.config, "main"), "assembly_tab"));

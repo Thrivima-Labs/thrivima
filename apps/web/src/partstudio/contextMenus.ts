@@ -353,6 +353,7 @@ function build(target: MenuTarget, api: StudioApi, cmds: CommandIndex, x: MenuEx
     parts.length > 0 && x.appearance?.(parts),
     parts.length > 0 && commandItem(cmds, "part.split", { part: parts }, { label: parts.length === 1 ? "Split part" : "Split parts" }),
     parts.length > 1 && commandItem(cmds, "part.combine", { part: parts }, { label: `Combine ${parts.length} parts` }),
+    parts.length > 0 && commandItem(cmds, "part.remove", { part: parts }, { label: parts.length === 1 ? "Remove part" : `Remove ${parts.length} parts` }),
     askAiMenu(cmds, refs),
     // Product pictures of the part for selling it, made with Nano Banana in the Assistant's chat (ai/ads).
     parts.length === 1 && { id: "ad-images", label: "Generate image", icon: ImagePlus, onSelect: () => runCommand("assistant.advertise", { part: parts[0] }) },

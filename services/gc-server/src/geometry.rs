@@ -1502,7 +1502,10 @@ impl GeometryService for OcctGeometry {
             body_id.map(str::to_string),
             quality.map(str::to_string),
         );
-        let blobs = self.prefetch(document).await?;
+        let mut blobs = self.prefetch(document).await?;
+        for src in sources.values() {
+            blobs.extend(self.prefetch(src).await?);
+        }
         let assembly = matches!(
             document.tabs.get(tab_id).map(|t| &t.kind),
             Some(gc_core::TabKind::Assembly(_))
@@ -1517,7 +1520,9 @@ impl GeometryService for OcctGeometry {
                 if assembly {
                     return match fmt.as_str() {
                         "step" | "stp" => gc_features::import::with_blobs(&blobs, || {
-                            gc_features::assembly_step::assembly_to_step(&doc, &tab)
+                            gc_features::regen::with_sources(&sources, || {
+                                gc_features::assembly_step::assembly_to_step(&doc, &tab)
+                            })
                         })
                         .map(|out| (out.bytes, "model/step", "step")),
                         other => Err(format!("an assembly exports as STEP, not `{other}`")),

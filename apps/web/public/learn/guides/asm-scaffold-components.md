@@ -36,4 +36,4 @@ All the tabs are one design, not separate projects.
 - A red dashed link breaks one of the three rules. Fix it by moving the shared geometry into the Scaffold, or waive it with a reason if it is deliberate.
 - A pinned link to another document turns amber when a newer version exists; update it from the link.
 
-See also [Top-down or bottom-up](guide:asm-top-down-bottom-up) and the [top-down vice project](lesson:asm-project-vice).
+See also [Top-down or bottom-up](guide:asm-top-down-bottom-up), [the Scaffold Components lesson](lesson:asm-scaffold-components) and the [top-down vice project](lesson:asm-project-vice).

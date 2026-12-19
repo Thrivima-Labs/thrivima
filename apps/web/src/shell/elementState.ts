@@ -12,6 +12,7 @@
  * has no mark and says so.
  */
 import { useSyncExternalStore } from "react";
+import { buildRelations } from "@graphicad/ai-core";
 import { type Document, orderedTabs, type Tab } from "../doc/types";
 
 export interface ElementFacts {
@@ -32,68 +33,61 @@ const values = (v: unknown): unknown[] => (v && typeof v === "object" ? Object.v
 const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 const field = (v: unknown, key: string): unknown => (v && typeof v === "object" ? (v as Record<string, unknown>)[key] : undefined);
 
-/** A source `{ document, tab }` as an assembly instance, a drawing view or a setup records it: the tab, when it is in this document. */
-function sourceTab(source: unknown, docId: string): string | null {
-  const tab = str(field(source, "tab"));
-  const doc = str(field(source, "document"));
-  return tab && (!doc || doc === docId) ? tab : null;
-}
-
-/** What one tab holds and the tabs it names, before those are checked against the document. */
-function read(tab: Tab, docId: string): { detail: string; empty: boolean; sources: string[] } {
+/** What one tab holds (its count label and whether it is empty). */
+function describeTab(tab: Tab): { detail: string; empty: boolean } {
   const k = tab.kind;
   switch (k.type) {
     case "part_studio": {
       const n = Object.keys(k.features).length;
-      // A Derived feature names the Component it came from in its `tab` and `document` params; an empty document means this one.
-      const sources = Object.values(k.features).flatMap((f) => (f.kind === "derived" ? [sourceTab({ tab: field(f.params.tab, "v"), document: field(f.params.document, "v") }, docId)] : [])).filter((s): s is string => !!s);
-      return { detail: count(n, "feature", "features"), empty: n === 0, sources };
+      return { detail: count(n, "feature", "features"), empty: n === 0 };
     }
     case "scad": {
       const lines = k.source.split("\n").filter((l) => l.trim() && !l.trim().startsWith("//")).length;
-      return { detail: count(lines, "line of code", "lines of code"), empty: lines === 0, sources: [] };
+      return { detail: count(lines, "line of code", "lines of code"), empty: lines === 0 };
     }
     case "assembly": {
       const instances = values(k.collections.instances);
-      return { detail: count(instances.length, "part", "parts"), empty: instances.length === 0, sources: instances.map((i) => sourceTab(field(i, "source"), docId)).filter((s): s is string => !!s) };
+      return { detail: count(instances.length, "part", "parts"), empty: instances.length === 0 };
     }
     case "drawing": {
       const sheets = values(k.collections.sheets);
       const views = sheets.flatMap((s) => (Array.isArray(field(s, "views")) ? (field(s, "views") as unknown[]) : []));
-      const sources = views.map((v) => sourceTab(field(field(v, "kind"), "source") ?? field(v, "source"), docId)).filter((s): s is string => !!s);
-      return { detail: `${count(sheets.length, "sheet", "sheets")}, ${count(views.length, "view", "views")}`, empty: views.length === 0, sources };
+      return { detail: `${count(sheets.length, "sheet", "sheets")}, ${count(views.length, "view", "views")}`, empty: views.length === 0 };
     }
     case "bom": {
       const assembly = str(field(field(k.collections.settings, "main"), "assembly"));
-      return { detail: "Bill of materials", empty: !assembly, sources: assembly ? [assembly] : [] };
+      return { detail: "Bill of materials", empty: !assembly };
     }
     case "cam": {
       const setups = values(k.collections.setups);
-      return { detail: count(setups.length, "setup", "setups"), empty: setups.length === 0, sources: setups.map((s) => sourceTab(field(s, "source"), docId)).filter((s): s is string => !!s) };
+      return { detail: count(setups.length, "setup", "setups"), empty: setups.length === 0 };
     }
     case "sim": {
       const assembly = str(field(field(k.collections.config, "main"), "assembly_tab"));
       const props = values(k.collections.props);
       const runs = values(k.collections.runs);
-      return {
-        detail: `${count(props.length, "prop", "props")}, ${count(runs.length, "run", "runs")}`,
-        empty: !assembly && props.length === 0 && runs.length === 0,
-        sources: assembly ? [assembly] : [],
-      };
+      return { detail: `${count(props.length, "prop", "props")}, ${count(runs.length, "run", "runs")}`, empty: !assembly && props.length === 0 && runs.length === 0 };
     }
   }
 }
 
-/** Every tab's contents and links. */
+/** Every tab's contents and links, read from the shared relationship graph builder. */
 export function elementFacts(doc: Document): Map<string, ElementFacts> {
   const tabs = orderedTabs(doc);
   const at = new Map(tabs.map((t, i) => [t.id, i]));
+  const graph = buildRelations(doc, {});
+  const usesByTab = new Map<string, Set<string>>();
+  const missingByTab = new Map<string, Set<string>>();
+  for (const e of graph.edges) {
+    if (e.from === e.to || e.kind === "variable" || e.kind === "context" || e.kind === "uses_this" || !at.has(e.to)) continue;
+    if (at.has(e.from)) (usesByTab.get(e.to) ?? usesByTab.set(e.to, new Set()).get(e.to)!).add(e.from);
+    else if (e.from.startsWith("missing:")) (missingByTab.get(e.to) ?? missingByTab.set(e.to, new Set()).get(e.to)!).add(e.from);
+  }
   const out = new Map<string, ElementFacts>();
   for (const t of tabs) {
-    const r = read(t, doc.id);
-    const named = [...new Set(r.sources)].filter((s) => s !== t.id);
-    const uses = named.filter((s) => at.has(s)).sort((a, b) => at.get(a)! - at.get(b)!);
-    out.set(t.id, { detail: r.detail, empty: r.empty, uses, usedBy: [], missing: named.length - uses.length });
+    const r = describeTab(t);
+    const uses = [...(usesByTab.get(t.id) ?? [])].sort((a, b) => at.get(a)! - at.get(b)!);
+    out.set(t.id, { detail: r.detail, empty: r.empty, uses, usedBy: [], missing: missingByTab.get(t.id)?.size ?? 0 });
   }
   for (const t of tabs) for (const u of out.get(t.id)!.uses) out.get(u)!.usedBy.push(t.id);
   return out;

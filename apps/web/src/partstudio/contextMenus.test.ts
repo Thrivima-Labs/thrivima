@@ -24,6 +24,7 @@ vi.mock("./catalog", () => ({ catalog: () => CATALOG, featureDef: (k: string) =>
 
 const { contextMenu } = await import("./contextMenus");
 const { studioCommands } = await import("./commands");
+const { partCommands } = await import("./r6/partCommands");
 type Api = import("./commands").StudioApi;
 type Body = import("./regen").RegenBody;
 
@@ -206,5 +207,16 @@ describe("Component context menus", () => {
     const items = menu(["feature:pl1"], { features: [pl] });
     expect(labels(items)).toEqual(expect.arrayContaining(["Sketch on this plane", "Normal to"]));
     expect(find(items, "Normal to")).not.toMatchObject({ disabled: true });
+  });
+
+  it("offers Remove part on a part and creates a remove_parts feature for it", () => {
+    const created: { kind: string; opts?: unknown }[] = [];
+    const a = api({ selection: ["body:b1"], createFeature: (kind, opts) => created.push({ kind, opts }) });
+    const cmds = new Map([...studioCommands(a), ...partCommands(a, { tabId: "t", props: () => undefined, apply: () => true })].map((c) => [c.id, c] as const));
+    const items = contextMenu({ kind: "refs", refs: ["body:b1"] }, a, cmds, extras);
+    const rem = find(items, "Remove part") as { onSelect?: () => void } | undefined;
+    expect(rem).toBeDefined();
+    rem?.onSelect?.();
+    expect(created).toEqual([{ kind: "remove_parts", opts: { params: { bodies: ["body:b1"] } } }]);
   });
 });

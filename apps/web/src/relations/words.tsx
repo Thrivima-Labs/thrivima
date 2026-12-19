@@ -1,5 +1,5 @@
 /** Words and glyphs the Relationships view shares between the graph, the list and the inspector. */
-import { FileSliders, Link2, TriangleAlert, Users } from "lucide-react";
+import { Box, FileSliders, Link2, TriangleAlert, Users } from "lucide-react";
 import type { RelEdge, RelEdgeKind, RelNode } from "@graphicad/ai-core";
 import { Icon } from "../ui";
 import { elementKindIcon } from "../ui/icons/cad/core/catalog";
@@ -20,6 +20,7 @@ export const EDGE_WORDS: Record<RelEdgeKind, string> = {
 export const NODE_WORDS: Record<RelNode["kind"], string> = {
   variables: "Document variables",
   part_studio: "Component",
+  part: "Part",
   assembly: "Assembly",
   drawing: "Drawing",
   bom: "Bill of materials",
@@ -44,6 +45,8 @@ export function kindIconOf(n: RelNode) {
   switch (n.kind) {
     case "variables":
       return <FileSliders size={18} aria-hidden="true" />;
+    case "part":
+      return <Box size={16} aria-hidden="true" />;
     case "external":
       return <Link2 size={18} aria-hidden="true" />;
     case "consumer":

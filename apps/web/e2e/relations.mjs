@@ -120,6 +120,16 @@ const nb2 = await skelNode.boundingBox();
 assert(nb2.x - nb.x > 60, "a node can be dragged", { from: nb.x, to: nb2.x });
 await view.getByRole("button", { name: "Fit everything (0)" }).click();
 
+step("expand and collapse the linked document node");
+const libNode = node("Fastener library");
+const expandBtn = libNode.getByRole("button", { name: /Expand Fastener library/ });
+await expandBtn.click();
+await waitUntil(async () => (await view.locator(`[data-node^="ext:${lib}:"]`).count()) >= 1, { timeout: 10000, message: "linked document expands to its child tab node" });
+result.expandedChild = await view.locator(`[data-node^="ext:${lib}:"]`).count();
+await libNode.getByRole("button", { name: /Collapse Fastener library/ }).click();
+await waitUntil(async () => (await view.locator(`[data-node^="ext:${lib}:"]`).count()) === 0, { timeout: 10000, message: "linked document collapses again" });
+await view.getByRole("button", { name: "Fit everything (0)" }).click();
+
 step("edit a variable in the graph");
 const expr = view.locator(".rel-vars").getByLabel("width expression");
 await expr.click();

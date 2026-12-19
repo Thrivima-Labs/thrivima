@@ -10,7 +10,7 @@
  * - Nothing: the document's checks.
  */
 import { phrase } from "../i18n";
-import { ArrowRight, ArrowUpCircle, Crosshair, ExternalLink, Flag, Focus, ShieldCheck, X } from "lucide-react";
+import { ArrowRight, ArrowUpCircle, ChevronDown, ChevronRight, Crosshair, ExternalLink, Flag, Focus, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { rulesActive, RULE_WORDS, type RelEdge, type RelGraph, type RelIssue, type RelNode, type VariableTrace } from "@graphicad/ai-core";
 import type { DocSession } from "../doc/session";
@@ -30,6 +30,11 @@ interface Props {
   session: DocSession;
   doc: Document;
   graph: RelGraph;
+  shown?: RelGraph;
+  expanded?: ReadonlySet<string>;
+  onToggleExpand?: (id: string) => void;
+  canExpand?: (n: RelNode) => boolean;
+  realEdgeId?: (id: string) => string;
   issues: RelIssue[];
   values: Values;
   linked: Record<string, LinkedInfo>;
@@ -52,7 +57,7 @@ interface Props {
 
 export function Inspector(p: Props) {
   const s = p.selection;
-  const node = s?.type === "node" ? p.graph.nodes.find((n) => n.id === s.id) : undefined;
+  const node = s?.type === "node" ? (p.graph.nodes.find((n) => n.id === s.id) ?? p.shown?.nodes.find((n) => n.id === s.id)) : undefined;
   const edge = s?.type === "edge" ? p.graph.edges.find((e) => e.id === s.id) : undefined;
   return (
     <aside className="rel-inspector" aria-label={phrase("Details")}>
@@ -66,16 +71,17 @@ export function Inspector(p: Props) {
   );
 }
 
-const nameOf = (g: RelGraph, id: string) => g.nodes.find((n) => n.id === id)?.name ?? id;
+const nameOf = (g: RelGraph, id: string, shown?: RelGraph) => g.nodes.find((n) => n.id === id)?.name ?? shown?.nodes.find((n) => n.id === id)?.name ?? id;
 
 function LinkRow({ p, e, other }: { p: Props; e: RelEdge; other: string }) {
-  const open = p.issues.filter((i) => i.edge === e.id && !i.waived && i.level !== "info");
+  const rid = p.realEdgeId?.(e.id) ?? e.id;
+  const open = p.issues.filter((i) => i.edge === rid && !i.waived && i.level !== "info");
   const tone = e.status === "broken" ? "danger" : e.status !== "ok" || open.length ? "warning" : "neutral";
   return (
     <li>
-      <button type="button" className="rel-row" onClick={() => p.onSelect({ type: "edge", id: e.id })}>
+      <button type="button" className="rel-row" onClick={() => p.onSelect({ type: "edge", id: rid })}>
         <span className="rel-row-main">
-          <span className="rel-row-name">{nameOf(p.graph, other)}</span>
+          <span className="rel-row-name">{nameOf(p.graph, other, p.shown)}</span>
           <span className="rel-row-sub">
             {EDGE_WORDS[e.kind]}
             {e.holders.length > 1 ? ` · ${e.holders.length} places` : ""}
@@ -112,9 +118,11 @@ function IssueList({ p, list }: { p: Props; list: RelIssue[] }) {
 function NodePanel(p: Props & { node: RelNode }) {
   const n = p.node;
   const [route, go] = useRoute();
-  const ins = p.graph.edges.filter((e) => e.to === n.id);
-  const outs = p.graph.edges.filter((e) => e.from === n.id);
-  const issues = p.issues.filter((i) => i.node === n.id || (i.edge && ins.some((e) => e.id === i.edge)));
+  const inGraph = p.graph.nodes.some((x) => x.id === n.id);
+  const edgePool = inGraph ? p.graph.edges : (p.shown?.edges ?? []).filter((e) => !e.id.startsWith("in:") && !e.id.startsWith("partof:"));
+  const ins = edgePool.filter((e) => e.to === n.id);
+  const outs = edgePool.filter((e) => e.from === n.id);
+  const issues = p.issues.filter((i) => i.node === n.id || (i.edge && ins.some((e) => (p.realEdgeId?.(e.id) ?? e.id) === i.edge)));
   const own = n.kind === "variables" ? (p.doc.variables ?? {}) : (n.vars?.owns ?? {});
   const scope = n.kind === "variables" ? own : { ...(p.doc.variables ?? {}), ...own };
   const tab = n.kind === "part_studio" ? n.tab : undefined;
@@ -137,6 +145,11 @@ function NodePanel(p: Props & { node: RelNode }) {
         {n.tab && <Button size="sm" variant="primary" icon={ExternalLink} onClick={() => p.onOpenTab(n.tab!)}>{phrase("Open")}</Button>}
         {n.document && <Button size="sm" variant="secondary" icon={ExternalLink} onClick={() => go(`d/${encodeURIComponent(n.document!)}/main`)}>{phrase("Open document")}</Button>}
         <Button size="sm" variant="secondary" icon={Focus} onClick={() => p.onFocus(p.focus === n.id ? null : n.id)}>{p.focus === n.id ? phrase("Show everything") : phrase("Focus on its lineage")}</Button>
+        {p.canExpand?.(n) && p.onToggleExpand && (
+          <Button size="sm" variant="secondary" icon={p.expanded?.has(n.id) ? ChevronDown : ChevronRight} onClick={() => p.onToggleExpand!(n.id)}>
+            {p.expanded?.has(n.id) ? phrase("Collapse") : phrase("Expand")}
+          </Button>
+        )}
         {n.kind === "part_studio" && n.tab && (
           <Button
             size="sm"
@@ -279,7 +292,7 @@ function LinkedDocInfo({ p, node, info }: { p: Props; node: RelNode; info: Linke
                 <ul className="rel-diff">
                   {diff.map((k) => (
                     <li key={k} className="mono">
-                      {k}: {before[k] ?? "(none)"} → {after![k] ?? "(removed)"}
+                      {k}: {before[k] ?? "(none)"}<ArrowRight size={10} aria-hidden="true" className="rel-arrow" />{after![k] ?? "(removed)"}
                     </li>
                   ))}
                 </ul>

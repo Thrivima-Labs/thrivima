@@ -20,6 +20,8 @@ export interface LinkedInfo {
   branches: string[];
   /** Its document variables at each version this document uses ("" = main branch), and at its latest version. */
   variablesAt: Record<string, Record<string, string>>;
+  /** Its tab names and kinds at each loaded version, for expanding a linked-document node in the graph. */
+  tabsAt: Record<string, Record<string, { name: string; kind: string }>>;
   latest: VersionRow | null;
   /** It could not be read. */
   error?: string;
@@ -113,19 +115,21 @@ export function useRelationsData(doc: Document, server: { docId: string } | unde
             const latest = latestOf(versions);
             const at = new Set([...used, ...(latest ? [latest.id] : [])]);
             const variablesAt: Record<string, Record<string, string>> = {};
+            const tabsAt: Record<string, Record<string, { name: string; kind: string }>> = {};
             let name = listed;
             await Promise.all(
               [...at].map(async (v) => {
                 const d = await linkedDocument(id, v || null).catch(() => null);
                 if (d) {
                   variablesAt[v] = d.variables ?? {};
+                  tabsAt[v] = Object.fromEntries(Object.values(d.tabs).map((t) => [t.id, { name: t.name, kind: t.kind.type }]));
                   name ||= d.name;
                 }
               }),
             );
-            return { id, name: name || "Another document", versions, branches, variablesAt, latest };
+            return { id, name: name || "Another document", versions, branches, variablesAt, tabsAt, latest };
           } catch (e) {
-            return { id, name: "Another document", versions: null, branches: [], variablesAt: {}, latest: null, error: e instanceof ApiError && (e.status === 403 || e.status === 404) ? "You cannot open this document." : "It could not be read." };
+            return { id, name: "Another document", versions: null, branches: [], variablesAt: {}, tabsAt: {}, latest: null, error: e instanceof ApiError && (e.status === 403 || e.status === 404) ? "You cannot open this document." : "It could not be read." };
           }
         })().then((info) => live && setLinked((m) => ({ ...m, [id]: info }))),
       );

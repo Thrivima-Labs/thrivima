@@ -107,6 +107,7 @@
 .rel-edge.k-subassembly .rel-edge-line { stroke-width: 2.4; }
 .rel-edge.k-context .rel-edge-line { stroke: var(--fc-assembly); stroke-dasharray: 1 4; stroke-linecap: round; stroke-width: 2; }
 .rel-edge.k-uses_this .rel-edge-line { stroke-dasharray: 3 3; }
+.rel-edge.is-group .rel-edge-line { stroke: var(--border-control); stroke-dasharray: 3 3; stroke-width: 1.2; opacity: 0.7; }
 .rel-edge.t-warn .rel-edge-line { stroke: var(--warning); stroke-width: 2.2; }
 .rel-edge.t-bad .rel-edge-line { stroke: var(--danger); stroke-width: 2.2; }
 .rel-edge.is-rule .rel-edge-line { stroke-dasharray: 6 4; }
@@ -171,6 +172,7 @@
 .rel-node.k-variables { border-color: var(--fc-sketch); background: color-mix(in srgb, var(--fc-sketch) 8%, var(--bg-panel)); }
 .rel-node.is-scaffold { border: 2px solid var(--accent-solid); background: var(--accent-soft); }
 .rel-node.k-external, .rel-node.k-consumer { border-style: dashed; }
+.rel-node.k-part { border-style: dashed; border-color: var(--accent-solid); background: var(--bg-raised); }
 .rel-node.k-consumer { background: var(--bg-raised); }
 .rel-node.k-missing { border-color: var(--danger); background: var(--danger-soft); }
 .rel-node.is-current { box-shadow: inset 3px 0 0 var(--accent-solid), var(--shadow-sm); }
@@ -187,7 +189,24 @@
   100% { box-shadow: 0 0 0 14px transparent; }
 }
 .rel-node-icon { display: inline-flex; color: var(--text-secondary); padding-top: 2px; }
-.rel-node-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.rel-node-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; flex: 1; }
+.rel-expand {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: -2px -6px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.rel-expand:hover { background: var(--bg-hover); color: var(--text); }
+.rel-expand:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .rel-node-name { font-weight: var(--weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rel-node-detail { font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rel-node-chips { display: flex; gap: var(--sp-1); flex-wrap: nowrap; overflow: hidden; }

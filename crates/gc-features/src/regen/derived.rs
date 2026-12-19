@@ -62,6 +62,11 @@ pub(crate) fn sources_fingerprint() -> Vec<(String, String)> {
     v
 }
 
+/// Returns the loaded source document for `(document, version)` from the current thread-local map, if present.
+pub fn loaded_source(document: &str, version: &str) -> Option<Arc<Document>> {
+    SOURCES.with(|s| s.borrow().get(&source_key(document, version)).cloned())
+}
+
 /// Other documents (id, version) that `doc`'s Derived features name.
 pub fn referenced(doc: &Document) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -82,6 +87,61 @@ pub fn referenced(doc: &Document) -> Vec<(String, String)> {
             if !d.is_empty() && d != doc.id && !out.contains(&(d.clone(), text("version"))) {
                 out.push((d, text("version")));
             }
+        }
+    }
+    out
+}
+
+/// Other documents (id, version) that `doc`'s non-suppressed assembly instances name.
+pub fn linked_instance_sources(doc: &Document) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for t in doc.tabs.values() {
+        let TabKind::Assembly(dt) = &t.kind else {
+            continue;
+        };
+        let Some(instances) = dt.collections.get("instances") else {
+            continue;
+        };
+        for inst in instances.values() {
+            if inst
+                .get("suppressed")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let Some(src) = inst.get("source").and_then(Value::as_object) else {
+                continue;
+            };
+            let document = src
+                .get("document")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if document.is_empty() || document == doc.id {
+                continue;
+            }
+            let version = src
+                .get("version")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let pair = (document.to_string(), version);
+            if !out.contains(&pair) {
+                out.push(pair);
+            }
+        }
+    }
+    out
+}
+
+/// Every external document (id, version) referenced by `doc`, via Derived features or linked assembly instances.
+pub fn all_sources(doc: &Document) -> Vec<(String, String)> {
+    let mut out = referenced(doc);
+    for pair in linked_instance_sources(doc) {
+        if !out.contains(&pair) {
+            out.push(pair);
         }
     }
     out

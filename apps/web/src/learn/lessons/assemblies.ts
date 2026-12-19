@@ -2123,6 +2123,163 @@ const ADVANCED: Lesson[] = [
       openTab("Vice", "Check the vice", "Click the Vice tab: both jaws are 40 mm tall and the vice still opens 40 mm.", "Drive Opening to 0 and 60 and check interference at each end: a design change is only finished when the motion still works."),
     ],
   },
+  // ---------------------------------------------------------------- A10: Scaffold Components (top-down with Derived + Remove parts + Relationships)
+  {
+    id: "asm-scaffold-components",
+    title: "Scaffold Components: a parametric wheel and frame",
+    summary: "Drive a wheel and a frame from one Scaffold Component and document variables, drop the scaffold body mid-tree with Remove parts, and verify clean top-down links in Relationships.",
+    minutes: 15,
+    track: "assemblies",
+    level: 4,
+    start: "blank",
+    tab: "part_studio",
+    needsServer: true,
+    prerequisites: ["asm-fastened"],
+    tools: ["assembly", "sketch", "extrude"],
+    steps: [
+      {
+        title: "Add the driving document variables",
+        hint: "Open Document variables and add wheel_d = 100 mm, frame_w = 140 mm and plate_t = 6 mm.",
+        body: "Keep shared sizes in Document variables so every Component reads the same source of truth. Change wheel_d once and the scaffold, wheel and frame all follow.",
+        target: { selector: "button", name: "Document variables" },
+        done: (d) => ["wheel_d", "frame_w", "plate_t"].every((n) => !!d.variables?.[n]),
+        diagnose: (d) => {
+          const missing = ["wheel_d", "frame_w", "plate_t"].filter((n) => !d.variables?.[n]);
+          return missing.length ? `Add document variable${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}.` : null;
+        },
+        demo: [
+          { tool: "set_document_variable", args: { name: "wheel_d", value: "100 mm" } },
+          { tool: "set_document_variable", args: { name: "frame_w", value: "140 mm" } },
+          { tool: "set_document_variable", args: { name: "plate_t", value: "6 mm" } },
+        ],
+      },
+      {
+        title: "Model the shared Scaffold block",
+        hint: "In Component 1, sketch a 140 × 60 mm frame outline on Top and extrude it 6 mm as a New part named Scaffold block.",
+        body: "A Scaffold Component holds only the reference geometry that parts below share: outlines, bolt circles and mating datums. Keep real manufacturing detail out of it.",
+        target: { selector: "button", name: "Extrude" },
+        done: (d) => modelled(d, "Scaffold block"),
+        diagnose: () => "Extrude a New part named Scaffold block in Component 1.",
+        demo: modelParts([{ name: "Scaffold block", at: [0, 0], size: [140, 60], depth: 6 }]),
+      },
+      {
+        title: "Mark Component 1 as a Scaffold",
+        hint: "Open Relationships (Ctrl+Shift+G), pick Component 1 and press Mark as Scaffold.",
+        body: "Marking a Component as a Scaffold turns on the three top-down checks: data flows down only, no sideways links between parts, and no skipped levels.",
+        target: { selector: "button", name: "Relationships" },
+        done: (d) =>
+          Object.values(d.tabs).some(
+            (t) =>
+              t.kind.type === "part_studio" &&
+              (t.kind.collections?.relations?.role as { scaffold?: boolean } | undefined)?.scaffold === true,
+          ),
+        demo: [{ tool: "mark_scaffold", args: (c: DemoContext) => ({ tab: c.tab, scaffold: true }) }],
+      },
+      {
+        title: "Add a Component for the Wheel",
+        hint: "Press + beside Document and add a Component named Wheel.",
+        body: "Each real part lives in its own Component and derives down from the Scaffold. That keeps rebuilds fast and prevents accidental sideways links.",
+        target: { selector: "button", name: ADD_ELEMENT },
+        done: (d) => tabNamed(d, "Wheel")?.kind.type === "part_studio",
+        demo: [{ tool: "create_tab", args: { type: "part_studio", name: "Wheel" } }],
+      },
+      openTab("Wheel", "Open the Wheel Component", "Click Wheel in the Document list on the left.", undefined, true),
+      {
+        title: "Derive the Scaffold, build the Wheel, and drop the scaffold body",
+        hint: "Add a Derived feature from Component 1, sketch a 100 mm circle with a 20 mm hub hole, extrude it plate_t as Wheel, then add Remove parts to drop the derived scaffold block.",
+        body: "Features above Remove parts can sketch on or cut against the scaffold geometry; after Remove parts, only the real Wheel body remains for the assembly and BOM.",
+        target: { selector: "button", name: "Extrude" },
+        done: (d) =>
+          madeIn(d, "Wheel", "Wheel") &&
+          featsIn(d, "Wheel", "derived").length > 0 &&
+          featsIn(d, "Wheel", "remove_parts").length > 0,
+        demo: [
+          { tool: "add_feature", args: (c: DemoContext) => ({ kind: "derived", name: "Derived scaffold", params: { tab: c.tab } }) },
+          {
+            tool: "create_sketch",
+            args: {
+              plane: "plane:top",
+              name: "Wheel sketch",
+              entities: [
+                { type: "circle", id: "rim", center: [0, 0], diameter: 100 },
+                { type: "circle", id: "hub", center: [0, 0], diameter: 20 },
+              ],
+            },
+          },
+          { tool: "add_extrude", args: { profiles: ["${1.regions.0.ref}"], depth: "plate_t", name: "Wheel" } },
+          { tool: "set_part", args: { part: "${2.feature.id}", name: "Wheel" } },
+          {
+            tool: "add_feature",
+            args: (c: DemoContext) => ({
+              kind: "remove_parts",
+              name: "Remove scaffold",
+              params: { bodies: [`body:\${0.feature.id}.${featId(c, "Scaffold block")}`] },
+            }),
+          },
+        ],
+      },
+      {
+        title: "Add a Component for the Frame",
+        hint: "Press + beside Document and add a Component named Frame.",
+        body: "The Frame derives from the same Scaffold Component — never sideways from Wheel.",
+        target: { selector: "button", name: ADD_ELEMENT },
+        done: (d) => tabNamed(d, "Frame")?.kind.type === "part_studio",
+        demo: [{ tool: "create_tab", args: { type: "part_studio", name: "Frame" } }],
+      },
+      openTab("Frame", "Open the Frame Component", "Click Frame in the Document list on the left."),
+      {
+        title: "Derive the Scaffold, build the Frame, and drop the scaffold body",
+        hint: "Add a Derived feature from Component 1, extrude a 140 × 60 mm Frame plate of depth plate_t, then drop the derived scaffold block with Remove parts.",
+        body: "Both Wheel and Frame now read only from Component 1 (the Scaffold). Neither depends on the other.",
+        target: { selector: "button", name: "Extrude" },
+        done: (d) =>
+          madeIn(d, "Frame", "Frame") &&
+          featsIn(d, "Frame", "derived").length > 0 &&
+          featsIn(d, "Frame", "remove_parts").length > 0,
+        demo: [
+          { tool: "add_feature", args: (c: DemoContext) => ({ kind: "derived", name: "Derived scaffold", params: { tab: c.tab } }) },
+          {
+            tool: "create_sketch",
+            args: {
+              plane: "plane:top",
+              name: "Frame sketch",
+              entities: [{ type: "rectangle", id: "plate", center: [0, 0], width: 140, height: 60 }],
+            },
+          },
+          { tool: "add_extrude", args: { profiles: ["${1.regions.0.ref}"], depth: "plate_t", name: "Frame" } },
+          { tool: "set_part", args: { part: "${2.feature.id}", name: "Frame" } },
+          {
+            tool: "add_feature",
+            args: (c: DemoContext) => ({
+              kind: "remove_parts",
+              name: "Remove scaffold",
+              params: { bodies: [`body:\${0.feature.id}.${featId(c, "Scaffold block")}`] },
+            }),
+          },
+        ],
+      },
+      {
+        title: "Collect Wheel and Frame in an assembly",
+        hint: "Add an Assembly tab named Wheel & Frame, then insert Wheel and Frame in place.",
+        body: "Because both parts were modelled in shared coordinates from the Scaffold, they land aligned without extra mates.",
+        target: { selector: "button", name: ADD_ELEMENT },
+        done: (d) => !!instIn(d, "Wheel & Frame", "Wheel") && !!instIn(d, "Wheel & Frame", "Frame"),
+        demo: [
+          { tool: "create_tab", args: { type: "assembly", name: "Wheel & Frame" } },
+          { tool: "insert_instance", args: { tab: "Wheel & Frame", part_studio: "Wheel", part: "Wheel", name: "Wheel" } },
+          { tool: "insert_instance", args: { tab: "Wheel & Frame", part_studio: "Frame", part: "Frame", name: "Frame" } },
+        ],
+      },
+      {
+        title: "Verify the top-down graph in Relationships",
+        hint: "Open Relationships (Ctrl+Shift+G) and pick plate_t in the Variables list to trace what it rebuilds.",
+        body: "The graph should show zero rule warnings: Document variables flow down to Component 1 (Scaffold), down to Wheel and Frame, and into Wheel & Frame. Adding a Derived link between Wheel and Frame would immediately light up in red as a sideways link.",
+        target: { selector: "button", name: "Relationships" },
+        done: (_d, ui) => ui.visible({ selector: ".rel-view" }),
+        demo: [{ command: "view.relationships" }],
+      },
+    ],
+  },
 ];
 
 export const LESSONS: Lesson[] = [...BASICS, ...ADVANCED];

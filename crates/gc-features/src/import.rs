@@ -80,6 +80,15 @@ impl Blobs {
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
+    pub fn extend(&mut self, other: Blobs) {
+        if let Some(more) = other.allowed {
+            match &mut self.allowed {
+                Some(a) => a.extend(more),
+                None => self.allowed = Some(more),
+            }
+        }
+        self.map.extend(other.map);
+    }
 }
 
 thread_local! {

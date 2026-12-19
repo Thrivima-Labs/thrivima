@@ -145,4 +145,72 @@ describe("relationship graph", () => {
     expect(issues).toContain("stale");
     expect(issues).toContain("context");
   });
+
+  it("treats cross-document instances without a version key as external, and records holder source metadata and partRefs", () => {
+    const doc: Document = {
+      id: "D1",
+      name: "Holder test",
+      tabs: Object.fromEntries(
+        [
+          studio("ps1", "Base", [derived("d1", "ps2")], {}, false, { parts: { p_named: { name: "Named plate" } } }),
+          studio("ps2", "Master", []),
+          tabOf("asm", "Asm", "assembly", {
+            instances: {
+              i_local: { name: "Named plate inst", source: { document: "D1", tab: "ps1", part: "p_named" } },
+              i_extra: { name: "Fallback bracket", source: { document: "D1", tab: "ps1", part: "p_extra" } },
+              i_other: { name: "Legacy linked", source: { document: "OTHER", tab: "ext_tab", part: "b9" } },
+            },
+          }),
+          tabOf("dwg", "Dwg", "drawing", { sheets: { s1: { views: [{ id: "v1", kind: { source: { tab: "asm" } } }] } } }),
+          tabOf("cam", "Cam", "cam", { setups: { st1: { source: { tab: "ps1" } } } }),
+        ].map((t) => [t.id, t]),
+      ),
+    };
+    const g = buildRelations(doc);
+    const other = g.edges.find((e) => e.from === "doc:OTHER");
+    expect(other).toBeDefined();
+    expect(other?.version.mode).toBe("workspace");
+    expect(other?.holders[0]).toMatchObject({ sourceTab: "ext_tab", sourcePart: "b9" });
+    expect(g.nodes.some((n) => n.id.startsWith("missing:"))).toBe(false);
+    expect(g.edges.find((e) => e.kind === "derived")?.holders[0].sourceTab).toBe("ps2");
+    expect(g.edges.find((e) => e.kind === "drawing")?.holders[0].sourceTab).toBe("asm");
+    expect(g.edges.find((e) => e.kind === "cam")?.holders[0].sourceTab).toBe("ps1");
+    expect(g.edges.find((e) => e.from === "ps1" && e.to === "asm")?.holders.map((h) => h.sourcePart)).toEqual(["p_named", "p_extra"]);
+    expect(g.nodes.find((n) => n.id === "ps1")?.partRefs).toEqual([
+      { id: "p_named", name: "Named plate" },
+      { id: "p_extra", name: "Fallback bracket" },
+    ]);
+  });
+
+  it("checks the wheel-and-frame scaffold lesson document has zero rule warnings, and flags a sideways Derived link", () => {
+    const wheelAndFrame = (): Document => ({
+      id: "WF",
+      name: "Wheel and Frame",
+      variables: { wheel_d: "100 mm", frame_w: "140 mm", plate_t: "6 mm" },
+      tabs: Object.fromEntries(
+        [
+          studio("scaffold", "Component 1", [feature("s1", "extrude", { depth: E("plate_t") })], {}, true),
+          studio("wheel", "Wheel", [derived("d1", "scaffold"), feature("e1", "extrude", { depth: E("plate_t") }), feature("r1", "remove_parts", {})]),
+          studio("frame", "Frame", [derived("d2", "scaffold"), feature("e2", "extrude", { depth: E("plate_t") }), feature("r2", "remove_parts", {})]),
+          tabOf("asm", "Wheel & Frame", "assembly", {
+            instances: {
+              i1: { name: "Wheel", source: { document: "WF", tab: "wheel", part: "e1" } },
+              i2: { name: "Frame", source: { document: "WF", tab: "frame", part: "e2" } },
+            },
+          }),
+        ].map((t) => [t.id, t]),
+      ),
+    });
+
+    const cleanDoc = wheelAndFrame();
+    const cleanGraph = buildRelations(cleanDoc);
+    expect(rulesActive(cleanGraph)).toBe(true);
+    const ruleWarnings = relationIssues(cleanDoc, cleanGraph).filter((i) => ["upward", "sideways", "skip"].includes(i.rule));
+    expect(ruleWarnings).toEqual([]);
+
+    const sidewaysDoc = wheelAndFrame();
+    (sidewaysDoc.tabs.frame.kind as { features: Record<string, Feature> }).features.d_side = derived("d_side", "wheel");
+    const sidewaysIssues = relationIssues(sidewaysDoc, buildRelations(sidewaysDoc));
+    expect(sidewaysIssues.some((i) => i.rule === "sideways")).toBe(true);
+  });
 });
