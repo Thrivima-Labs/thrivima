@@ -14,6 +14,7 @@ use crate::perm::{Access, Role, TabLimits};
 use crate::store::vcs::{self, NewOp, OpKind};
 use crate::store::Db;
 use crate::util::now_ms;
+use crate::vcs::links::{self, DocLink};
 use crate::vcs::summary::summarize;
 use crate::vcs::tombstones::Tombstones;
 use crate::vcs::undo::UndoStacks;
@@ -638,6 +639,10 @@ struct Session {
     recent_ops: HashMap<String, (u64, String)>,
     /// When `head` was last synced from SQLite (skips an immediate duplicate `catch_up` on first Join).
     last_synced: Instant,
+    /// The links to other documents last written to `document_links` for
+    /// this branch; `None` until this session writes them (the first edit
+    /// that can change links rewrites the rows, which also repairs them).
+    links: Option<Vec<DocLink>>,
 }
 
 async fn run_session(
@@ -687,6 +692,7 @@ async fn run_session(
         recent_op_order: VecDeque::new(),
         recent_ops: HashMap::new(),
         last_synced: Instant::now(),
+        links: None,
     };
     let idle = hub.inner.idle;
     let poll = hub.inner.peers.as_ref().map(|(p, _)| *p);
@@ -1216,6 +1222,14 @@ impl Session {
         let snapshot = seq
             .is_multiple_of(self.hub.inner.snapshot_every)
             .then(|| self.head.clone());
+        // Extraction walks the head in memory (no geometry), and only after
+        // edits that can touch links; rows are written only when they differ.
+        let new_links = if links::may_change(&op) {
+            let l = links::extract(&self.doc_id, &self.head);
+            (self.links.as_ref() != Some(&l)).then_some(l)
+        } else {
+            None
+        };
         let mut msg = json!({
             "t": "op",
             "seq": seq,
@@ -1245,13 +1259,34 @@ impl Session {
             .hub
             .inner
             .db
-            .call(move |c| vcs::append_op(c, &bid, &did, &rec, snapshot.as_deref()))
+            .call(move |c| {
+                vcs::append_op(c, &bid, &did, &rec, snapshot.as_deref())?;
+                // The edit is committed: a failure here only leaves the
+                // "where used" index behind, so it is logged, not returned.
+                let wrote = match new_links {
+                    Some(l) => match crate::store::links::replace_branch(c, &did, &bid, &l) {
+                        Ok(()) => Some(l),
+                        Err(e) => {
+                            tracing::warn!(branch = %bid, error = %e, "cannot update document links");
+                            None
+                        }
+                    },
+                    None => None,
+                };
+                Ok(wrote)
+            })
             .await;
-        if let Err(e) = persisted {
-            // Keep memory identical to the database.
-            self.head_hash = None;
-            let _ = apply(Arc::make_mut(&mut self.head), &inverse);
-            return Err(internal(e));
+        let wrote = match persisted {
+            Ok(w) => w,
+            Err(e) => {
+                // Keep memory identical to the database.
+                self.head_hash = None;
+                let _ = apply(Arc::make_mut(&mut self.head), &inverse);
+                return Err(internal(e));
+            }
+        };
+        if wrote.is_some() {
+            self.links = wrote;
         }
         self.seq = seq;
         self.tombstones.record(&rec_op, seq);
@@ -1321,6 +1356,10 @@ impl Session {
                 return;
             }
             self.seq = p.seq;
+            if links::may_change(&p.op) {
+                // The node that wrote it updated the rows.
+                self.links = None;
+            }
             self.tombstones.record(&p.op, p.seq);
             self.undo.record(&p.user_id, p.seq, p.kind, p.undo_of);
             self.send(

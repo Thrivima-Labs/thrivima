@@ -896,3 +896,133 @@ async fn merge_document_with_cam_tab() {
         "Face 1"
     );
 }
+
+/// The "where used" index: document B uses A through a linked instance at a
+/// version and a Derived feature on A's main branch. Rows follow edits,
+/// branches and the trash; a reader of A who cannot read B sees only a count.
+#[tokio::test]
+async fn used_by_lists_linked_documents_by_permission() {
+    let s = TestServer::start().await;
+    let a = s.register("Ada", "ada@example.com").await;
+    let org = a.first_org().await;
+    let (_, doc_a) = a.new_doc(&org, "default").await;
+    let tab_a = tab_of(&a.head(&doc_a, "main").await["doc"], "part_studio");
+    let v1 = a
+        .ok_post(
+            &format!("/api/documents/{doc_a}/versions"),
+            json!({ "name": "V1" }),
+        )
+        .await;
+    let v1 = v1["id"].as_str().unwrap().to_string();
+
+    let (_, doc_b) = a.new_doc(&org, "default").await;
+    a.ok_patch(&format!("/api/documents/{doc_b}"), json!({ "name": "Arm" }))
+        .await;
+    let tab_b = tab_of(&a.head(&doc_b, "main").await["doc"], "part_studio");
+    a.op(
+        &doc_b,
+        "main",
+        json!({ "op": "create_tab", "tab": { "id": "asm1", "name": "Main assembly", "order": "W",
+            "kind": { "type": "assembly", "collections": {} } } }),
+    )
+    .await;
+    let instance = |id: &str| {
+        json!({ "op": "set_entry", "tab": "asm1", "collection": "instances", "id": id,
+            "value": { "id": id, "name": "Plate", "kind": "part",
+                "source": { "document": doc_a, "tab": tab_a, "part": "body1", "version": v1 } } })
+    };
+    a.op(&doc_b, "main", instance("i1")).await;
+    // A second instance of the same source is one row.
+    a.op(&doc_b, "main", instance("i2")).await;
+    a.op(
+        &doc_b,
+        "main",
+        json!({ "op": "add_feature", "tab": tab_b, "feature": { "id": "d1", "name": "Derived 1",
+            "order": "V1", "kind": "derived", "suppressed": false, "params": {
+                "document": { "t": "text", "v": doc_a },
+                "tab": { "t": "text", "v": tab_a },
+                "version": { "t": "text", "v": "" } } } }),
+    )
+    .await;
+
+    let used = a.ok_get(&format!("/api/documents/{doc_a}/used-by")).await;
+    assert_eq!(used["hidden"], 0);
+    let rows = used["used_by"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{used}");
+    let row = |kind: &str| {
+        rows.iter()
+            .find(|r| r["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} row in {used}"))
+            .clone()
+    };
+    let inst = row("instance");
+    assert_eq!(inst["document"], doc_b.as_str());
+    assert_eq!(inst["name"], "Arm");
+    assert_eq!(inst["consumer_tab"], "asm1");
+    assert_eq!(inst["consumer_tab_name"], "Main assembly");
+    assert_eq!(inst["source_tab"], tab_a.as_str());
+    assert_eq!(inst["version"], v1.as_str());
+    let der = row("derived");
+    assert_eq!(der["consumer_tab"], tab_b.as_str());
+    assert_eq!(der["version"], "");
+    // B itself is used by nothing.
+    let none = a.ok_get(&format!("/api/documents/{doc_b}/used-by")).await;
+    assert_eq!(none, json!({ "used_by": [], "hidden": 0 }));
+
+    // A branch copies the links; rows are deduplicated across branches.
+    a.ok_post(
+        &format!("/api/documents/{doc_b}/branches"),
+        json!({ "name": "dev" }),
+    )
+    .await;
+    for i in ["i1", "i2"] {
+        a.op(
+            &doc_b,
+            "main",
+            json!({ "op": "set_entry", "tab": "asm1", "collection": "instances", "id": i, "value": null }),
+        )
+        .await;
+    }
+    let used = a.ok_get(&format!("/api/documents/{doc_a}/used-by")).await;
+    assert_eq!(used["used_by"].as_array().unwrap().len(), 2, "{used}");
+    let (st, _) = a
+        .delete(&format!("/api/documents/{doc_b}/branches/dev"))
+        .await;
+    assert!(st.is_success(), "{st}");
+    let used = a.ok_get(&format!("/api/documents/{doc_a}/used-by")).await;
+    let rows = used["used_by"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{used}");
+    assert_eq!(rows[0]["kind"], "derived");
+
+    // Bob reads A but not B: a count, no names. B is not his to ask about.
+    let b = s.register("Bob", "bob@example.com").await;
+    a.share(&doc_a, "bob@example.com", "viewer").await;
+    let used = b.ok_get(&format!("/api/documents/{doc_a}/used-by")).await;
+    assert_eq!(used, json!({ "used_by": [], "hidden": 1 }));
+    let (st, _) = b.get(&format!("/api/documents/{doc_b}/used-by")).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // A suppressed Derived no longer reads A; the trash hides B entirely.
+    a.op(
+        &doc_b,
+        "main",
+        json!({ "op": "set_suppressed", "tab": tab_b, "feature": "d1", "suppressed": true }),
+    )
+    .await;
+    let used = a.ok_get(&format!("/api/documents/{doc_a}/used-by")).await;
+    assert_eq!(used, json!({ "used_by": [], "hidden": 0 }));
+    a.op(
+        &doc_b,
+        "main",
+        json!({ "op": "set_suppressed", "tab": tab_b, "feature": "d1", "suppressed": false }),
+    )
+    .await;
+    assert_eq!(
+        b.ok_get(&format!("/api/documents/{doc_a}/used-by")).await["hidden"],
+        1
+    );
+    let (st, _) = a.delete(&format!("/api/documents/{doc_b}")).await;
+    assert!(st.is_success(), "{st}");
+    let used = b.ok_get(&format!("/api/documents/{doc_a}/used-by")).await;
+    assert_eq!(used, json!({ "used_by": [], "hidden": 0 }));
+}

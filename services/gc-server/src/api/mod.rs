@@ -27,6 +27,7 @@ mod gen_parametric;
 // Shape studies (gc-gen `shape`): bend the real solid, analysed by gc-fea.
 mod gen_shape;
 mod learn;
+mod links;
 mod notifications;
 pub mod orgs;
 mod projects;
@@ -187,6 +188,7 @@ pub fn router() -> Router<AppState> {
             "/documents/import-archive",
             post(archive::import).layer(axum::extract::DefaultBodyLimit::disable()),
         )
+        .route("/documents/{id}/used-by", get(links::used_by))
         .route("/documents/{id}/restore", post(documents::restore))
         .route("/documents/{id}/move", post(documents::move_doc))
         .route("/documents/{id}/duplicate", post(documents::duplicate))

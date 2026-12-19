@@ -660,6 +660,29 @@ export interface VersionWithDoc extends Version {
   doc: Document;
 }
 
+/** A document that reads another one (`GET /documents/{id}/used-by`). */
+export interface UsedByRow {
+  /** The consuming document's id. */
+  document: string;
+  /** Its name. */
+  name: string;
+  /** The tab of the used document it reads ("" when unknown). */
+  source_tab: string;
+  /** The consuming document's tab that reads it. */
+  consumer_tab: string;
+  /** That tab's name. */
+  consumer_tab_name?: string;
+  kind: "instance" | "subassembly" | "derived";
+  /** What it reads: a version id, `branch:<name>`, or "" for the main branch (workspace). */
+  version: string;
+}
+
+export interface UsedByResponse {
+  used_by: UsedByRow[];
+  /** Consuming documents the caller cannot read: counted, never named. */
+  hidden: number;
+}
+
 export interface CreateVersionRequest {
   name: string;
   description?: string;

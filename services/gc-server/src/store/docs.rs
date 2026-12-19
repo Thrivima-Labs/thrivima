@@ -621,6 +621,7 @@ pub fn purge_document(c: &mut Connection, doc_id: &str) -> ApiResult<Vec<String>
     )?;
     tx.execute("DELETE FROM notifications WHERE document_id = ?1", [doc_id])?;
     tx.execute("DELETE FROM merges WHERE document_id = ?1", [doc_id])?;
+    super::links::delete_document(&tx, doc_id)?;
     // Rows referencing each other (comment replies, releases → versions →
     // branches) go child-first so every statement satisfies the foreign keys.
     tx.execute(

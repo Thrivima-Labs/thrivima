@@ -10,6 +10,7 @@ pub mod comments;
 pub mod docs;
 pub mod fea_history;
 pub mod lessons;
+pub mod links;
 pub mod notify;
 pub mod orgs;
 pub mod releases;
@@ -30,9 +31,9 @@ const SCHEMA: &str = include_str!("schema.sql");
 /// `MIGRATIONS[i]` upgrades schema version `i + 1` to `i + 2`. Each runs
 /// once, in a transaction, gated by `PRAGMA user_version`.
 ///
-/// Empty slots preserve `SCHEMA_VERSION == 26` for compatibility with existing
-/// production databases whose commercial/enterprise tables moved to the cloud
-/// plugin's idempotent initializer.
+/// Empty slots keep the numbering of existing production databases whose
+/// commercial/enterprise tables moved to the cloud plugin's idempotent
+/// initializer (they were at version 26 before `document_links`).
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0002_enterprise.sql"), // 2
     include_str!("migrations/0003_activity.sql"),   // 3
@@ -59,6 +60,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0024_fea_history.sql"), // 24
     include_str!("migrations/0025_doc_thumbnails.sql"), // 25
     "",                                             // 26 (admin_totp -> cloud plugin)
+    include_str!("migrations/0027_document_links.sql"), // 27
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 

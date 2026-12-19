@@ -114,6 +114,7 @@ pub fn create_branch(
     )
     .map_err(|e| unique_violation(e, "a branch with this name already exists"))?;
     save_snapshot(c, &id, 0, initial)?;
+    crate::store::links::refresh_branch(c, doc_id, &id, initial)?;
     get_branch(c, &id)
 }
 
@@ -203,6 +204,7 @@ pub fn delete_branch(c: &Connection, branch_id: &str) -> ApiResult<()> {
         "UPDATE branches SET deleted_at = ?1, name = name || ?2 || id WHERE id = ?3 AND deleted_at IS NULL",
         params![now_ms(), DELETED_MARK, branch_id],
     )?;
+    crate::store::links::delete_branch(c, branch_id)?;
     Ok(())
 }
 

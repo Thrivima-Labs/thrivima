@@ -399,6 +399,7 @@ pub async fn start_with_plugin(
         tracing::warn!("GC_WEBHOOK_ALLOW_PRIVATE is on: webhooks may reach private and loopback addresses (development only)");
     }
     webhooks::spawn_worker(state.clone());
+    store::links::spawn_backfill(state.db.clone());
     state.sim_hub.spawn_idle_sweep();
     if let Some(days) = config.trash_retention_days {
         spawn_trash_purge(state.clone(), days.max(0));

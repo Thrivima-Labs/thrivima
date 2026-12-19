@@ -2,6 +2,7 @@
 //! structured diffs, three-way merges and per-user undo/redo stacks.
 
 pub mod diff;
+pub mod links;
 pub mod merge;
 pub mod refs;
 pub mod summary;

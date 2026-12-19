@@ -871,6 +871,7 @@ pub async fn import(
                 }
             }
             debug_assert_eq!(doc.content_hash(), head.content_hash());
+            crate::store::links::refresh_branch(tx, &did, &main.id, &doc)?;
             for (name, desc, seq) in &versions {
                 if let Some(d) = at.get(seq) {
                     vcs::write_version(tx, &did, &main.id, *seq, name, desc, &uid, d)?;

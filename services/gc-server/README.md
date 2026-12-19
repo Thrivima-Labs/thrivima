@@ -260,6 +260,7 @@ SSRF guard: a URL must resolve only to public addresses. Loopback, private (RFC 
 | `PATCH /documents/{id}` | editor | `UpdateDocumentRequest` | `DocDetail` (rename, description, folder) |
 | `DELETE /documents/{id}` | owner | | 204. Moves the document to the trash (soft delete). |
 | `POST /documents/{id}/restore` | owner | | `DocDetail` |
+| `GET /documents/{id}/used-by` | viewer | | `UsedByResponse` `{used_by: UsedByRow[], hidden}`: the documents that read this one ("where used"), through linked assembly instances (`kind: "instance"`), linked subassemblies (`"subassembly"`) or unsuppressed Derived features (`"derived"`), on any live branch. One row per document, consuming tab, source tab, kind and `version` (a version id, `branch:<name>`, or `""` for the main branch). Rows only for documents the caller can read; `hidden` counts the other consuming documents, never naming them. Documents in the trash never appear. Works for a trashed document. The index (`document_links`) is rewritten from the branch head when a branch is created (new, duplicated, copied or imported documents; branches from a version) and after an edit that changes a branch's links; branches that predate it are indexed once in the background after startup. |
 | `POST /documents/{id}/move` | owner, plus editor on the target project | `MoveDocumentRequest` | `DocDetail` |
 | `POST /documents/{id}/duplicate` | editor, or `can_export` | `DuplicateDocumentRequest` | 201 `DocDetail`. Copies the branch head, not its history. |
 | `GET /documents/{id}/archive?branch=` | viewer with `can_export` | | A ZIP (`application/zip`, streamed): the whole parametric document, history included. `manifest.json` (`format: "thrivima-document-archive"`, `schema_version` 1, `created_at`, `producer.commit`, `files`: sha256 and bytes of every other file, `counts`, `blobs`: each file's sha256, server id, name, mime, size), `document.json` (name, description, folder, units, variables, project and org, branch, tab map, versions, and `initial`: the branch at seq 0), `ops.ndjson` (every record in seq order: `{seq, kind, undo_of?, payload, author: {id, name}, time_ms, summary}`), `blobs/<sha256>` (the uploads the ops or the initial state name). Default branch unless `branch` is given. Audited as `export` (`format: "archive"`), or `export.denied`. |
@@ -620,6 +621,7 @@ The integration tests in `tests/` start real servers on ephemeral ports with tem
 - concurrent WebSocket convergence, and DB replay compared with the in-memory head
 - per-user undo and redo
 - branch, merge (clean, conflict, resolutions), diff and versions
+- "where used" (`GET /documents/{id}/used-by`): linked instances and Derived features, branches, trash, hidden counts
 - design reviews on protected branches
 - comments, mentions and notifications
 - presence fan-out and throttling
