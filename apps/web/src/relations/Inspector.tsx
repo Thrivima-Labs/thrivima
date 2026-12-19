@@ -523,6 +523,7 @@ function Overview(p: Props) {
           <span className="rel-panel-sub">{phrase("Pick an element, a link or a variable.")}</span>
         </span>
       </header>
+      <UpdateAll {...p} />
       <section className="rel-sec">
         <h3>{phrase("Top-down checks")}</h3>
         {rulesActive(p.graph) ? (
@@ -564,5 +565,51 @@ function Overview(p: Props) {
       {!p.server && <p className="rel-hint">{phrase("Links to other documents and who uses this one need a Thrivima server.")}</p>}
       {p.server && !p.usedByKnown && <p className="rel-hint">{phrase("This server does not list the documents that use this one yet.")}</p>}
     </div>
+  );
+}
+
+/** Every link with a newer version, updated in one go (one Undo step per link, so a failing one leaves the rest done). */
+function UpdateAll(p: Props) {
+  const [busy, setBusy] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
+  const newer = p.graph.edges.filter((e) => e.status === "newer" && e.latest && (e.kind === "instance" || e.kind === "subassembly" || e.kind === "derived"));
+  if (!newer.length && !problems.length) return null;
+  const run = async () => {
+    setBusy(true);
+    const bad: string[] = [];
+    let done = 0;
+    for (const e of newer) {
+      const from = p.graph.nodes.find((n) => n.id === e.from);
+      const r = await repinEdge(p.session, e, e.latest!.id, { document: from?.name ?? "Linked document", version: e.latest!.name });
+      if (r.ok) done++;
+      else bad.push(`${from?.name ?? e.from} to ${p.graph.nodes.find((n) => n.id === e.to)?.name ?? e.to}: ${r.message}`);
+    }
+    setBusy(false);
+    setProblems(bad);
+    if (done) toast({ tone: bad.length ? "warning" : "success", title: `${done} ${done === 1 ? "link" : "links"} updated to their latest version`, description: bad.length ? `${bad.length} could not be updated.` : undefined });
+    p.onRefresh();
+  };
+  return (
+    <section className="rel-sec">
+      {newer.length > 0 && (
+        <>
+          <p className="rel-note is-warn">
+            {newer.length} {newer.length === 1 ? phrase("link reads an older version than the latest.") : phrase("links read an older version than the latest.")}
+          </p>
+          <div className="rel-actions">
+            <Button size="sm" variant="primary" icon={ArrowUpCircle} loading={busy} disabled={p.readOnly} disabledReason={p.reason ?? ""} onClick={() => void run()}>
+              {phrase("Update all to latest")}
+            </Button>
+          </div>
+        </>
+      )}
+      {problems.length > 0 && (
+        <ul className="rel-plain">
+          {problems.map((m) => (
+            <li key={m} className="rel-note is-warn">{m}</li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
