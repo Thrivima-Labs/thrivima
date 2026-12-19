@@ -84,6 +84,9 @@ import { appearanceTools } from "./appearance";
 // R8-A: thread and hole standards
 import { holeTools, type StandardsKernel } from "./holes";
 // Release drawings: sections, details, breaks, GD&T, dimensions, title block and the checker (drawingTools.ts).
+// The relationship graph: get_relationships, mark_scaffold, waive_relation_issue (relationTools.ts).
+import { relationTools } from "./relationTools";
+import type { RelOptions } from "./relations/graph";
 import { drawingTools, freePosition, freeTablePosition, layoutProblems, PREFERRED_SCALES, scaleText, viewBounds, type DrawingData, type DrawingGeometry, type DrawingSheet, type LayoutProblem, type ViewGeo } from "./drawingTools";
 
 // ------------------------------------------------------------------ host
@@ -186,6 +189,12 @@ export interface DocHost {
   author?: DfmHost["author"];
   /** Physics simulation runner (MuJoCo) & view renderer for `sim` tabs (simTools.ts). */
   simRunner?: SimRunner;
+  /**
+   * What the relationship graph needs beyond the document (relations/graph.ts RelOptions): linked documents'
+   * versions and names, this document's own versions, and who uses it (`GET /documents/{id}/used-by`).
+   * Absent: get_relationships builds the graph from the document alone and skips newer-version checks.
+   */
+  relationOptions?(doc: Document): Promise<RelOptions>;
 }
 
 export interface DrawingDoc {
@@ -2507,6 +2516,8 @@ export function createDocEngine(host: DocHost): DocEngine {
       return null;
     },
   }));
+  // The relationship graph across tabs and linked documents (relationTools.ts).
+  tools.push(...relationTools(host, findTab));
   // R8-A: lookup_thread, list_hole_sizes, get_hole_callouts (holes.ts).
   tools.push(...holeTools({ doc: () => host.doc(), regenTab: (t, c) => regenOf(t, c ?? null), standards: host.standards }));
 

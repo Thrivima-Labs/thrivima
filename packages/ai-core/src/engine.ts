@@ -87,6 +87,7 @@ import { contourFlangeTool, sheetMetalTools, type SheetHost } from "./sheetMetal
 import { weldTools } from "./weld";
 import { designTableTools, type ConfigHost } from "./designTable";
 import { MEDIA_KINDS, mediaTools, prepareMediaArgs, type ImageInfo, type RenderedImage } from "./media";
+import type { RelOptions } from "./relations/graph";
 
 // ------------------------------------------------------------------ host
 
@@ -138,6 +139,8 @@ export interface EngineHost {
   imageInfo?(hash: string): Promise<ImageInfo | null>;
   /** A crop of an uploaded image, PNG (base64) or grey levels. */
   renderImage?(hash: string, req: { rect?: [number, number, number, number]; edge?: number; format: "png" | "gray" }): Promise<RenderedImage>;
+  /** Linked documents' versions and who uses this one, for get_dependencies' document scope (DocHost.relationOptions). */
+  relationOptions?(doc: Document): Promise<RelOptions>;
 }
 
 export type ToolResult = { ok: boolean } & Record<string, unknown>;

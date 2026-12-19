@@ -6,12 +6,13 @@
  * server never stores), and only then is it posted as an op. A change that
  * fails comes back with the kernel's message and nothing is saved.
  */
-import { judge, MATERIALS, partStudio, type ApplyOutcome, type BodyView, type ChangeInfo, type Document, type EngineHost, type FeatureDef, type MeshQuality, type Op, type RegenView, type Vec3 } from "@graphicad/ai-core";
+import { judge, MATERIALS, partStudio, type ApplyOutcome, type BodyView, type ChangeInfo, type Document, type EngineHost, type FeatureDef, type MeshQuality, type Op, type RegenView, type RelOptions, type Vec3 } from "@graphicad/ai-core";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { kernel } from "./kernel";
 import { localPath } from "./localFiles";
 import { mediaImageInfo, mediaRender } from "./mediaTools";
+import { relationOptionsFor } from "./relationOptions";
 import type { RegenResponse, Rest } from "./rest";
 
 export function decodeF32(b64: string | undefined): Float32Array {
@@ -175,6 +176,8 @@ export class RemoteHost implements EngineHost {
   evaluate = kernel.evaluate;
   orderKeyBetween = kernel.orderKeyBetween;
   newId = () => `f${Date.now().toString(36)}${(++this.n).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  /** Linked documents' versions and who uses this one, for get_dependencies' document scope (relationOptions.ts). */
+  relationOptions = (doc: Document): Promise<RelOptions> => relationOptionsFor(this.rest, doc);
   readOnlyReason = () => (this.role === "viewer" || this.role === "commenter" ? `You have ${this.role} access to this document, so it cannot be changed.` : null);
   kernelReason = () => this.kernelMissing;
   // R7-G: images uploaded to the document (canvas, decal; ai-core media.ts).

@@ -54,6 +54,8 @@ export interface MockServer {
   foreignOp(doc: string, branch: string, op: Op): void;
   /** Archives imported (`POST /documents/import-archive`), raw bytes. */
   imports: Uint8Array[];
+  /** What `GET /documents/{id}/used-by` answers per document; a document not here gets 404, as a server without the index. */
+  usedBy: Map<string, unknown>;
 }
 
 const record = (b: MockBranch, user: string, kind: MockRecord["kind"], before: Document, summary: string, of?: number) => {
@@ -137,7 +139,7 @@ export function mockServer(): MockServer {
   const blobBytes = new Map<string, Uint8Array>();
   let n = 0;
   const m: MockServer = {
-    docs, failWhen: null, requests: [], analysis: BRACKET, files: new Map(), analyses: [], afterOp: null, imports: [], fetch: undefined as unknown as typeof fetch,
+    docs, failWhen: null, requests: [], analysis: BRACKET, files: new Map(), analyses: [], afterOp: null, imports: [], usedBy: new Map(), fetch: undefined as unknown as typeof fetch,
     foreignOp(doc, branch, op) {
       const b = docs.get(doc)!.branches.get(branch)!;
       const before = b.doc;
@@ -207,6 +209,10 @@ export function mockServer(): MockServer {
       const d = docs.get(mm[1])!;
       d.branches.set(body.name, structuredClone(d.branches.get("main")!));
       return json(201, { id: body.name, name: body.name });
+    }
+    if ((mm = path.match(/^\/documents\/([^/]+)\/used-by$/)) && method === "GET") {
+      const u = m.usedBy.get(mm[1]);
+      return u ? json(200, u) : err(404, `no route ${method} ${path}`);
     }
     if ((mm = path.match(/^\/documents\/([^/]+)\/versions$/)) && method === "GET") {
       const d = docs.get(mm[1]);

@@ -3,7 +3,7 @@
  * README.md). A personal access token authenticates every request. `fetch`
  * is injectable so tests can stand in a mocked server.
  */
-import type { Document, MeshQuality, MeshStats, Op } from "@graphicad/ai-core";
+import type { Document, MeshQuality, MeshStats, Op, UsedByResponse } from "@graphicad/ai-core";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
@@ -362,6 +362,8 @@ export class Rest {
   /** A document as it was at a version (linked sub-assemblies read their source this way). */
   versionDoc = (id: string, version: string) => this.request<{ doc: Document }>("GET", `/documents/${id}/versions/${encodeURIComponent(version)}`);
   versions = (id: string) => this.request<{ id: string; name: string; branch_id?: string; seq?: number; created_at?: number; description?: string }[]>("GET", `/documents/${id}/versions`);
+  /** Documents that link to this one (the relationship graph's used-by index); 404 on servers without it. */
+  usedBy = (id: string) => this.request<UsedByResponse>("GET", `/documents/${id}/used-by`);
   history = (id: string, branch: string, limit = 20) => this.request<{ entries?: { seq: number; summary: string; author?: { name?: string }; at?: number }[] } & Record<string, unknown>>("GET", `/documents/${id}/branches/${encodeURIComponent(branch)}/history?limit=${limit}`);
   diff = (id: string, from: string, to: string) => this.request<Record<string, unknown>>("GET", `/documents/${id}/diff?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
   mergePreview = (id: string, source: string, target: string) => this.request<{ clean: boolean; conflicts: { path: string; kind?: string; [k: string]: unknown }[]; unresolved: string[] }>("POST", `/documents/${id}/merge/preview`, { source, target });

@@ -26,6 +26,7 @@ import {
   type MeshItem,
   type Op,
   type RegenView,
+  type RelOptions,
   type ToolDef,
 } from "@graphicad/ai-core";
 import { judge, type MeshQuality } from "@graphicad/ai-core";
@@ -33,6 +34,7 @@ import { judge, type MeshQuality } from "@graphicad/ai-core";
 import { standardsKernel, type StandardsKernel } from "@graphicad/ai-core";
 import type { ContactMesh, LinkProposal, PartContact, RobotInput, RobotOutput } from "@graphicad/ai-core/src/assemblyTools";
 import { toRegenView } from "./host";
+import { relationOptionsFor } from "./relationOptions";
 import { camKernel } from "./camKernel";
 import { createSimKernel } from "./simKernel";
 import { kernel, loadKernel } from "./kernel";
@@ -338,6 +340,9 @@ export class RemoteDocHost implements DocHost {
 
   contacts = meshContacts;
   cams = camKinematics;
+
+  /** Linked documents' versions and who uses this one, for the relationship tools (relationOptions.ts). */
+  relationOptions = (doc: Document): Promise<RelOptions> => relationOptionsFor(this.rest, doc);
 
   /** Another document at a version (null: its main branch), for linked sub-assemblies; null without access. */
   linkedDoc = async (document: string, version: string | null): Promise<Document | null> => {

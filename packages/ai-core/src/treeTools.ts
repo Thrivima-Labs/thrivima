@@ -10,6 +10,7 @@ import { solveReport } from "./sketch";
 import { orderedFeatures, type Feature, type Op, type PartStudio, type Sketch, type SolveResult } from "./types";
 import type { JsonSchema } from "./schema";
 import type { ChangeInfo, EngineHost, ToolDef, ToolResult } from "./engine";
+import { documentDependencies } from "./relationTools";
 
 const MATH_AND_UNITS = new Set([
   "mm", "cm", "m", "in", "ft", "deg", "rad", "pi", "e", "tau",
@@ -710,11 +711,13 @@ export function treeEfficiencyTools(
     {
       name: "get_dependencies",
       description:
-        "Inspect the Component's feature & variable dependency DAG before modifying a base feature or variable. Returns upstream parents, direct downstream dependents (with the exact face/region/variable link), transitive blast radius, and safe-edit guidance — so you understand large feature trees without reading every feature.",
+        "Inspect the Component's feature & variable dependency DAG before modifying a base feature or variable. Returns upstream parents, direct downstream dependents (with the exact face/region/variable link), transitive blast radius, and safe-edit guidance — so you understand large feature trees without reading every feature. scope \"document\": a tab's sources and consumers across links, or what a variable rebuilds.",
       parameters: obj({
         target: str('Feature id or name ("Extrude 1"), variable ("#wall" or "wall"), or "summary" for the whole tree\'s top drivers and bottlenecks'),
+        scope: { type: "string", enum: ["component", "document"], description: "document: target is a tab, #variable or summary" },
       }, ["target"]),
       async run(args) {
+        if (args.scope === "document") return documentDependencies(host, host.doc(), String(args.target), host.tabId());
         const p = partStudioOf(host);
         const docVars = host.doc().variables ?? {};
         const dag = buildDependencyGraph(p, docVars);
