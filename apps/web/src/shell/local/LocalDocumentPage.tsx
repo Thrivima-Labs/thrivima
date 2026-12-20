@@ -16,6 +16,7 @@ import { guestRegen } from "../../partstudio/guestRegen";
 import { offlineProvider, type RegenProvider } from "../../partstudio/regen";
 import { ScadTab } from "../../tabs/ScadTab";
 import { SimTab } from "../../tabs/SimTab";
+import { CanvasTab } from "../../tabs/CanvasTab";
 import { CamTab } from "../../cam/CamTab";
 import { EmptyState } from "../../ui";
 import type { ShellCommand } from "../commandMeta";
@@ -155,7 +156,18 @@ export function LocalDocumentPage({ docId, tabId, go, prefs }: LocalDocumentPage
           onOpenTab={openTab}
         />
       )}
-      {active && active.kind.type !== "part_studio" && active.kind.type !== "scad" && active.kind.type !== "drawing" && active.kind.type !== "cam" && active.kind.type !== "sim" && (
+      {active?.kind.type === "canvas" && (
+        <CanvasTab
+          key={active.id}
+          session={session}
+          tabId={active.id}
+          docId={docId}
+          mode="local"
+          regenFor={(t, cfg, preview, signal) => regen.regen(session.doc(), t, null, cfg, preview?.length || signal ? { preview, signal } : undefined)}
+          onOpenTab={openTab}
+        />
+      )}
+      {active && active.kind.type !== "part_studio" && active.kind.type !== "scad" && active.kind.type !== "drawing" && active.kind.type !== "cam" && active.kind.type !== "sim" && active.kind.type !== "canvas" && (
         <EmptyState
           icon={Server}
           title={phrase("This tab needs a Thrivima server")}

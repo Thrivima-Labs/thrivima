@@ -115,6 +115,7 @@ const KINDS: { kind: TabKindType; label: string; description: string; server?: b
   { kind: "scad", label: "OpenSCAD file", description: "A parametric model written as code" },
   { kind: "cam", label: "Manufacture", description: "CNC toolpaths, simulation and G-code for a part" },
   { kind: "sim", label: "Simulation", description: "Interactive MuJoCo physics, contacts and actuators" },
+  { kind: "canvas", label: "Canvas", description: "Free-space sketching, notes, images & Sketch-to-CAD" },
 ];
 
 /** What "Add tab" offers: everything, with server-only kinds disabled in local mode (plan section 5.5). */
@@ -681,6 +682,7 @@ function Shell(p: DocumentShellProps) {
                 active.kind.type === "drawing" ||
                 active.kind.type === "cam" ||
                 active.kind.type === "sim" ||
+                active.kind.type === "canvas" ||
                 ((active.kind.type === "assembly" || active.kind.type === "bom") && assemblyHere))
             }
             readOnlyReason={p.readOnlyReason}

@@ -589,8 +589,8 @@ export function useSketchDepth(env: ToolsEnv, actions: { current: ToolsActions |
       },
     },
     {
-      id: "sketch.insert", label: "Insert curve…", group: "sketch", description: "Insert an airfoil, an equation curve, text, an SVG drawing or the section of the model",
-      params: { type: "object", properties: { kind: { type: "string", enum: ["airfoil", "equation", "text", "svg", "section"] } } },
+      id: "sketch.insert", label: "Insert curve…", group: "sketch", description: "Insert an airfoil, an equation curve, text, an SVG or DXF drawing, or the section of the model",
+      params: { type: "object", properties: { kind: { type: "string", enum: ["airfoil", "equation", "text", "svg", "dxf", "section"] } } },
       run: (a) => {
         const k = (a as { kind?: InsertKind } | undefined)?.kind ?? "airfoil";
         act().setTool("insert-curve");

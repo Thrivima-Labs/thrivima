@@ -30,6 +30,7 @@ const WORDS: Partial<Record<RelNodeKind, [string, string]>> = {
   bom: ["bill of materials", "bills of materials"],
   cam: ["Manufacture tab", "Manufacture tabs"],
   sim: ["simulation", "simulations"],
+  canvas: ["canvas", "canvases"],
   consumer: ["other document", "other documents"],
 };
 

@@ -48,6 +48,8 @@ export interface Mate {
   c?: string;
   offset: Vec3;
   angle_offset: number;
+  /** Extra Euler rotation of A' in a's frame: [rx, ry, rz] (deg), applied as Rx*Ry*Rz before flip. */
+  rotation_offset?: Vec3;
   flip: boolean;
   limits: MateLimit[];
   suppressed: boolean;
@@ -255,9 +257,14 @@ export function connectorMatrix(c: { origin: readonly number[]; x_axis: readonly
  * A' out. Starting the solver there keeps the mate's free motion at zero
  * instead of wherever a least-squares step happens to leave it.
  */
-export function poseOnto(ta: M16, a: Connector, b: Connector, mate: Pick<Mate, "kind" | "offset" | "angle_offset" | "flip">): M16 {
+export function poseOnto(ta: M16, a: Connector, b: Connector, mate: Pick<Mate, "kind" | "offset" | "angle_offset" | "rotation_offset" | "flip">): M16 {
   let off: M16 = [1, 0, 0, mate.offset[0], 0, 1, 0, mate.offset[1], 0, 0, 1, mate.offset[2], 0, 0, 0, 1];
-  if (mate.kind !== "angle" && mate.angle_offset) off = mulM(off, rotationM([0, 0, 1], mate.angle_offset));
+  const rx = mate.rotation_offset?.[0] ?? 0;
+  const ry = mate.rotation_offset?.[1] ?? 0;
+  const rz = (mate.kind === "angle" ? 0 : mate.angle_offset ?? 0) + (mate.rotation_offset?.[2] ?? 0);
+  if (rx) off = mulM(off, rotationM([1, 0, 0], rx));
+  if (ry) off = mulM(off, rotationM([0, 1, 0], ry));
+  if (rz) off = mulM(off, rotationM([0, 0, 1], rz));
   if (mate.flip) off = mulM(off, rotationM([1, 0, 0], 180));
   return mulM(mulM(mulM(ta, connectorMatrix(a)), off), invRigid(connectorMatrix(b)));
 }

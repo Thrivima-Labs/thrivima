@@ -41,6 +41,7 @@ fn tab_kind_label(k: &TabKind) -> &'static str {
         TabKind::Bom(_) => "BOM",
         TabKind::Cam(_) => "Manufacture",
         TabKind::Sim(_) => "Simulation",
+        TabKind::Canvas(_) => "Canvas",
     }
 }
 
@@ -57,7 +58,8 @@ fn entry<'a>(
         | TabKind::Drawing(d)
         | TabKind::Bom(d)
         | TabKind::Cam(d)
-        | TabKind::Sim(d) => &d.collections,
+        | TabKind::Sim(d)
+        | TabKind::Canvas(d) => &d.collections,
         TabKind::Scad(_) => return None,
     };
     colls.get(collection)?.get(id)

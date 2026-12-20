@@ -1638,7 +1638,7 @@ impl Regen {
                                     .find_face(&target)
                                     .ok_or("target face no longer exists")?;
                                 let fd = occ(self.bodies[bi].shape.faces())?;
-                                let mut d = dot(sub(fd[fi as usize].centroid, frame.origin), dir);
+                                let mut d = dot(sub(fd[fi as usize].centroid, start), dir);
                                 if d <= 1e-9 && auto_side && -d > 1e-9 {
                                     dir = scale(dir, -1.0);
                                     d = -d;
@@ -1722,7 +1722,11 @@ impl Regen {
                 // Rule 2 (`flip_rule`): the default side is along the normal for every
                 // operation, which from a model face is outside the part, so face sketches
                 // take part in F17 too; the old rule kept them out (Remove already went in).
-                let mut side_note = None;
+                let mut side_note = if matches!(end, "symmetric" | "through_all_both") && draft.abs() > 1e-9 {
+                    Some("Draft angle is not yet applied to symmetric/both-sides extrudes; use Blind or Through all.".into())
+                } else {
+                    None
+                };
                 if matches!(op, "remove" | "intersect")
                     && !flip
                     && matches!(end, "blind" | "through_all")
@@ -1816,7 +1820,7 @@ impl Regen {
                     let n = propagate(&res, &[&names], &[], fid, "gen");
                     (res.shape, n)
                 };
-                self.apply_op(fid, p.choice("operation"), tool, names, &[])?;
+                self.apply_op(fid, p.choice("operation"), tool, names, &p.refs("merge_scope").to_vec())?;
                 Ok(None)
             }
             "sweep" => {
@@ -1881,7 +1885,7 @@ impl Regen {
                     names = propagate(&res, &[&names], &[], fid, "gen");
                     res.shape
                 };
-                self.apply_op(fid, p.choice("operation"), tool, names, &[])?;
+                self.apply_op(fid, p.choice("operation"), tool, names, &p.refs("merge_scope").to_vec())?;
                 Ok(None)
             }
             "loft" => {
@@ -1910,7 +1914,11 @@ impl Regen {
                     }
                 };
                 let res = loft(&wires)?;
-                let note = res.repair.clone();
+                let mut note = res.repair.clone();
+                if spine.is_some() && (p.bool("ruled") || p.choice("continuity") != "auto" || !p.text("joints").trim().is_empty()) {
+                    let msg = "Centerline path loft ignores Ruled/Continuity/Joints settings.";
+                    note = Some(match note { Some(prev) => format!("{prev}; {msg}"), None => msg.into() });
+                }
                 let mut names = propagate(&res, &[], &[], fid, "loft");
                 let mut shape = res.shape;
                 // A thin loft: the walls' inner loops lofted too and cut out, a hollow loft.
@@ -1932,7 +1940,7 @@ impl Regen {
                     names = propagate(&cut, &[&names, &hole_names], &[], fid, "loft");
                     shape = cut.shape;
                 }
-                self.apply_op(fid, p.choice("operation"), shape, names, &[])?;
+                self.apply_op(fid, p.choice("operation"), shape, names, &p.refs("merge_scope").to_vec())?;
                 Ok(note)
             }
             "fillet" | "chamfer" => self.edge_blend(fid, f, &p),
@@ -2130,7 +2138,7 @@ impl Regen {
                 };
                 let res = occ(shell.thicken(t))?;
                 let names = propagate(&res, &[], &[], fid, "thicken");
-                self.apply_op(fid, p.choice("operation"), res.shape, names, &[])?;
+                self.apply_op(fid, p.choice("operation"), res.shape, names, &p.refs("merge_scope").to_vec())?;
                 Ok(None)
             }
             "surface_extrude" => {

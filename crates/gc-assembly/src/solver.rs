@@ -12,7 +12,7 @@
 //! an analysis pass (Gram–Schmidt over Jacobian rows, in mate order) gives
 //! the remaining DOF per instance and flags redundant mates. See ADR 0007.
 
-use crate::math::{exp_so3, log_so3, rot_x, rot_z, wrap, Frame, M3, V3};
+use crate::math::{exp_so3, log_so3, wrap, Frame, M3, V3};
 use crate::model::*;
 use crate::path;
 use nalgebra::{DMatrix, DVector};
@@ -846,11 +846,7 @@ fn compile(asm: &Assembly, driven: &[usize], collapse_fastened: bool) -> (System
             if ra == rb {
                 continue;
             }
-            let mut off = Frame::translation(V3::from(m.offset));
-            off = off.mul(&Frame::rotation(rot_z(m.angle_offset.to_radians())));
-            if m.flip {
-                off = off.mul(&Frame::rotation(rot_x(std::f64::consts::PI)));
-            }
+            let off = m.offset_frame();
             let fa = frames[ia]
                 .mul(&Frame::from_axes(ca.origin, ca.x_axis, ca.z_axis))
                 .mul(&off);
@@ -980,13 +976,7 @@ fn compile(asm: &Assembly, driven: &[usize], collapse_fastened: bool) -> (System
         })();
         match refs {
             Ok((a, b, c)) => {
-                let mut off = Frame::translation(V3::from(m.offset));
-                if m.kind != MateKind::Angle {
-                    off = off.mul(&Frame::rotation(rot_z(m.angle_offset.to_radians())));
-                }
-                if m.flip {
-                    off = off.mul(&Frame::rotation(rot_x(std::f64::consts::PI)));
-                }
+                let off = m.offset_frame();
                 let aprime = ConnRef {
                     body: a.body,
                     local: a.local.mul(&off),

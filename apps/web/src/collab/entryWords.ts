@@ -526,7 +526,7 @@ export function entryWords(changes: readonly EntryChange[], doc: Document | null
   for (const c of [...changes, ...extra]) {
     if (folded.has(c) || (c.old == null && c.new == null)) continue;
     const type = c.tab_type ?? n.tabType(c.tab_id);
-    const where = type === "assembly" || type === "drawing" || type === "bom" || type === "cam" || type === "sim" ? ` in ${n.tabName(c.tab_id)}` : "";
+    const where = type === "assembly" || type === "drawing" || type === "bom" || type === "cam" || type === "sim" || type === "canvas" ? ` in ${n.tabName(c.tab_id)}` : "";
     let d: Described;
     if (type === "part_studio" && c.collection === "parts") d = partWords(c, n);
     else if (type === "assembly" && c.collection === "instances") d = instanceWords(c, where);

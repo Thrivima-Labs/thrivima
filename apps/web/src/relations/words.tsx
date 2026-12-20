@@ -14,6 +14,7 @@ export const EDGE_WORDS: Record<RelEdgeKind, string> = {
   bom: "Bill of materials",
   cam: "Manufacture setup",
   sim: "Simulation",
+  canvas: "Canvas link",
   uses_this: "Uses this document",
 };
 
@@ -26,6 +27,7 @@ export const NODE_WORDS: Record<RelNode["kind"], string> = {
   bom: "Bill of materials",
   cam: "Manufacture",
   sim: "Simulation",
+  canvas: "Canvas",
   scad: "OpenSCAD file",
   external: "Linked document",
   consumer: "Uses this document",

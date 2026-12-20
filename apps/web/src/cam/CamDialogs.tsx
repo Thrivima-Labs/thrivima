@@ -6,8 +6,8 @@
  * Process dialogs are modal too).
  */
 import { phrase } from "../i18n";
-import { ClipboardCopy, Download, FlaskConical, Plus, Trash2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { ClipboardCopy, Download, FlaskConical, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { Fragment, useRef, useState } from "react";
 import { strFromU8, unzipSync } from "fflate";
 import { importToolLibrary, POSTS, type ImportedTools, type CamDeviation, type CamPost, type CamSetup, type CamTool, type ToolKind, type WcsOrigin } from "@graphicad/ai-core";
 import { Badge, Button, Checkbox, Dialog, Field, FloatingPanel, IconButton, Input, NumberInput, RefField, Segmented, Select, Table } from "../ui";
@@ -167,6 +167,7 @@ const KINDS: { value: ToolKind; label: string }[] = [
 export function ToolLibraryDialog(p: ToolLibraryProps) {
   const ro = p.readOnly;
   const [view, setView] = useState<"document" | "library">("document");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const used = new Set(p.tools.map((t) => t.id));
@@ -208,22 +209,51 @@ export function ToolLibraryDialog(p: ToolLibraryProps) {
             <Table flush className="cam-tools-table" aria-label={phrase("Document tools")}>
               <thead><tr><th>T</th><th>{phrase("Name")}</th><th>{phrase("Type")}</th><th className="num">{phrase("Diameter")}</th><th className="num">{phrase("Flutes")}</th><th className="num">{phrase("Flute length")}</th><th className="num">{phrase("Stick-out")}</th><th><span className="ui-sr-only">{phrase("Actions")}</span></th></tr></thead>
               <tbody>
-                {p.tools.sort((a, b) => a.number - b.number).map((t) => (
-                  <tr key={t.id}>
-                    <td className="cam-tools-t">{cell(t, "number", "", 1, true)}</td>
-                    <td><Input size={24} value={t.name} disabled={ro} aria-label={`Name of tool ${t.number}`} onChange={(e) => p.onChange(t.id, { ...t, name: e.target.value })} /></td>
-                    <td><Select size={24} aria-label={`Type of ${t.name}`} value={t.kind} disabled={ro} options={KINDS} onValueChange={(kind) => p.onChange(t.id, { ...t, kind: kind as ToolKind })} /></td>
-                    <td className="num">{cell(t, "diameter")}</td>
-                    <td className="num">{cell(t, "flutes", "", 1, true)}</td>
-                    <td className="num">{cell(t, "flute_length")}</td>
-                    <td className="num">{cell(t, "stickout")}</td>
-                    <td>
-                      <IconButton icon={Trash2} label={`Delete ${t.name}`} size={24}
-                        {...offWhen(ro ? "You can view this document but not change it" : p.inUse.has(t.id) ? "An operation uses this tool" : null)}
-                        onClick={() => p.onDelete(t.id)} />
-                    </td>
-                  </tr>
-                ))}
+                {p.tools.sort((a, b) => a.number - b.number).map((t) => {
+                  const open = expandedId === t.id;
+                  const hasTip = t.kind === "chamfer" || t.kind === "drill" || t.kind === "spot";
+                  return (
+                  <Fragment key={t.id}>
+                    <tr>
+                      <td className="cam-tools-t">{cell(t, "number", "", 1, true)}</td>
+                      <td><Input size={24} value={t.name} disabled={ro} aria-label={`Name of tool ${t.number}`} onChange={(e) => p.onChange(t.id, { ...t, name: e.target.value })} /></td>
+                      <td><Select size={24} aria-label={`Type of ${t.name}`} value={t.kind} disabled={ro} options={KINDS} onValueChange={(kind) => p.onChange(t.id, { ...t, kind: kind as ToolKind })} /></td>
+                      <td className="num">{cell(t, "diameter")}</td>
+                      <td className="num">{cell(t, "flutes", "", 1, true)}</td>
+                      <td className="num">{cell(t, "flute_length")}</td>
+                      <td className="num">{cell(t, "stickout")}</td>
+                      <td>
+                        <IconButton icon={SlidersHorizontal} label={`Geometry & holder for ${t.name}`} description="Edit corner radius, tip angle, shank, and holder dimensions" size={24}
+                          aria-expanded={open} onClick={() => setExpandedId(open ? null : t.id)} />
+                        <IconButton icon={Trash2} label={`Delete ${t.name}`} size={24}
+                          {...offWhen(ro ? "You can view this document but not change it" : p.inUse.has(t.id) ? "An operation uses this tool" : null)}
+                          onClick={() => p.onDelete(t.id)} />
+                      </td>
+                    </tr>
+                    {open && (
+                      <tr className="cam-tools-detail">
+                        <td colSpan={8}>
+                          <div className="cam-op-row">
+                            {t.kind === "bull" && (
+                              <Field label="Corner radius" className="cam-field">{cell(t, "corner_radius")}</Field>
+                            )}
+                            {hasTip && (
+                              <>
+                                <Field label="Tip angle" className="cam-field">{cell(t, "tip_angle", "°", 1)}</Field>
+                                <Field label="Tip diameter" className="cam-field">{cell(t, "tip_diameter")}</Field>
+                              </>
+                            )}
+                            <Field label="Shank dia." className="cam-field">{cell(t, "shank_diameter")}</Field>
+                            <Field label="Overall length" className="cam-field">{cell(t, "overall_length")}</Field>
+                            <Field label="Holder dia." className="cam-field">{cell(t, "holder_diameter")}</Field>
+                            <Field label="Holder length" className="cam-field">{cell(t, "holder_length")}</Field>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                  );
+                })}
               </tbody>
             </Table>
           ) : (

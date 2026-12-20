@@ -164,6 +164,11 @@ pub fn rot_x(a: f64) -> M3 {
     M3::new(1.0, 0.0, 0.0, 0.0, c, -s, 0.0, s, c)
 }
 
+pub fn rot_y(a: f64) -> M3 {
+    let (s, c) = a.sin_cos();
+    M3::new(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c)
+}
+
 pub fn rot_z(a: f64) -> M3 {
     let (s, c) = a.sin_cos();
     M3::new(c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0)

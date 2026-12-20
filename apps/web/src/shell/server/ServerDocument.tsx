@@ -24,6 +24,8 @@ import { BomTab } from "../../tabs/BomTab";
 import { CamTab } from "../../cam/CamTab";
 import { ScadTab } from "../../tabs/ScadTab";
 import { SimTab } from "../../tabs/SimTab";
+import { CanvasTab } from "../../tabs/CanvasTab";
+import { storeImage } from "../../media/images";
 import { Badge, Button, EmptyState, friendlyError, runCommand, toast } from "../../ui";
 import { DocumentShell } from "../DocumentShell";
 import { FollowFrame } from "../FollowFrame";
@@ -470,6 +472,21 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
           regenFor={(tab, cfg, preview, signal) => regen.regen(doc, tab, null, cfg, preview?.length || signal ? { preview, signal } : undefined)}
           regenBatchFor={regen.regenBatch ? (items, onItem, onError, signal) => regen.regenBatch!(doc, items, onItem, onError, signal) : undefined}
           onOpenTab={openTab}
+        />
+      )}
+      {!switching && active?.kind.type === "canvas" && (
+        <CanvasTab
+          key={`${branch}/${active.id}`}
+          session={session}
+          tabId={active.id}
+          docId={docId}
+          mode="server"
+          regenFor={(tab, cfg, preview, signal) => regen.regen(doc, tab, null, cfg, preview?.length || signal ? { preview, signal } : undefined)}
+          onOpenTab={openTab}
+          uploadImage={async (file) => {
+            const s = await storeImage(docId, file);
+            return { src: `/api/documents/${encodeURIComponent(docId)}/blobs/${encodeURIComponent(s.display)}`, hash: s.image };
+          }}
         />
       )}
       {!switching && active?.kind.type === "drawing" && <DrawingTab key={`${branch}/${active.id}`} session={session} tabId={active.id} docId={docId} views={views} regenFor={regenFor} />}

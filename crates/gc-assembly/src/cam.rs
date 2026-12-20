@@ -16,8 +16,8 @@
 //! ρ − r(φ) = 0 with (ρ, φ) the tip in polar coordinates of the profile frame.
 //! The joints stay ordinary mates, so their limits hold as usual.
 
-use crate::math::{rot_x, rot_z, Frame, V3};
-use crate::model::{Assembly, Mate, MateConnector, MateKind, Relation, RelationKind, Transform};
+use crate::math::{rot_z, Frame, V3};
+use crate::model::{Assembly, Mate, MateConnector, Relation, RelationKind, Transform};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, TAU};
 
@@ -563,16 +563,9 @@ fn arc_normal(normal: [f64; 3], k: V3, at: [f64; 2]) -> Result<f64, CamError> {
 
 // ---------------------------------------------------------------- kinematics
 
-/// A's connector moved by the mate's offset, angle and flip (the solver's A').
+/// A's connector moved by the mate's offset, rotation, angle and flip (the solver's A').
 pub(crate) fn a_prime(m: &Mate, c: &MateConnector) -> Frame {
-    let mut off = Frame::translation(V3::from(m.offset));
-    if m.kind != MateKind::Angle {
-        off = off.mul(&Frame::rotation(rot_z(m.angle_offset.to_radians())));
-    }
-    if m.flip {
-        off = off.mul(&Frame::rotation(rot_x(PI)));
-    }
-    Frame::from_axes(c.origin, c.x_axis, c.z_axis).mul(&off)
+    Frame::from_axes(c.origin, c.x_axis, c.z_axis).mul(&m.offset_frame())
 }
 
 /// One joint of the pair, as it moves its part: the side that stays is in

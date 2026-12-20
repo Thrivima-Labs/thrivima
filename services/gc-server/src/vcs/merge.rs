@@ -58,7 +58,8 @@ pub fn flatten(doc: &Document) -> Flat {
             | TabKind::Drawing(d)
             | TabKind::Bom(d)
             | TabKind::Cam(d)
-            | TabKind::Sim(d) => {
+            | TabKind::Sim(d)
+            | TabKind::Canvas(d) => {
                 for (c, items) in &d.collections {
                     for (id, v) in items {
                         m.insert(format!("{p}/data/{}/{}", esc(c), esc(id)), v.clone());
@@ -239,6 +240,8 @@ pub fn unflatten(flat: &Flat, meta: &Document) -> Result<Document, String> {
             TabKind::Cam(data())
         } else if kind == "sim" {
             TabKind::Sim(data())
+        } else if kind == "canvas" {
+            TabKind::Canvas(data())
         } else {
             let mut ps = PartStudio {
                 variables: t.variables,

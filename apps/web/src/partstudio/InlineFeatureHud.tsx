@@ -27,10 +27,13 @@ export interface QuickFeatureSpec {
 
 const QUICK_SPECS: Record<string, QuickFeatureSpec> = {
   extrude: { primaryKey: "depth", primaryLabel: "Depth", unit: "mm", operationKey: "operation", flipKey: "flip", flipLabel: "Flip direction" },
+  revolve: { primaryKey: "angle", primaryLabel: "Angle", unit: "°", operationKey: "operation" },
   fillet: { primaryKey: "radius", primaryLabel: "Radius", unit: "mm" },
   chamfer: { primaryKey: "distance", primaryLabel: "Distance", unit: "mm" },
   hole: { primaryKey: "diameter", primaryLabel: "Diameter", unit: "mm" },
   shell: { primaryKey: "thickness", primaryLabel: "Thickness", unit: "mm", flipKey: "outward", flipLabel: "Shell outward" },
+  draft: { primaryKey: "angle", primaryLabel: "Angle", unit: "°" },
+  offset_face: { primaryKey: "distance", primaryLabel: "Distance", unit: "mm", flipKey: "flip", flipLabel: "Opposite direction" },
 };
 
 export function supportsInlineHud(kind: string, params?: Record<string, ParamValue>): boolean {

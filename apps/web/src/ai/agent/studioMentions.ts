@@ -34,6 +34,7 @@ const TAB_KIND_LABEL: Record<string, string> = {
   bom: "BOM",
   cam: "Manufacture",
   sim: "Simulation",
+  canvas: "Canvas",
   scad: "OpenSCAD",
 };
 

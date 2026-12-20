@@ -321,7 +321,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 | TabKind::Drawing(d)
                 | TabKind::Bom(d)
                 | TabKind::Cam(d)
-                | TabKind::Sim(d) => &mut d.collections,
+                | TabKind::Sim(d)
+                | TabKind::Canvas(d) => &mut d.collections,
                 _ => return Err(OpError::WrongTabKind(tab.clone())),
             };
             let coll = colls.entry(collection.clone()).or_default();

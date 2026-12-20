@@ -21,6 +21,7 @@ import { accountTools } from "../accountTools";
 import { readAttachmentTools, type ChatAttachment } from "../attachments";
 import { AgentTransaction } from "../transaction";
 import { openTabTool } from "../openTabTool";
+import { readCanvasTool } from "../canvas/tools";
 import { asmFingerprint } from "./fingerprint";
 import { ASSEMBLY_SYSTEM, ASSEMBLY_VOICE_RULES } from "./prompt";
 
@@ -424,7 +425,7 @@ export async function assemblyWorkspace(h: AsmAgentHost, o: { signal?: AbortSign
     description:
       "Model a part from here: make a new Component (create) or pick an existing one (component), and the Component tools (create_sketch, add_feature with any kind such as extrude, shell, hole, fillet, pattern; edit_feature, find_faces, measure, list_bodies, …) then work in it. A Component's origin is the assembly's origin, so model in the assembly's coordinates (the Layout's origin_mm and bbox_mm) and insert_instance the part without a position: it lands where you modelled it. Changes to the Component and the assembly are saved together as one undo step.",
   });
-  const tools = [...docs.filter((t) => ASSEMBLY_TOOLS.has(t.name)), ...libraryToolsFor(tx), geometry, focusTool, ...modelling, ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
+  const tools = [...docs.filter((t) => ASSEMBLY_TOOLS.has(t.name)), ...libraryToolsFor(tx), geometry, focusTool, ...modelling, readCanvasTool({ doc: () => tx.doc() }), ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
   const byName = new Map(tools.map((t) => [t.name, t] as const));
   const coreTools = new Set<string>([
     "get_assembly", "get_relations", "insert_instance", "set_instance", "add_mate", "edit_mate", "delete_mate",

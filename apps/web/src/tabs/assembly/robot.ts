@@ -25,15 +25,25 @@ export type RobotMate = Mate & {
   calibration?: number;
 };
 
-/** A mate's connector A′ (moved by its offset, turned by its angle, flipped) in the assembly at transform `t`: the joint frame. */
-export function mateFrameA(m: Pick<Mate, "offset" | "angle_offset" | "flip">, c: Pick<Connector, "origin" | "x_axis" | "z_axis">, t: M16): { origin: Vec3; x: Vec3; z: Vec3 } {
+/** A mate's connector A′ (moved by its offset, turned by its rotation/angle, flipped) in the assembly at transform `t`: the joint frame. */
+export function mateFrameA(m: Pick<Mate, "kind" | "offset" | "angle_offset" | "rotation_offset" | "flip">, c: Pick<Connector, "origin" | "x_axis" | "z_axis">, t: M16): { origin: Vec3; x: Vec3; z: Vec3 } {
   const z0 = c.z_axis, x0 = c.x_axis;
   const y0: Vec3 = [z0[1] * x0[2] - z0[2] * x0[1], z0[2] * x0[0] - z0[0] * x0[2], z0[0] * x0[1] - z0[1] * x0[0]];
   const o: Vec3 = [0, 1, 2].map((k) => c.origin[k] + x0[k] * m.offset[0] + y0[k] * m.offset[1] + z0[k] * m.offset[2]) as Vec3;
-  const a = (m.angle_offset * Math.PI) / 180;
-  const x: Vec3 = [0, 1, 2].map((k) => x0[k] * Math.cos(a) + y0[k] * Math.sin(a)) as Vec3;
-  // Flip is a half-turn about X (as the solver applies it): X stays, Z reverses.
-  const z: Vec3 = m.flip ? [-z0[0], -z0[1], -z0[2]] : [...z0] as Vec3;
+  const rx = ((m.rotation_offset?.[0] ?? 0) * Math.PI) / 180;
+  const ry = ((m.rotation_offset?.[1] ?? 0) * Math.PI) / 180;
+  const rz = (((m.kind === "angle" ? 0 : m.angle_offset ?? 0) + (m.rotation_offset?.[2] ?? 0)) * Math.PI) / 180;
+  const rotL = (v: Vec3): Vec3 => {
+    let [x, y, z] = v;
+    if (rz) { const s = Math.sin(rz), cc = Math.cos(rz); [x, y] = [cc * x - s * y, s * x + cc * y]; }
+    if (ry) { const s = Math.sin(ry), cc = Math.cos(ry); [x, z] = [cc * x + s * z, -s * x + cc * z]; }
+    if (rx) { const s = Math.sin(rx), cc = Math.cos(rx); [y, z] = [cc * y - s * z, s * y + cc * z]; }
+    return [x, y, z];
+  };
+  const xl = rotL([1, 0, 0]);
+  const zl = rotL(m.flip ? [0, 0, -1] : [0, 0, 1]);
+  const x: Vec3 = [0, 1, 2].map((k) => x0[k] * xl[0] + y0[k] * xl[1] + z0[k] * xl[2]) as Vec3;
+  const z: Vec3 = [0, 1, 2].map((k) => x0[k] * zl[0] + y0[k] * zl[1] + z0[k] * zl[2]) as Vec3;
   return { origin: applyM(t, o), x: rotateM(t, x), z: rotateM(t, z) };
 }
 

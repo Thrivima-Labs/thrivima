@@ -174,6 +174,8 @@ export const RELATION_KINDS: { id: string; label: string; icon: typeof RelationG
   { id: "rack_pinion", label: "Rack and pinion", icon: RelationRackPinion },
   { id: "screw", label: "Screw", icon: RelationScrew },
   { id: "linear", label: "Linear", icon: RelationLinear },
+  { id: "planetary", label: "Planetary gear", icon: RelationGear },
+  { id: "cycloidal", label: "Cycloidal drive", icon: RelationGear },
   { id: "geneva", label: "Geneva drive", icon: RelationGear },
   { id: "cam", label: "Cam", icon: Egg },
   { id: "motion_link", label: "Motion link (recorded)", icon: Activity },
@@ -185,6 +187,8 @@ const RELATION_FIELD: Record<string, { key: "ratio" | "distance_per_rev" | "pitc
   rack_pinion: { key: "distance_per_rev", label: "Travel per revolution", unit: "mm", value: 62.83, hint: "How far the rack moves for one turn of the pinion." },
   screw: { key: "pitch", label: "Pitch", unit: "mm", value: 1.5, hint: "Travel per turn of the screw." },
   linear: { key: "ratio", label: "Ratio", value: 1, hint: "Motion of B for each unit of motion of A." },
+  planetary: { key: "ratio", label: "", value: 1, hint: "" },
+  cycloidal: { key: "ratio", label: "", value: 1, hint: "" },
   geneva: { key: "slots", label: "Slots", value: 6, hint: "Slots on the Geneva wheel (3 or more): B advances 360°/slots per turn of A." },
   cam: { key: "ratio", label: "", value: 1, hint: "" },
   motion_link: { key: "ratio", label: "", value: 1, hint: "" },
@@ -219,8 +223,17 @@ export function RelationPopover({ compact, disabledReason, mates, onCreate, cam 
   const belt = kind === "belt";
   const isCam = kind === "cam";
   const isLink = kind === "motion_link";
+  const isPlanetary = kind === "planetary";
+  const isCycloidal = kind === "cycloidal";
   const [anim, setAnim] = useState("");
   const [phase, setPhase] = useState<number | null>(0);
+  const [sunTeeth, setSunTeeth] = useState<number | null>(18);
+  const [ringTeeth, setRingTeeth] = useState<number | null>(54);
+  const [planetTeeth, setPlanetTeeth] = useState<number | null>(null);
+  const [ringMate, setRingMate] = useState("__held");
+  const [pins, setPins] = useState<number | null>(11);
+  const [lobes, setLobes] = useState<number | null>(10);
+  const [discMate, setDiscMate] = useState("__none");
   const sketches = isCam && a && cam ? cam.sketches(a) : [];
   const button = <ToolbarButton label="Relation" icon={RelationGear} compact={compact} caret stopKey="relation" description="Link the motion of two mates" {...offWhen(disabledReason)} />;
   if (disabledReason != null) return button;
@@ -232,7 +245,16 @@ export function RelationPopover({ compact, disabledReason, mates, onCreate, cam 
     : rocker && !(arm && arm > 0) ? "Enter the rocker's arm length" : null;
   const linkReason = !isLink ? null : !a ? "Choose the driving joint" : !b || b === a ? "Choose the joint that follows" : !anim ? "Choose a saved animation with both joints in it" : null;
   const genevaReason = !isGeneva ? null : (value == null || !Number.isInteger(value) || value < 3) ? "Enter 3 or more slots" : !a ? "Choose the driving crank (A)" : !b || b === a ? "Choose the Geneva wheel (B)" : null;
-  const reason = isLink ? linkReason : isCam ? camReason : isGeneva ? genevaReason : belt && !beltRatio ? "Enter both pulleys' tooth counts" : !belt && (value == null || value === 0) ? "Enter a value other than 0" : !a ? "Choose the driving mate" : needsB && (!b || b === a) ? "Choose a second, different mate" : null;
+  const planetaryReason = !isPlanetary ? null
+    : !a ? "Choose the sun mate (A)" : !b || b === a ? "Choose the carrier mate (B)"
+    : sunTeeth == null || !Number.isInteger(sunTeeth) || sunTeeth < 4 ? "Enter at least 4 sun teeth"
+    : ringTeeth == null || !Number.isInteger(ringTeeth) || ringTeeth < 8 ? "Enter at least 8 ring teeth" : null;
+  const cycloidalReason = !isCycloidal ? null
+    : !a ? "Choose the input eccentric mate (A)" : !b || b === a ? "Choose the output flange mate (B)"
+    : pins == null || !Number.isInteger(pins) || pins < 3 ? "Enter at least 3 pins"
+    : lobes == null || !Number.isInteger(lobes) || lobes < 2 ? "Enter at least 2 lobes"
+    : pins <= lobes ? "Pins must exceed lobes" : null;
+  const reason = isLink ? linkReason : isCam ? camReason : isGeneva ? genevaReason : isPlanetary ? planetaryReason : isCycloidal ? cycloidalReason : belt && !beltRatio ? "Enter both pulleys' tooth counts" : !belt && (value == null || value === 0) ? "Enter a value other than 0" : !a ? "Choose the driving mate" : needsB && (!b || b === a) ? "Choose a second, different mate" : null;
   const submit = () => {
     if (reason) return;
     if (isLink && cam) {
@@ -245,13 +267,28 @@ export function RelationPopover({ compact, disabledReason, mates, onCreate, cam 
       setOpen(false);
       return;
     }
+    const ring = ringMate && ringMate !== "__held" ? ringMate : "";
+    const disc = discMate && discMate !== "__none" ? discMate : "";
     onCreate(
       belt ? { type: "belt", ratio: beltRatio!, teeth: [teeth[0]!, teeth[1]!] }
+        : isPlanetary ? {
+          type: "planetary",
+          sun_teeth: Math.round(sunTeeth!),
+          ring_teeth: Math.round(ringTeeth!),
+          ...(ring ? { ring } : {}),
+          ...(planetTeeth && planetTeeth > 0 ? { planet_teeth: Math.round(planetTeeth) } : {}),
+        }
+        : isCycloidal ? {
+          type: "cycloidal",
+          pins: Math.round(pins!),
+          lobes: Math.round(lobes!),
+          ...(disc ? { disc } : {}),
+        }
         : isGeneva ? { type: "geneva", slots: Math.round(value!), ...(phase ? { phase } : {}) }
         : { type: kind, [field.key]: value! },
       a,
       needsB ? b : undefined,
-      (kind === "gear" || belt || isGeneva) && opposite,
+      (kind === "gear" || belt || isGeneva || isCycloidal) && opposite,
     );
     setOpen(false);
   };
@@ -271,11 +308,11 @@ export function RelationPopover({ compact, disabledReason, mates, onCreate, cam 
           <Select size={28} value={kind} options={RELATION_KINDS.filter((k) => (k.id !== "cam" && k.id !== "motion_link") || cam).map((k) => ({ value: k.id, label: k.label, icon: k.icon }))}
             onValueChange={(k) => { setKind(k); setValue(RELATION_FIELD[k].value); setOpposite(k === "gear" || k === "geneva"); }} />
         </Field>
-        <Field label={isCam ? "Turns the cam (revolute)" : needsB ? "Driving mate (A)" : "Mate"}>
+        <Field label={isCam ? "Turns the cam (revolute)" : isPlanetary ? "Sun mate (A)" : isCycloidal ? "Input eccentric mate (A)" : needsB ? "Driving mate (A)" : "Mate"}>
           <Select size={28} value={a} options={isCam ? options.filter((o) => mates.find((m) => m.id === o.value)?.kind !== "slider") : options} onValueChange={(v) => { setA(v); setSketch(""); }} placeholder={phrase("Choose a mate")} />
         </Field>
         {needsB && (
-          <Field label={isCam ? "Follower's joint" : "Driven mate (B)"} hint={isCam ? (rocker ? "A revolute parallel to the cam's axis" : "A slider through the cam's axis") : undefined}>
+          <Field label={isCam ? "Follower's joint" : isPlanetary ? "Carrier mate (B)" : isCycloidal ? "Output flange mate (B)" : "Driven mate (B)"} hint={isCam ? (rocker ? "A revolute parallel to the cam's axis" : "A slider through the cam's axis") : undefined}>
             <Select size={28} value={b} options={options} onValueChange={setB} placeholder={phrase("Choose a mate")} />
           </Field>
         )}
@@ -309,6 +346,37 @@ export function RelationPopover({ compact, disabledReason, mates, onCreate, cam 
               <NumberInput size={28} integer min={1} value={teeth[1] ?? ""} onChange={(_t, v) => setTeeth([teeth[0], v])} />
             </Field>
           </div>
+        ) : isPlanetary ? (
+          <>
+            <Field label="Ring mate" hint="Optional; held fixed when omitted">
+              <Select size={28} value={ringMate} options={[{ value: "__held", label: "Held (fixed)" }, ...options]} onValueChange={setRingMate} />
+            </Field>
+            <div className="dt-popover-pair">
+              <Field label="Sun teeth">
+                <NumberInput size={28} autoFocus integer min={4} value={sunTeeth ?? ""} onChange={(_t, v) => setSunTeeth(v)} />
+              </Field>
+              <Field label="Ring teeth">
+                <NumberInput size={28} integer min={8} value={ringTeeth ?? ""} onChange={(_t, v) => setRingTeeth(v)} />
+              </Field>
+            </div>
+            <Field label="Planet teeth" hint="Optional">
+              <NumberInput size={28} integer min={4} value={planetTeeth ?? ""} placeholder={phrase("Optional")} onChange={(_t, v) => setPlanetTeeth(v)} />
+            </Field>
+          </>
+        ) : isCycloidal ? (
+          <>
+            <Field label="Disc mate" hint="Optional eccentric disc revolute">
+              <Select size={28} value={discMate} options={[{ value: "__none", label: "None" }, ...options]} onValueChange={setDiscMate} />
+            </Field>
+            <div className="dt-popover-pair">
+              <Field label="Pins">
+                <NumberInput size={28} autoFocus integer min={3} value={pins ?? ""} onChange={(_t, v) => setPins(v)} />
+              </Field>
+              <Field label="Lobes">
+                <NumberInput size={28} integer min={2} value={lobes ?? ""} onChange={(_t, v) => setLobes(v)} />
+              </Field>
+            </div>
+          </>
         ) : isGeneva ? (
           <div className="dt-popover-pair">
             <Field label={field.label} hint={field.hint}>
@@ -323,9 +391,9 @@ export function RelationPopover({ compact, disabledReason, mates, onCreate, cam 
             <NumberInput size={28} autoFocus value={value ?? ""} unit={field.unit} step={field.unit ? 0.5 : 0.1} onChange={(_t, v) => setValue(v)} />
           </Field>
         )}
-        {(kind === "gear" || belt || isGeneva) && (
+        {(kind === "gear" || belt || isGeneva || isCycloidal) && (
           <Checkbox checked={opposite} onCheckedChange={setOpposite} label="Turn the opposite way"
-            description={belt ? "Off for an open belt or a chain; on for a crossed belt" : isGeneva ? "On for an external Geneva drive (pin wheel and slotted wheel counter-rotate during indexing)" : "On for gears in mesh; off for an internal (ring) gear"} />
+            description={belt ? "Off for an open belt or a chain; on for a crossed belt" : isGeneva ? "On for an external Geneva drive (pin wheel and slotted wheel counter-rotate during indexing)" : isCycloidal ? "On flips the output direction of the cycloidal stage" : "On for gears in mesh; off for an internal (ring) gear"} />
         )}
         <div className="dt-popover-actions">
           <Button size="md" variant="ghost" type="button" onClick={() => setOpen(false)}>{phrase("Cancel")}</Button>

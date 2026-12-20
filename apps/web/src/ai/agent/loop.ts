@@ -170,6 +170,9 @@ const TITLES: Record<string, string> = {
   run_command: "Run a command",
   open_tab: "Open tab",
   work_in_component: "Switch component",
+  read_canvas: "Read canvas",
+  annotate_canvas: "Annotate canvas",
+  link_canvas_to_cad: "Link canvas to CAD",
   [SCHEMA_TOOL]: "Look up a tool",
 };
 
@@ -240,6 +243,8 @@ export interface AgentWorkspace {
   system: string;
   /** The user's message as the model reads it: their words and the context. */
   context(prompt: string): string;
+  /** Optional extra multimodal content parts (e.g. an annotated Canvas PNG snapshot) attached to the user turn. */
+  contextParts?(prompt: string): Promise<ContentPart[] | null> | ContentPart[] | null;
   toolset: Pick<Toolset, "functions" | "run" | "isMutating">;
   /** The tools every request declares in full when the toolset is split (tiers.ts); the Assistant's own set otherwise. */
   coreTools?: ReadonlySet<string>;
@@ -321,6 +326,8 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
   const titleOf = (name: string) => ws.stepTitle?.(name) ?? stepTitle(name);
   const steps: Step[] = [];
   const userText = ws.context(o.prompt);
+  const ctxParts = (await ws.contextParts?.(o.prompt)) ?? [];
+  const allParts = [...ctxParts, ...(o.attachments ?? [])];
   // Every step of this message carries it: a guest's limit counts messages, not steps.
   const requestId = globalThis.crypto?.randomUUID?.() ?? `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   // The common tools in full and the rest listed by name: every step resends the declared list.
@@ -332,7 +339,7 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
   const messages: LlmMessage[] = [
     { role: "system", content: tiers.catalogue ? `${ws.system}\n\n${tiers.catalogue}` : ws.system },
     ...o.history.map((m) => ({ role: m.role, content: m.content })),
-    { role: "user", content: o.attachments?.length ? [{ type: "text", text: userText }, ...o.attachments] : userText },
+    { role: "user", content: allParts.length ? [{ type: "text", text: userText }, ...allParts] : userText },
   ];
   // This request's own message: trimming never touches it or the system prompt.
   let mine = messages.length - 1;

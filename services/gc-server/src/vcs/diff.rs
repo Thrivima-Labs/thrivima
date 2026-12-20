@@ -157,6 +157,7 @@ pub fn tab_type(k: &TabKind) -> &'static str {
         TabKind::Bom(_) => "bom",
         TabKind::Cam(_) => "cam",
         TabKind::Sim(_) => "sim",
+        TabKind::Canvas(_) => "canvas",
     }
 }
 
@@ -225,7 +226,8 @@ pub fn diff(from: &Document, to: &Document) -> DocDiff {
             | (TabKind::Drawing(a), TabKind::Drawing(b))
             | (TabKind::Bom(a), TabKind::Bom(b))
             | (TabKind::Cam(a), TabKind::Cam(b))
-            | (TabKind::Sim(a), TabKind::Sim(b)) => {
+            | (TabKind::Sim(a), TabKind::Sim(b))
+            | (TabKind::Canvas(a), TabKind::Canvas(b)) => {
                 diff_entries(&mut d, n, &a.collections, &b.collections)
             }
             (TabKind::Scad(a), TabKind::Scad(b)) if a.source != b.source => {
@@ -453,7 +455,8 @@ pub fn ops_between(from: &Document, to: &Document) -> Vec<Op> {
             | (TabKind::Drawing(a), TabKind::Drawing(b))
             | (TabKind::Bom(a), TabKind::Bom(b))
             | (TabKind::Cam(a), TabKind::Cam(b))
-            | (TabKind::Sim(a), TabKind::Sim(b)) => data_ops(&mut ops, id, a, b),
+            | (TabKind::Sim(a), TabKind::Sim(b))
+            | (TabKind::Canvas(a), TabKind::Canvas(b)) => data_ops(&mut ops, id, a, b),
             _ => {}
         }
     }

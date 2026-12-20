@@ -51,12 +51,46 @@ export interface Mate {
   b: string;
   offset: Vec3;
   angle_offset: number;
+  /** Extra Euler rotation [rx, ry, rz] (deg) of A' in a's frame, applied as Rx*Ry*Rz before flip. */
+  rotation_offset?: Vec3;
   flip: boolean;
   limits: MateLimit[];
   suppressed: boolean;
 }
-export interface Relation { id: string; kind: { type: string; ratio?: number; distance_per_rev?: number; pitch?: number; teeth?: [number, number]; slots?: number; crank_ratio?: number; phase?: number; offset?: number }; mate_a: string; mate_b?: string; reverse?: boolean }
-export interface ExplodeStepEntry { id: string; instances: string[]; translate: Vec3; order?: string }
+export interface Relation {
+  id: string;
+  kind: {
+    type: string;
+    ratio?: number;
+    distance_per_rev?: number;
+    pitch?: number;
+    teeth?: [number, number];
+    slots?: number;
+    crank_ratio?: number;
+    phase?: number;
+    offset?: number;
+    sun_teeth?: number;
+    ring_teeth?: number;
+    ring?: string;
+    planet_teeth?: number;
+    planets?: string[];
+    pins?: number;
+    lobes?: number;
+    disc?: string;
+  };
+  mate_a: string;
+  mate_b?: string;
+  reverse?: boolean;
+}
+export interface ExplodeStepEntry {
+  id: string;
+  instances: string[];
+  translate: Vec3;
+  order?: string;
+  rotate_axis?: Vec3;
+  rotate_angle?: number;
+  rotate_origin?: Vec3;
+}
 export type SolveStatus = "under_constrained" | "fully_constrained" | "over_constrained" | "conflicting" | "solved" | "error";
 export interface MateResult { id: string; status: "satisfied" | "unsatisfied" | "redundant" | "suppressed" | "invalid"; values?: { dof: Dof; value: number }[]; at_limit?: Dof[]; message?: string }
 export interface SolveResult {
@@ -215,7 +249,7 @@ export function copyName(base: string, existing: readonly string[]): string {
 
 export type MateKind =
   | "fastened" | "revolute" | "slider" | "cylindrical" | "pin_slot" | "planar" | "ball" | "parallel"
-  | "universal" | "tangent" | "coincident" | "concentric" | "distance" | "angle" | "perpendicular" | "width";
+  | "universal" | "tangent" | "coincident" | "concentric" | "distance" | "angle" | "perpendicular" | "width" | "lock";
 export type Dof = "tx" | "ty" | "tz" | "rx" | "ry" | "rz";
 
 export interface MateKindInfo {
@@ -247,12 +281,25 @@ export const MATE_KINDS: readonly MateKindInfo[] = [
   { id: "angle", label: "Angle", description: "Holds an angle between the axes", icon: MateAngle, free: ["tx", "ty", "tz", "ry", "rz"], common: false },
   { id: "perpendicular", label: "Perpendicular", description: "Keeps the axes at right angles", icon: MatePerpendicular, free: ["tx", "ty", "tz", "ry", "rz"], common: false },
   { id: "width", label: "Width", description: "Centres a part between two faces", icon: MateWidth, free: ["tx", "ty", "rx", "ry", "rz"], common: false },
+  { id: "lock", label: "Lock", description: "Locks the parts together where they sit", icon: MateFastened, free: [], common: false },
 ];
 
 export const mateKindInfo = (id: string): MateKindInfo => MATE_KINDS.find((k) => k.id === id) ?? MATE_KINDS[0];
 
 /** Mates whose value can be driven to animate them (gc-assembly `measurable_dofs`, rotation or slide first). */
-export const ANIMATABLE: ReadonlySet<string> = new Set(["revolute", "slider", "cylindrical", "pin_slot"]);
+export const ANIMATABLE: ReadonlySet<string> = new Set(["revolute", "slider", "cylindrical", "pin_slot", "concentric", "planar", "parallel", "tangent"]);
+
+/** All measurable/limitable DOFs per mate kind (mirrors gc-assembly `MateKind::measurable_dofs`). */
+export const MEASURABLE_DOFS: Partial<Record<MateKind, readonly Dof[]>> = {
+  revolute: ["rz"],
+  slider: ["tz"],
+  cylindrical: ["tz", "rz"],
+  concentric: ["tz", "rz"],
+  pin_slot: ["rz", "tx"],
+  planar: ["tx", "ty", "rz"],
+  parallel: ["tx", "ty", "tz", "rz"],
+  tangent: ["tx", "ty"],
+};
 
 /** "1 rotation left", "1 slide and 1 rotation left", "Nothing moves". */
 export function freedomText(free: readonly Dof[]): string {

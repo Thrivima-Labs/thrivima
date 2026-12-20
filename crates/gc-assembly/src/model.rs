@@ -298,6 +298,10 @@ pub struct Limit {
     pub max: Option<f64>,
 }
 
+fn is_zero3(v: &[f64; 3]) -> bool {
+    v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Mate {
     pub id: String,
@@ -317,6 +321,10 @@ pub struct Mate {
     /// Rotation of A' about a's z (deg). For `Angle` this is the angle between z axes.
     #[serde(default)]
     pub angle_offset: f64,
+    /// Extra Euler rotation of A' in a's frame: [rx, ry, rz] (degrees),
+    /// applied as Rx(rx) * Ry(ry) * Rz(rz + angle_offset). Omitted when zero.
+    #[serde(default, skip_serializing_if = "is_zero3")]
+    pub rotation_offset: [f64; 3],
     /// Flip the primary (z) axis: A' is rotated 180° about its x axis.
     #[serde(default)]
     pub flip: bool,
@@ -324,6 +332,36 @@ pub struct Mate {
     pub limits: Vec<Limit>,
     #[serde(default)]
     pub suppressed: bool,
+}
+
+impl Mate {
+    /// Rigid frame mapping connector `a` to mate frame A':
+    /// translate by `offset` [x, y, z] (mm), then Rx(rx) * Ry(ry) * Rz(rz), then Flip (Rx 180°).
+    /// For `MateKind::Angle`, `angle_offset` is the target angle between Z axes, not an Rz pre-rotation.
+    pub fn offset_frame(&self) -> crate::math::Frame {
+        use crate::math::{rot_x, rot_y, rot_z, Frame, V3};
+        let mut off = Frame::translation(V3::from(self.offset));
+        let rx = self.rotation_offset[0].to_radians();
+        let ry = self.rotation_offset[1].to_radians();
+        let rz = if self.kind == MateKind::Angle {
+            self.rotation_offset[2].to_radians()
+        } else {
+            (self.angle_offset + self.rotation_offset[2]).to_radians()
+        };
+        if rx != 0.0 {
+            off = off.mul(&Frame::rotation(rot_x(rx)));
+        }
+        if ry != 0.0 {
+            off = off.mul(&Frame::rotation(rot_y(ry)));
+        }
+        if rz != 0.0 {
+            off = off.mul(&Frame::rotation(rot_z(rz)));
+        }
+        if self.flip {
+            off = off.mul(&Frame::rotation(rot_x(std::f64::consts::PI)));
+        }
+        off
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -617,6 +617,7 @@ export function createDocEngine(host: DocHost): DocEngine {
       ...(m.suppressed ? { suppressed: true } : {}),
       ...(m.flip ? { flip: true } : {}),
       ...(m.angle_offset ? { angle: m.angle_offset } : {}),
+      ...(m.rotation_offset?.some((v) => v) ? { rotation: m.rotation_offset } : {}),
       ...(m.offset?.some((v) => v) ? { offset: m.offset } : {}),
       ...(mr ? { status: mr.status, ...(mr.values?.length ? { values: Object.fromEntries(mr.values.map((v) => [v.dof, r3(v.value)])) } : {}), ...(mr.message ? { message: mr.message } : {}) } : {}),
     };
@@ -1023,7 +1024,9 @@ export function createDocEngine(host: DocHost): DocEngine {
                   ? { sheets: Object.keys(c.sheets ?? {}).length }
                   : t.kind.type === "sim"
                     ? { props: Object.keys(c[SIM_COLLECTIONS.props] ?? {}).length, programs: Object.keys(c[SIM_COLLECTIONS.programs] ?? {}).length, runs: Object.keys(c[SIM_COLLECTIONS.runs] ?? {}).length }
-                    : {};
+                    : t.kind.type === "canvas"
+                      ? { items: Object.keys(c.items ?? {}).length }
+                      : {};
             // The view state an agent cannot see otherwise: a section on means some of the model is cut away on screen.
             const sec = t.kind.type === "part_studio" || t.kind.type === "assembly" ? activeSection(t) : null;
             const section = sec?.on ? { section: { on: true, removes_along: sectionPlane(sec).normal, constant: Math.round(sectionPlane(sec).constant * 1e4) / 1e4, scope: sec.scope.kind === "all" ? "all" : sec.scope.bodies } } : {};
@@ -1034,9 +1037,9 @@ export function createDocEngine(host: DocHost): DocEngine {
     },
     {
       name: "create_tab",
-      description: "Add a tab: a Component (then model in it with create_sketch and the add_<kind> tools, passing tab), an Assembly, a BOM (of an assembly), an OpenSCAD tab, a Simulation tab (create_sim binds & configures one), or an empty Drawing (create_drawing makes one with views). Goes at the end, or after another tab.",
+      description: "Add a tab: a Component (then model in it with create_sketch and the add_<kind> tools, passing tab), an Assembly, a BOM (of an assembly), an OpenSCAD tab, a Simulation tab (create_sim binds & configures one), a Canvas ideation board, or an empty Drawing (create_drawing makes one with views). Goes at the end, or after another tab.",
       parameters: obj({
-        type: { type: "string", enum: ["part_studio", "assembly", "drawing", "bom", "scad", "sim"], description: "What kind of tab" },
+        type: { type: "string", enum: ["part_studio", "assembly", "drawing", "bom", "scad", "sim", "canvas"], description: "What kind of tab" },
         name: str("Tab name; default like \"Component 2\""),
         after: str("Put it after this tab (id or name)"),
         assembly: str("For a BOM or Simulation: the assembly it uses (default the first)"),
@@ -1046,7 +1049,7 @@ export function createDocEngine(host: DocHost): DocEngine {
         const doc = host.doc();
         const type = String(args.type);
         const tabs = orderedTabs(doc);
-        const label = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "BOM", scad: "OpenSCAD", sim: "Simulation" }[type] ?? type;
+        const label = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "BOM", scad: "OpenSCAD", sim: "Simulation", canvas: "Canvas" }[type] ?? type;
         const name = typeof args.name === "string" && args.name.trim() ? args.name.trim() : nextName(label, tabs.map((t) => t.name));
         if (tabs.some((t) => t.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: `There is already a tab named ${show(name)}; pick another name or use that tab.` };
         let order: string;
@@ -1073,8 +1076,8 @@ export function createDocEngine(host: DocHost): DocEngine {
           } else {
             kind = { type: "sim", collections: {} };
           }
-        } else kind = { type: type as "assembly" | "drawing", collections: {} };
-        const id = nowId(host, type === "part_studio" ? "ps" : type.slice(0, 3));
+        } else kind = { type: type as "assembly" | "drawing" | "canvas", collections: {} };
+        const id = nowId(host, type === "part_studio" ? "ps" : type === "canvas" ? "cv" : type.slice(0, 3));
         return commit({ op: "create_tab", tab: { id, name, order, kind } }, `Added ${label} ${name}`, { tab: { id, name, type } });
       },
     },
@@ -1456,6 +1459,7 @@ export function createDocEngine(host: DocHost): DocEngine {
         name: str('Name; default like "Revolute 1"'),
         offset: { type: ["number", "array"], description: "Offset of b from a along a's Z (mm), or [x, y, z] in a's frame; for distance, the distance" },
         angle: { type: "number", description: "Rotation of b about a's Z (deg); for angle, the angle between the Z axes" },
+        rotation: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Euler rotation [rx, ry, rz] (deg) of A' in a's frame" },
         flip: { type: "boolean", description: "Turn b over (reverse the primary axis)" },
         as_built: { type: "boolean", description: "Keep the parts where they are (parts modelled in place, a robot's links): b's connector is put on a's (still attached to b's own face or edge, so it follows design changes), nothing moves and the joint reads 0 here. The app's \"as built\" mate. No offset, angle or flip" },
         limits: { anyOf: [LIMIT_SCHEMA, { type: "array", items: LIMIT_SCHEMA }], description: "Motion limits, e.g. { min: -170, max: 170 } for a revolute's rotation in degrees" },
@@ -1535,11 +1539,16 @@ export function createDocEngine(host: DocHost): DocEngine {
         const off = args.offset == null ? [0, 0, 0] : typeof args.offset === "number" ? [0, 0, args.offset] : (args.offset as number[]);
         if (off.length !== 3) return { ok: false, error: "offset: a number (along Z) or [x, y, z]" };
         const id = nowId(host, "m");
+        const rotArg = Array.isArray(args.rotation) && args.rotation.length === 3 ? (args.rotation as Vec3) : undefined;
+        const rotOff: Vec3 | undefined = rotArg
+          ? [rotArg[0], rotArg[1], kind === "angle" ? rotArg[2] : 0]
+          : undefined;
+        const angOff = typeof args.angle === "number" ? args.angle : (kind !== "angle" && rotArg ? rotArg[2] : 0);
         const mate: Mate = {
           id, kind,
           name: typeof args.name === "string" && args.name.trim() ? args.name.trim() : nextName(info.label, Object.values(d.mates).map((m) => m.name)),
           a: ca.id, b: cb.id, ...(ends[2] ? { c: ends[2].id } : {}),
-          offset: off as Vec3, angle_offset: typeof args.angle === "number" ? args.angle : 0, flip: args.flip === true, limits: lim.limits, suppressed: false,
+          offset: off as Vec3, angle_offset: angOff, ...(rotOff?.some((v) => v) ? { rotation_offset: rotOff } : {}), flip: args.flip === true, limits: lim.limits, suppressed: false,
         };
         const connectors = { ...d.connectors, ...Object.fromEntries(fresh.map((c) => [c.id, c])) };
         let d2: AssemblyData = { ...d, connectors, mates: { ...d.mates, [id]: mate } };
@@ -1581,6 +1590,7 @@ export function createDocEngine(host: DocHost): DocEngine {
         name: str("New name"),
         offset: { type: ["number", "array"], description: "Along a's Z (mm) or [x, y, z]" },
         angle: { type: "number", description: "Degrees" },
+        rotation: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Euler rotation [rx, ry, rz] (deg) of A' in a's frame" },
         flip: { type: "boolean" },
         limits: { anyOf: [LIMIT_SCHEMA, { type: "array", items: LIMIT_SCHEMA }, { type: "null" }], description: "New limits, or null to clear" },
         suppressed: { type: "boolean" },
@@ -1595,6 +1605,15 @@ export function createDocEngine(host: DocHost): DocEngine {
         if (typeof args.name === "string" && args.name.trim()) next.name = args.name.trim();
         if (args.offset != null) next.offset = (typeof args.offset === "number" ? [0, 0, args.offset] : args.offset) as Vec3;
         if (typeof args.angle === "number") next.angle_offset = args.angle;
+        if (Array.isArray(args.rotation) && args.rotation.length === 3) {
+          const [rx, ry, rz] = args.rotation as Vec3;
+          if (m.kind === "angle") next.rotation_offset = [rx, ry, rz];
+          else {
+            next.rotation_offset = [rx, ry, 0];
+            if (typeof args.angle !== "number") next.angle_offset = rz;
+          }
+          if (!next.rotation_offset.some((v) => v)) delete next.rotation_offset;
+        }
         if (typeof args.flip === "boolean") next.flip = args.flip;
         if (typeof args.suppressed === "boolean") next.suppressed = args.suppressed;
         if (args.limits !== undefined) {

@@ -257,23 +257,46 @@ impl Regen {
         if let Some(c) = &c {
             connectors.push(conn("c", "stay", c.o, perpendicular(&c.z), c.z));
         }
-        let (offset, angle) = match kind {
-            MateKind::Distance => ([0.0, 0.0, p.length("distance").map_err(super::perr)?], 0.0),
+        let opt_len = |k: &str| -> R<f64> {
+            if f.params.contains_key(k) {
+                p.length(k).map_err(super::perr)
+            } else {
+                Ok(0.0)
+            }
+        };
+        let opt_ang = |k: &str| -> R<f64> {
+            if f.params.contains_key(k) {
+                p.angle(k).map_err(super::perr)
+            } else {
+                Ok(0.0)
+            }
+        };
+        let ox = opt_len("offset_x")?;
+        let oy = opt_len("offset_y")?;
+        let ax = opt_ang("angle_x")?;
+        let ay = opt_ang("angle_y")?;
+        let (offset, angle, rotation_offset) = match kind {
+            MateKind::Distance => (
+                [ox, oy, p.length("distance").map_err(super::perr)?],
+                0.0,
+                [ax, ay, 0.0],
+            ),
             _ => (
                 [
-                    0.0,
-                    0.0,
-                    if has_offset(kind) {
-                        p.length("offset").map_err(super::perr)?
+                    ox,
+                    oy,
+                    if has_offset(kind) || f.params.contains_key("offset") {
+                        opt_len("offset")?
                     } else {
                         0.0
                     },
                 ],
-                if has_angle(kind) {
-                    p.angle("angle").map_err(super::perr)?
+                if has_angle(kind) || f.params.contains_key("angle") {
+                    opt_ang("angle")?
                 } else {
                     0.0
                 },
+                [ax, ay, 0.0],
             ),
         };
         let mate = Mate {
@@ -286,6 +309,7 @@ impl Regen {
             c: width.then(|| "c".into()),
             offset,
             angle_offset: angle,
+            rotation_offset,
             flip: false,
             limits: vec![],
             suppressed: false,

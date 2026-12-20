@@ -16,6 +16,10 @@ const KIND_ALIASES: Record<string, string> = {
   simulation: "sim",
   physics: "sim",
   mujoco: "sim",
+  canvas: "canvas",
+  sketchpad: "canvas",
+  whiteboard: "canvas",
+  board: "canvas",
   assembly: "assembly",
   asm: "assembly",
   drawing: "drawing",
@@ -52,14 +56,14 @@ export function openTabTool({ doc, currentTabId, openTab, after, onCommit, onSel
   return {
     name: "open_tab",
     description:
-      "Switch the app to another tab in this document (Component, Assembly, Simulation, Drawing, BOM, Manufacture, or OpenSCAD) by id, name, or tab kind (e.g. 'Simulation', 'Assembly', 'Wrist_Roll_08c').",
+      "Switch the app to another tab in this document (Component, Assembly, Simulation, Canvas, Drawing, BOM, Manufacture, or OpenSCAD) by id, name, or tab kind (e.g. 'Simulation', 'Canvas', 'Assembly', 'Wrist_Roll_08c').",
     parameters: {
       type: "object",
       properties: {
         tab: {
           type: "string",
           minLength: 1,
-          description: "Tab id, tab name, substring of name, or tab kind ('Simulation', 'Assembly', 'Drawing', 'BOM', 'Manufacture', 'OpenSCAD', 'Component')",
+          description: "Tab id, tab name, substring of name, or tab kind ('Simulation', 'Canvas', 'Assembly', 'Drawing', 'BOM', 'Manufacture', 'OpenSCAD', 'Component')",
         },
       },
       required: ["tab"],

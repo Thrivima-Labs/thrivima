@@ -108,7 +108,11 @@ const FIRST_LOAD_BUDGET = 3 * MiB;
 //   3. gc_wasm is 2,087,325 B against its hard 2 MiB cap (tools/build-wasm.mjs,
 //      CLAUDE.md): about 30 KB of room. Plan what moves to an on-demand module
 //      before the next kernel feature lands, because that cap cannot be raised.
-const LAZY_BUDGET = 2.98 * MiB;
+// 2026-12-20, user-approved raise: 2.98 -> 3.05 MiB for the zero-dependency
+// Canvas ideation Studio + Sketch-to-CAD AI workspace (~20.7 KiB gzipped on
+// demand) and 6-DOF Mate offsets/rotations/multi-DOF limits (~1 KiB gzipped).
+// First load stays unchanged at 1.84 MiB of 3.00 MiB.
+const LAZY_BUDGET = 3.05 * MiB;
 // The admin console (/admin, src/admin/) is a separate app for Thrivima staff:
 // no CAD route reaches it and no user downloads it, yet its 42 KiB counted in
 // the lazy total above. Counted on its own from the 2026-11-29 merge train, at

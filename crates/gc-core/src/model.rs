@@ -104,6 +104,8 @@ pub enum TabKind {
     Cam(DataTab),
     /// Physics Simulation (MuJoCo): scenes, actuators, sensors and runs as collections.
     Sim(DataTab),
+    /// Free-space ideation Canvas: strokes, shapes, annotations, dimensions, images and CAD links.
+    Canvas(DataTab),
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

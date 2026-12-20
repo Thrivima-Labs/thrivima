@@ -222,7 +222,7 @@ export default function IconsSection() {
           {(Object.keys(ELEMENT_KIND_ICONS) as (keyof typeof ELEMENT_KIND_ICONS)[]).map((k, i) => (
             <span key={k} role="tab" aria-selected={i === 0} className="ui-icons-tab">
               <Icon icon={ELEMENT_KIND_ICONS[k]} size={16} />
-              {{ part_studio: "Component 1", assembly: "Assembly 1", drawing: "Drawing 1", bom: "BOM", scad: "main.scad", cam: "Manufacture 1", sim: "Simulation 1" }[k]}
+              {{ part_studio: "Component 1", assembly: "Assembly 1", drawing: "Drawing 1", bom: "BOM", scad: "main.scad", cam: "Manufacture 1", sim: "Simulation 1", canvas: "Canvas 1" }[k]}
             </span>
           ))}
         </div>

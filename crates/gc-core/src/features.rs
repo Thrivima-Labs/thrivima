@@ -273,6 +273,9 @@ pub fn catalog() -> Vec<FeatureDef> {
                 p("symmetric", "Symmetric", ParamKind::Bool, ParamValue::Bool(false)).when("end", &["blind"]),
                 p("angle2", "Angle 2", ParamKind::Angle, expr("90 deg")).when("end", &["two_directions"]),
                 p("up_to", "Up to", refs(Select::Connector, 1, Some(1)), empty_refs()).when("end", &["up_to"]),
+                p("merge_scope", "Merge with", refs(Select::Bodies, 0, None), empty_refs())
+                    .when("operation", &["add", "remove", "intersect"])
+                    .help("Empty = all bodies."),
             ]),
         },
         FeatureDef {
@@ -288,6 +291,9 @@ pub fn catalog() -> Vec<FeatureDef> {
                 p("keep_orientation", "Keep profile orientation", ParamKind::Bool, ParamValue::Bool(false)),
                 p("twist", "Twist", ParamKind::Angle, expr("0 deg")),
                 p("scale", "End scale", ParamKind::Scalar, expr("1")),
+                p("merge_scope", "Merge with", refs(Select::Bodies, 0, None), empty_refs())
+                    .when("operation", &["add", "remove", "intersect"])
+                    .help("Empty = all bodies."),
             ]),
         },
         FeatureDef {
@@ -303,6 +309,9 @@ pub fn catalog() -> Vec<FeatureDef> {
                 p("ruled", "Ruled (straight) sides", ParamKind::Bool, ParamValue::Bool(false)),
                 p("continuity", "Continuity at sections", opts(LOFT_CONTINUITY), choice("auto")).help(LOFT_CONTINUITY_HELP),
                 p("joints", "Per section", ParamKind::Text, ParamValue::Text(String::new())).help(LOFT_JOINTS_HELP),
+                p("merge_scope", "Merge with", refs(Select::Bodies, 0, None), empty_refs())
+                    .when("operation", &["add", "remove", "intersect"])
+                    .help("Empty = all bodies."),
             ]),
         },
         FeatureDef {
@@ -563,12 +572,20 @@ pub fn catalog() -> Vec<FeatureDef> {
                 p("third", "Second face", refs(Select::Connector, 1, Some(1)), empty_refs())
                     .when("type", &["width"]),
                 p("flip", "Flip", ParamKind::Bool, ParamValue::Bool(false)),
-                p("offset", "Offset", ParamKind::Length, expr("0 mm"))
-                    .when("type", &["fastened", "revolute", "planar", "ball", "universal", "tangent", "coincident", "pin_slot"]),
+                p("offset_x", "Offset X", ParamKind::Length, expr("0 mm"))
+                    .when("type", &["fastened", "revolute", "slider", "cylindrical", "planar", "ball", "universal", "tangent", "coincident", "concentric", "pin_slot", "distance"]),
+                p("offset_y", "Offset Y", ParamKind::Length, expr("0 mm"))
+                    .when("type", &["fastened", "revolute", "slider", "cylindrical", "planar", "ball", "universal", "tangent", "coincident", "concentric", "pin_slot", "distance"]),
+                p("offset", "Offset Z", ParamKind::Length, expr("0 mm"))
+                    .when("type", &["fastened", "revolute", "slider", "cylindrical", "planar", "ball", "universal", "tangent", "coincident", "concentric", "pin_slot", "distance"]),
                 p("distance", "Distance", ParamKind::Length, expr("10 mm"))
                     .when("type", &["distance"]),
+                p("angle_x", "Rotate X", ParamKind::Angle, expr("0 deg"))
+                    .when("type", &["fastened", "revolute", "slider", "cylindrical", "planar", "ball", "universal", "tangent", "coincident", "concentric", "pin_slot", "angle"]),
+                p("angle_y", "Rotate Y", ParamKind::Angle, expr("0 deg"))
+                    .when("type", &["fastened", "revolute", "slider", "cylindrical", "planar", "ball", "universal", "tangent", "coincident", "concentric", "pin_slot", "angle"]),
                 p("angle", "Angle", ParamKind::Angle, expr("0 deg"))
-                    .when("type", &["fastened", "slider", "universal", "angle"]),
+                    .when("type", &["fastened", "revolute", "slider", "cylindrical", "planar", "ball", "universal", "tangent", "coincident", "concentric", "pin_slot", "angle"]),
                 p("turn", "Turn", ParamKind::Angle, expr("0 deg"))
                     .when("type", &["revolute", "cylindrical", "pin_slot", "concentric"]),
                 p("slide", "Slide", ParamKind::Length, expr("0 mm"))
@@ -639,6 +656,12 @@ pub fn catalog() -> Vec<FeatureDef> {
                 p("source", "Script", ParamKind::Text, ParamValue::Text(SCRIPT_SAMPLE.into())),
                 p("values", "Parameters", ParamKind::Data, ParamValue::Json(serde_json::json!({}))),
                 p("operation", "Operation", opts(BODY_OPS), choice("new")),
+                p("placement", "Placement plane", refs(Select::Plane, 0, Some(1)), empty_refs())
+                    .help("Optional planar face or plane for the script's XY plane."),
+                p("placement_axis", "Origin axis / point", refs(Select::Axis, 0, Some(1)), empty_refs())
+                    .help("Optional axis or sketch point setting the origin on the placement plane."),
+                p("placement_angle", "Rotation", ParamKind::Angle, expr("0 deg")),
+                p("placement_flip", "Flip normal", ParamKind::Bool, ParamValue::Bool(false)),
             ],
         },
         FeatureDef {
@@ -846,6 +869,9 @@ pub fn catalog() -> Vec<FeatureDef> {
                 p("faces", "Surface faces", refs(Select::Faces, 1, None), empty_refs()),
                 p("thickness", "Thickness", ParamKind::Length, expr("2 mm")),
                 p("operation", "Operation", opts(BODY_OPS), choice("new")),
+                p("merge_scope", "Merge with", refs(Select::Bodies, 0, None), empty_refs())
+                    .when("operation", &["add", "remove", "intersect"])
+                    .help("Empty = all bodies."),
             ],
         },
         // ---- R6: multi-part design, 3D curves and frames (catalog_r6 below).
@@ -1656,6 +1682,8 @@ fn catalog_r7_form() -> Vec<FeatureDef> {
                 p("extend", "Extend to part", ParamKind::Bool, ParamValue::Bool(true))
                     .help("Carries the profile's ends on until they meet the part."),
                 p("draft", "Draft angle", ParamKind::Angle, expr("0 deg")).help("Thins the rib away from the profile."),
+                p("merge_scope", "Merge with", refs(Select::Bodies, 0, None), empty_refs())
+                    .help("Empty = all bodies."),
             ],
         },
         FeatureDef {

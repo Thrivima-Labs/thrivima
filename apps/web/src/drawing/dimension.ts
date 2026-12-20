@@ -50,16 +50,39 @@ function span(picks: readonly Pick[]): [P2, P2] | null {
 }
 
 /**
+ * Acute angle in degrees between two straight segments, or null if either is degenerate.
+ */
+function lineAngleDeg(a: [P2, P2], b: [P2, P2]): number | null {
+  const vx = a[1][0] - a[0][0];
+  const vy = a[1][1] - a[0][1];
+  const wx = b[1][0] - b[0][0];
+  const wy = b[1][1] - b[0][1];
+  const lv = Math.hypot(vx, vy);
+  const lw = Math.hypot(wx, wy);
+  if (lv < 1e-9 || lw < 1e-9) return null;
+  const cos = Math.max(-1, Math.min(1, (vx * wx + vy * wy) / (lv * lw)));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+/**
  * The dimension `picks` make with its text at `at`: a diameter for one
- * circle, else a linear dimension oriented by the cursor. Null while nothing
- * is picked.
+ * circle, an angle for two non-parallel straight edges, else a linear
+ * dimension oriented by the cursor. Null while nothing is picked.
  */
 export function dimensionAnnotation(id: string, picks: readonly Pick[], at: P2): Annotation | null {
   if (!picks.length) return null;
   const refs = picks.slice(0, 2).map((x) => ({ view: x.view, target: x.target }));
   let kind: Record<string, unknown>;
   if (picks.length === 1 && picks[0].circle) kind = { type: "diameter" };
-  else {
+  else if (picks.length === 2 && picks[0].ends && picks[1].ends) {
+    const ang = lineAngleDeg(picks[0].ends, picks[1].ends);
+    if (ang != null && ang > AXIS_TOL_DEG && ang < 180 - AXIS_TOL_DEG) {
+      kind = { type: "angle" };
+    } else {
+      const s = span(picks);
+      kind = { type: "linear", orientation: s ? linearOrientation(s[0], s[1], at) : "aligned" };
+    }
+  } else {
     const s = span(picks);
     kind = { type: "linear", orientation: s ? linearOrientation(s[0], s[1], at) : "aligned" };
   }

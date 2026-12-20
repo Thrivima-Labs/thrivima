@@ -12,7 +12,7 @@
 import type { Document, Tab } from "../types";
 import { componentVariables, type NodeVariables } from "./vars";
 
-export type RelNodeKind = "variables" | "part_studio" | "part" | "assembly" | "drawing" | "bom" | "cam" | "sim" | "scad" | "external" | "consumer" | "missing";
+export type RelNodeKind = "variables" | "part_studio" | "part" | "assembly" | "drawing" | "bom" | "cam" | "sim" | "canvas" | "scad" | "external" | "consumer" | "missing";
 
 export interface RelNode {
   /** A tab id; "vars" for the document variables; "doc:<id>" for another document this one uses; "used:<id>" for one that uses this one; "missing:<id>" for a source that is gone. */
@@ -38,7 +38,7 @@ export interface RelNode {
   configurations?: string[];
 }
 
-export type RelEdgeKind = "variable" | "derived" | "instance" | "subassembly" | "context" | "drawing" | "bom" | "cam" | "sim" | "uses_this";
+export type RelEdgeKind = "variable" | "derived" | "instance" | "subassembly" | "context" | "drawing" | "bom" | "cam" | "sim" | "canvas" | "uses_this";
 
 /** What version of its source a link reads. */
 export interface RelVersion {
@@ -226,6 +226,11 @@ export function buildRelations(doc: Document, opts: RelOptions = {}): RelGraph {
       case "sim":
         nodes.set(t.id, { ...base, kind: "sim", detail: "Simulation" });
         break;
+      case "canvas": {
+        const items = values(k.collections.items);
+        nodes.set(t.id, { ...base, kind: "canvas", detail: plural(items.length, "item") });
+        break;
+      }
     }
   }
 
@@ -341,6 +346,14 @@ export function buildRelations(doc: Document, opts: RelOptions = {}): RelGraph {
     } else if (k.type === "sim") {
       const tab = str(field(field(colls.config, "main"), "assembly_tab"));
       if (tab) link(sourceNode(tab, "", undefined, false), t.id, "sim", { tab: t.id, kind: "setting", id: "main", name: "Assembly" });
+    } else if (k.type === "canvas") {
+      for (const [iid, item] of entries(colls.items)) {
+        if (str(field(item, "kind")) !== "cad_ref") continue;
+        const target = str(field(item, "targetTabId"));
+        if (target && nodes.has(target)) {
+          link({ id: t.id, version: { mode: "live" } }, target, "canvas", { tab: t.id, kind: "setting", id: iid, name: str(field(item, "targetName")) || "Canvas link", sourceTab: target });
+        }
+      }
     }
   }
 

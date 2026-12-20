@@ -49,6 +49,7 @@ fn mate(id: &str, kind: MateKind, a: &str, b: &str) -> Mate {
         c: None,
         offset: [0.0; 3],
         angle_offset: 0.0,
+        rotation_offset: [0.0; 3],
         flip: false,
         limits: vec![],
         suppressed: false,

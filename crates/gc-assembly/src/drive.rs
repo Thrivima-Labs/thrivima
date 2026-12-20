@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 
-use crate::math::{rot_x, rot_z, wrap, Frame, V3};
+use crate::math::{rot_z, wrap, Frame, V3};
 use crate::model::{Assembly, MateKind, Transform, IDENTITY};
 use crate::solver::{
     animate_mates, apply_result, solve_with, AssemblyError, SolveOptions, SolveResult,
@@ -388,12 +388,7 @@ fn aprime_world(
         .connector(&m.b)
         .ok_or_else(|| DriveError::UnknownConnector(m.b.clone()))?;
     let pose = pose_of(asm, &ca.instance, transforms)?;
-    let mut off = Frame::translation(V3::from(m.offset))
-        .mul(&Frame::rotation(rot_z(m.angle_offset.to_radians())));
-    if m.flip {
-        off = off.mul(&Frame::rotation(rot_x(std::f64::consts::PI)));
-    }
-    let local = Frame::from_axes(ca.origin, ca.x_axis, ca.z_axis).mul(&off);
+    let local = Frame::from_axes(ca.origin, ca.x_axis, ca.z_axis).mul(&m.offset_frame());
     Ok((pose.mul(&local), ca.instance.clone(), cb.instance.clone()))
 }
 

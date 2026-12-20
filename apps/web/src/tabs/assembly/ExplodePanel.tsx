@@ -8,7 +8,7 @@
 import { phrase } from "../../i18n";
 import { ArrowDown, ArrowUp, Check, Eye, Pencil, Trash2, Users, X } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
-import { Button, IconButton, NumberInput, openContextMenuAt, Panel, Segmented, type MenuItem } from "../../ui";
+import { Button, Checkbox, Field, IconButton, NumberInput, openContextMenuAt, Panel, Segmented, type MenuItem } from "../../ui";
 import { ExplodeStep } from "../icons";
 import { isMenuKey, menuPointFor, sectionedMenu } from "../menus";
 import { offWhen } from "../offWhen";
@@ -106,15 +106,61 @@ export function ExplodePanel({ steps, nameOf, units, editReason, selection, show
   );
 }
 
-/** A step's direction and distance, edited in its row: Enter or Done keeps them, Esc or Cancel changes nothing. */
+/** A step's direction, distance, optional XYZ vector and rotation, edited in its row. */
 function StepEditor({ index, step, units, onDone, onCancel }: { index: number; step: ExplodeStepEntry; units: "mm" | "in"; onDone: (s: ExplodeStepEntry) => void; onCancel: () => void }) {
+  const scale = units === "in" ? 1 / 25.4 : 1;
   const start = axisOf(step.translate);
+  const nonZeroAxes = step.translate.filter((v) => Math.abs(v) > 1e-6).length;
+  const [advanced, setAdvanced] = useState(nonZeroAxes > 1 || Math.abs(step.rotate_angle ?? 0) > 1e-6);
   const [axis, setAxis] = useState<Axis>(start.axis);
-  const [distance, setDistance] = useState<number | null>(units === "in" ? start.distance / 25.4 : start.distance);
-  const reason = distance == null || !Number.isFinite(distance) ? "Enter a distance" : null;
+  const [distance, setDistance] = useState<number | null>(start.distance * scale);
+  const [vec, setVec] = useState<[number | null, number | null, number | null]>([
+    step.translate[0] * scale,
+    step.translate[1] * scale,
+    step.translate[2] * scale,
+  ]);
+  const [rotAxis, setRotAxis] = useState<Axis>(() => {
+    const ra = step.rotate_axis;
+    if (!ra) return "z";
+    const m = Math.max(Math.abs(ra[0]), Math.abs(ra[1]), Math.abs(ra[2]));
+    return m === Math.abs(ra[0]) ? "x" : m === Math.abs(ra[1]) ? "y" : "z";
+  });
+  const [rotAngle, setRotAngle] = useState<number | null>(step.rotate_angle ?? 0);
+  const reason = advanced
+    ? vec.some((v) => v == null || !Number.isFinite(v)) ? "Enter X, Y and Z values" : rotAngle == null || !Number.isFinite(rotAngle) ? "Enter a rotation angle" : null
+    : distance == null || !Number.isFinite(distance) ? "Enter a distance" : null;
+  const toggleAdvanced = (on: boolean) => {
+    if (on) {
+      const t = translateOf(axis, (distance ?? 0) / scale);
+      setVec([t[0] * scale, t[1] * scale, t[2] * scale]);
+    } else {
+      const t: [number, number, number] = [(vec[0] ?? 0) / scale, (vec[1] ?? 0) / scale, (vec[2] ?? 0) / scale];
+      const next = axisOf(t);
+      setAxis(next.axis);
+      setDistance(next.distance * scale);
+    }
+    setAdvanced(on);
+  };
   const done = () => {
     if (reason) return;
-    onDone({ ...step, translate: translateOf(axis, units === "in" ? distance! * 25.4 : distance!) });
+    if (advanced) {
+      const translate: [number, number, number] = [
+        (vec[0] ?? 0) / scale,
+        (vec[1] ?? 0) / scale,
+        (vec[2] ?? 0) / scale,
+      ];
+      const ang = rotAngle ?? 0;
+      if (Math.abs(ang) > 1e-6) {
+        const ra: [number, number, number] = rotAxis === "x" ? [1, 0, 0] : rotAxis === "y" ? [0, 1, 0] : [0, 0, 1];
+        onDone({ ...step, translate, rotate_axis: ra, rotate_angle: ang });
+      } else {
+        const { rotate_axis: _ra, rotate_angle: _rg, ...rest } = step;
+        onDone({ ...rest, translate });
+      }
+      return;
+    }
+    const { rotate_axis: _ra, rotate_angle: _rg, ...rest } = step;
+    onDone({ ...rest, translate: translateOf(axis, distance! / scale) });
   };
   return (
     <li className="list-row dt-row dt-explode-step is-editing" data-step={step.id}>
@@ -128,10 +174,24 @@ function StepEditor({ index, step, units, onDone, onCancel }: { index: number; s
           onCancel();
         }}>
         <span className="dt-mate-name">{`Step ${index + 1}`}</span>
-        <div className="dt-explode-edit-fields">
-          <Segmented aria-label={phrase("Direction")} value={axis} onValueChange={(v) => setAxis(v as Axis)} size={24} options={AXES} collapse="none" className="dt-explode-axis" />
-          <NumberInput size={24} aria-label={phrase("Distance")} autoFocus value={distance ?? ""} unit={units} step={units === "in" ? 0.25 : 5} onChange={(_t, v) => setDistance(v)} />
-        </div>
+        <Checkbox checked={advanced} onCheckedChange={toggleAdvanced} label="Vector & rotation" />
+        {advanced ? (
+          <div className="dt-explode-edit-fields">
+            {(["X", "Y", "Z"] as const).map((label, k) => (
+              <Field key={label} label={label}>
+                <NumberInput size={24} aria-label={`${label} offset`} value={vec[k] ?? ""} unit={units} step={units === "in" ? 0.25 : 5}
+                  onChange={(_t, v) => setVec((prev) => prev.map((x, i) => (i === k ? v : x)) as [number | null, number | null, number | null])} />
+              </Field>
+            ))}
+            <Segmented aria-label={phrase("Rotation axis")} value={rotAxis} onValueChange={(v) => setRotAxis(v as Axis)} size={24} options={AXES} collapse="none" className="dt-explode-axis" />
+            <NumberInput size={24} aria-label={phrase("Rotation angle")} value={rotAngle ?? ""} unit="°" step={15} onChange={(_t, v) => setRotAngle(v)} />
+          </div>
+        ) : (
+          <div className="dt-explode-edit-fields">
+            <Segmented aria-label={phrase("Direction")} value={axis} onValueChange={(v) => setAxis(v as Axis)} size={24} options={AXES} collapse="none" className="dt-explode-axis" />
+            <NumberInput size={24} aria-label={phrase("Distance")} autoFocus value={distance ?? ""} unit={units} step={units === "in" ? 0.25 : 5} onChange={(_t, v) => setDistance(v)} />
+          </div>
+        )}
         <div className="dt-explode-edit-actions">
           <Button size="sm" variant="ghost" type="button" icon={X} onClick={onCancel}>{phrase("Cancel")}</Button>
           <Button size="sm" variant="primary" type="submit" icon={Check} {...offWhen(reason)}>{phrase("Done")}</Button>

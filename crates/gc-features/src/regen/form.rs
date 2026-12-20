@@ -358,7 +358,7 @@ impl Regen {
             occ(Shape::compound(&ribs))?
         };
         let names = indexed_names(&tool, fid, "rib");
-        self.apply_op(fid, "add", tool, names, &[])?;
+        self.apply_op(fid, "add", tool, names, &p.refs("merge_scope").to_vec())?;
         Ok((!notes.is_empty()).then(|| notes.join("; ")))
     }
 

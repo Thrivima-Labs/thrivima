@@ -51,7 +51,8 @@ fn exists(doc: &Document, (tab, collection, id): &Key) -> bool {
             | TabKind::Drawing(d)
             | TabKind::Bom(d)
             | TabKind::Cam(d)
-            | TabKind::Sim(d),
+            | TabKind::Sim(d)
+            | TabKind::Canvas(d),
         ) => &d.collections,
         _ => return false,
     };

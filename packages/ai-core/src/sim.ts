@@ -1844,7 +1844,7 @@ const transZM = (d: number): M16 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, d, 0, 0, 0
 const JOINT_MATE_KINDS = new Set(["revolute", "slider", "cylindrical", "pin_slot", "fastened"]);
 const PRIMARY_DOF: Record<string, string> = { revolute: "rz", slider: "tz", cylindrical: "tz", pin_slot: "rz" };
 
-function mateWorldFrameA(m: Pick<Mate, "offset" | "angle_offset" | "flip">, c: Connector, ta: M16): M16 {
+function mateWorldFrameA(m: Pick<Mate, "kind" | "offset" | "angle_offset" | "rotation_offset" | "flip">, c: Connector, ta: M16): M16 {
   const z0 = norm(c.z_axis);
   const x0 = orthoX(z0, c.x_axis);
   const y0 = cross(z0, x0);
@@ -1853,13 +1853,20 @@ function mateWorldFrameA(m: Pick<Mate, "offset" | "angle_offset" | "flip">, c: C
     c.origin[1] + x0[1] * m.offset[0] + y0[1] * m.offset[1] + z0[1] * m.offset[2],
     c.origin[2] + x0[2] * m.offset[0] + y0[2] * m.offset[1] + z0[2] * m.offset[2],
   ];
-  const a = ((m.angle_offset ?? 0) * Math.PI) / 180;
-  const x1: Vec3 = [
-    x0[0] * Math.cos(a) + y0[0] * Math.sin(a),
-    x0[1] * Math.cos(a) + y0[1] * Math.sin(a),
-    x0[2] * Math.cos(a) + y0[2] * Math.sin(a),
-  ];
-  const z1: Vec3 = m.flip ? [-z0[0], -z0[1], -z0[2]] : z0;
+  const rx = ((m.rotation_offset?.[0] ?? 0) * Math.PI) / 180;
+  const ry = ((m.rotation_offset?.[1] ?? 0) * Math.PI) / 180;
+  const rz = (((m.kind === "angle" ? 0 : m.angle_offset ?? 0) + (m.rotation_offset?.[2] ?? 0)) * Math.PI) / 180;
+  const rotL = (v: Vec3): Vec3 => {
+    let [x, y, z] = v;
+    if (rz) { const s = Math.sin(rz), c = Math.cos(rz); [x, y] = [c * x - s * y, s * x + c * y]; }
+    if (ry) { const s = Math.sin(ry), c = Math.cos(ry); [x, z] = [c * x + s * z, -s * x + c * z]; }
+    if (rx) { const s = Math.sin(rx), c = Math.cos(rx); [y, z] = [c * y - s * z, s * y + c * z]; }
+    return [x, y, z];
+  };
+  const xl = rotL([1, 0, 0]);
+  const zl = rotL(m.flip ? [0, 0, -1] : [0, 0, 1]);
+  const x1: Vec3 = [0, 1, 2].map((k) => x0[k] * xl[0] + y0[k] * xl[1] + z0[k] * xl[2]) as Vec3;
+  const z1: Vec3 = [0, 1, 2].map((k) => x0[k] * zl[0] + y0[k] * zl[1] + z0[k] * zl[2]) as Vec3;
   const origin = applyM(ta, o);
   const z = norm(rotateM(ta, z1));
   const x = orthoX(z, rotateM(ta, x1));

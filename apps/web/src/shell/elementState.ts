@@ -68,6 +68,10 @@ function describeTab(tab: Tab): { detail: string; empty: boolean } {
       const runs = values(k.collections.runs);
       return { detail: `${count(props.length, "prop", "props")}, ${count(runs.length, "run", "runs")}`, empty: !assembly && props.length === 0 && runs.length === 0 };
     }
+    case "canvas": {
+      const items = values(k.collections.items);
+      return { detail: items.length ? count(items.length, "item", "items") : "Empty canvas", empty: items.length === 0 };
+    }
   }
 }
 
@@ -155,7 +159,7 @@ export interface ElementState {
   busy: boolean;
 }
 
-export const KIND_WORD: Record<Tab["kind"]["type"], string> = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "Bill of materials", cam: "Manufacture", scad: "OpenSCAD file", sim: "Simulation" };
+export const KIND_WORD: Record<Tab["kind"]["type"], string> = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "Bill of materials", cam: "Manufacture", scad: "OpenSCAD file", sim: "Simulation", canvas: "Canvas" };
 
 const list = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`);
 

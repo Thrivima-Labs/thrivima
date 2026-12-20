@@ -6,9 +6,9 @@
 import { phrase } from "../i18n";
 import { Crop, Crosshair, ListOrdered, Plus, Scissors, Trash2, TriangleAlert, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button, Checkbox, Field, Input, NumberInput, Popover, Select, Textarea, type SelectOption } from "../ui";
+import { Button, Checkbox, Field, IconButton, Input, NumberInput, Popover, Segmented, Select, Textarea, type SelectOption } from "../ui";
 import {
-  annotationName, ORIENTATIONS, SCALES, scaleText, SIZES, sizeLabel, TITLE_FIELDS, viewScale, viewTitle,
+  annotationName, ORIENTATIONS, SCALES, scaleText, SIZES, sizeLabel, sizeMm, TITLE_FIELDS, viewScale, viewTitle,
   type Annotation, type BrokenOut, type Settings, type Sheet, type SourceRef, type View, type ViewBreak, type ViewHatch,
 } from "./model";
 
@@ -91,6 +91,7 @@ export function ViewProps({ view, sheet, readOnly, problem, extent, onChange, on
       <div className="dt-checks">
         <Checkbox label="Hidden lines" checked={!!view.show_hidden} disabled={readOnly} onCheckedChange={(c) => onChange({ ...view, show_hidden: c })} />
         <Checkbox label="Tangent edges" checked={!!view.show_tangent} disabled={readOnly} onCheckedChange={(c) => onChange({ ...view, show_tangent: c })} />
+        <Checkbox label="Cosmetic threads" checked={!!view.show_threads} disabled={readOnly} onCheckedChange={(c) => onChange({ ...view, show_threads: c || undefined })} />
         <Checkbox
           label="Shaded in colour"
           checked={!!view.shaded}
@@ -102,7 +103,7 @@ export function ViewProps({ view, sheet, readOnly, problem, extent, onChange, on
             onCheckedChange={(c) => view.kind.type === "base" && onChange({ ...view, show_hidden: c ? false : view.show_hidden, kind: { ...view.kind, source: { ...view.kind.source, flat: c || undefined }, orientation: c ? "top" : view.kind.orientation } })} />
         )}
       </div>
-      {view.kind.type === "section" && view.kind.plane && <SectionPlane view={view} readOnly={readOnly} onChange={onChange} />}
+      {view.kind.type === "section" && <SectionOptions view={view} readOnly={readOnly} onChange={onChange} />}
       {(view.kind.type === "base" || view.kind.type === "projected" || view.kind.type === "section") && (
         <Breaks view={view} extent={extent ?? null} readOnly={readOnly} onChange={onChange} />
       )}
@@ -218,21 +219,32 @@ function BrokenOuts({ view, readOnly, onChange, onDepthPick, picking }: { view: 
 const HATCHES: [NonNullable<ViewHatch["pattern"]>, string][] = [["general", "General (ANSI31)"], ["steel", "Steel (ANSI32)"], ["bronze", "Bronze (ANSI33)"], ["cross", "Plastic, rubber (ANSI37)"]];
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
-/** A section cut on a model plane: where it cuts, which way it looks, and the hatch. */
-function SectionPlane({ view, readOnly, onChange }: { view: View; readOnly: boolean; onChange: (v: View) => void }) {
-  if (view.kind.type !== "section" || !view.kind.plane) return null;
+/** Section view options: half-section, depth, optional model cutting plane, and default hatch. */
+function SectionOptions({ view, readOnly, onChange }: { view: View; readOnly: boolean; onChange: (v: View) => void }) {
+  if (view.kind.type !== "section") return null;
   const k = view.kind;
-  const plane = k.plane!;
-  const where = plane.datum
-    ? `Plane ${plane.datum}`
-    : `Through (${(plane.point ?? []).map(r3).join(", ")}), normal (${(plane.normal ?? []).map(r3).join(", ")})`;
+  const plane = k.plane;
+  const where = plane
+    ? plane.datum
+      ? `Plane ${plane.datum}`
+      : `Through (${(plane.point ?? []).map(r3).join(", ")}), normal (${(plane.normal ?? []).map(r3).join(", ")})`
+    : "";
   const hatch = k.hatches?.["*"] ?? {};
   const setHatch = (h: ViewHatch) => onChange({ ...view, kind: { ...k, hatches: { ...(k.hatches ?? {}), "*": { ...hatch, ...h } } } });
   return (
     <>
-      <h4>{phrase("Cutting plane")}</h4>
-      <p className="dt-note">{phrase("Cut on the model, so it follows the part when it changes.")} {where}.</p>
-      <Checkbox label="Look the other way" checked={!!plane.flip} disabled={readOnly} onCheckedChange={(c) => onChange({ ...view, kind: { ...k, plane: { ...plane, flip: c || undefined } } })} />
+      <h4>{plane ? phrase("Cutting plane") : phrase("Section")}</h4>
+      {plane && (
+        <>
+          <p className="dt-note">{phrase("Cut on the model, so it follows the part when it changes.")} {where}.</p>
+          <Checkbox label="Look the other way" checked={!!plane.flip} disabled={readOnly} onCheckedChange={(c) => onChange({ ...view, kind: { ...k, plane: { ...plane, flip: c || undefined } } })} />
+        </>
+      )}
+      <Checkbox label="Half section" checked={!!k.half} disabled={readOnly} onCheckedChange={(c) => onChange({ ...view, kind: { ...k, half: c || undefined } })} />
+      <Field label="Section depth (mm)" hint="Empty cuts all the way through">
+        <NumberInput size={28} disabled={readOnly} value={k.depth ?? ""} min={0} unit="mm" placeholder={phrase("Full")}
+          onChange={(_, v) => onChange({ ...view, kind: { ...k, depth: v != null && v > 0 ? v : null } })} aria-label={phrase("Section depth")} />
+      </Field>
       <Field label="Hatch">
         <Select size={28} disabled={readOnly} value={hatch.pattern ?? "general"} options={options(HATCHES)} onValueChange={(v) => setHatch({ pattern: v as ViewHatch["pattern"] })} />
       </Field>
@@ -351,8 +363,18 @@ export function AnnotationProps({ ann, readOnly, balloon, onChange, onDelete }: 
           )}
         </>
       )}
-      {ann.type === "dimension" && (
+      {ann.type === "dimension" && (() => {
+        const dimKind = (ann.kind as { type?: string } | undefined);
+        const dimType = dimKind?.type;
+        return (
         <>
+          {(dimType === "diameter" || dimType === "radius") && (
+            <Field label="Display">
+              <Segmented size={28} aria-label={phrase("Dimension display")} value={dimType} disabled={readOnly}
+                options={[{ value: "diameter", label: "Diameter (⌀)" }, { value: "radius", label: "Radius (R)" }]}
+                onValueChange={(v) => onChange({ ...ann, kind: { ...(dimKind ?? {}), type: v } })} />
+            </Field>
+          )}
           <Field label="Text" hint="<> stands for the measured value.">
             <Input size={28} value={String(ann.override_text ?? "")} placeholder="<>" disabled={readOnly} onChange={(e) => onChange({ ...ann, override_text: e.target.value || undefined })} />
           </Field>
@@ -388,7 +410,8 @@ export function AnnotationProps({ ann, readOnly, balloon, onChange, onDelete }: 
               onChange={() => {}} onCommit={(_t, v) => onChange({ ...ann, precision: v })} />
           </Field>
         </>
-      )}
+        );
+      })()}
       <div className="row-buttons dt-actions">
         <Button size="md" variant="danger" icon={Trash2} disabled={readOnly} disabledReason={READ_ONLY} onClick={onDelete}>{phrase("Delete")}</Button>
       </div>
@@ -598,10 +621,38 @@ export function SheetProps({ sheet, settings, readOnly, props, source, onChange,
       <h3>{sheet.name}</h3>
       <Field label="Size">
         <Select size={28} disabled={readOnly} value={typeof sheet.size === "string" ? sheet.size : "custom"}
-          options={[...SIZES.map((s) => ({ value: s, label: sizeLabel(s) })), ...(typeof sheet.size === "string" ? [] : [{ value: "custom", label: "Custom", disabled: true }])]}
-          onValueChange={(v) => onChange({ ...sheet, size: v })} />
+          options={[...SIZES.map((s) => ({ value: s, label: sizeLabel(s) })), { value: "custom", label: "Custom" }]}
+          onValueChange={(v) => {
+            if (v === "custom") {
+              const [w, h] = sizeMm(sheet);
+              onChange({ ...sheet, size: { custom: { w, h } } });
+            } else {
+              onChange({ ...sheet, size: v });
+            }
+          }} />
       </Field>
-      <Checkbox label="Landscape" checked={sheet.landscape !== false} disabled={readOnly} onCheckedChange={(c) => onChange({ ...sheet, landscape: c })} />
+      {typeof sheet.size === "object" ? (
+        <div className="dt-break-range">
+          <Field label="Width (mm)">
+            <NumberInput size={28} disabled={readOnly} value={sheet.size.custom.w} min={50} unit="mm" aria-label={phrase("Sheet width")}
+              onChange={(_, v) => {
+                if (typeof sheet.size === "object" && v != null && v >= 50) {
+                  onChange({ ...sheet, size: { custom: { w: v, h: sheet.size.custom.h } } });
+                }
+              }} />
+          </Field>
+          <Field label="Height (mm)">
+            <NumberInput size={28} disabled={readOnly} value={sheet.size.custom.h} min={50} unit="mm" aria-label={phrase("Sheet height")}
+              onChange={(_, v) => {
+                if (typeof sheet.size === "object" && v != null && v >= 50) {
+                  onChange({ ...sheet, size: { custom: { w: sheet.size.custom.w, h: v } } });
+                }
+              }} />
+          </Field>
+        </div>
+      ) : (
+        <Checkbox label="Landscape" checked={sheet.landscape !== false} disabled={readOnly} onCheckedChange={(c) => onChange({ ...sheet, landscape: c })} />
+      )}
       <Field label="Projection">
         <Select size={28} disabled={readOnly} value={sheet.projection ?? "first_angle"} options={options([["first_angle", "First angle (ISO)"], ["third_angle", "Third angle (ANSI)"]])}
           onValueChange={(v) => onChange({ ...sheet, projection: v as Sheet["projection"] })} />
@@ -631,29 +682,39 @@ export function SheetProps({ sheet, settings, readOnly, props, source, onChange,
       {(sheet.revision_table ?? []).length ? (
         <ul className="dt-revisions">
           {(sheet.revision_table ?? []).map((r, i) => (
-            <li key={i}><strong>{r.rev}</strong><span className="ui-truncate">{r.description}</span><span className="dt-meta num">{r.date}</span></li>
+            <li key={i}>
+              <strong>{r.rev}</strong>
+              <span className="ui-truncate">{r.description}{r.author ? ` (${r.author})` : ""}</span>
+              <span className="dt-meta num">{r.date}</span>
+              <IconButton size={24} icon={Trash2} label={`Delete revision ${r.rev}`} disabled={readOnly} disabledReason={READ_ONLY}
+                onClick={() => {
+                  const next = (sheet.revision_table ?? []).filter((_, k) => k !== i);
+                  onChange({ ...sheet, revision_table: next, title_block: { ...tb, revision: next.at(-1)?.rev ?? "" } });
+                }} />
+            </li>
           ))}
         </ul>
       ) : (
         <p className="dt-note">{phrase("No revisions yet.")}</p>
       )}
-      <AddRevision sheet={sheet} readOnly={readOnly} onAdd={(description) => {
+      <AddRevision sheet={sheet} readOnly={readOnly} onAdd={(description, author) => {
         const revs = sheet.revision_table ?? [];
         const rev = String.fromCharCode(65 + revs.length);
-        onChange({ ...sheet, title_block: { ...tb, revision: rev }, revision_table: [...revs, { rev, description, date: new Date().toISOString().slice(0, 10), author: "" }] });
+        onChange({ ...sheet, title_block: { ...tb, revision: rev }, revision_table: [...revs, { rev, description, date: new Date().toISOString().slice(0, 10), author }] });
       }} />
     </div>
   );
 }
 
 /** "Add revision" opens a small form; Cancel and Esc add nothing. */
-function AddRevision({ sheet, readOnly, onAdd }: { sheet: Sheet; readOnly: boolean; onAdd: (description: string) => void }) {
+function AddRevision({ sheet, readOnly, onAdd }: { sheet: Sheet; readOnly: boolean; onAdd: (description: string, author: string) => void }) {
   const [open, setOpen] = useState(false);
   const revs = sheet.revision_table ?? [];
   const rev = String.fromCharCode(65 + revs.length);
   const [text, setText] = useState("");
+  const [author, setAuthor] = useState("");
   const submit = () => {
-    onAdd(text.trim());
+    onAdd(text.trim(), author.trim());
     setOpen(false);
   };
   return (
@@ -661,7 +722,10 @@ function AddRevision({ sheet, readOnly, onAdd }: { sheet: Sheet; readOnly: boole
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
-        if (o) setText(revs.length ? "" : "Initial release");
+        if (o) {
+          setText(revs.length ? "" : "Initial release");
+          setAuthor("");
+        }
       }}
       label={`Revision ${rev}`}
       trigger={<Button size="md" icon={Plus} disabled={readOnly} disabledReason={READ_ONLY}>{phrase("Add revision")}</Button>}
@@ -669,6 +733,9 @@ function AddRevision({ sheet, readOnly, onAdd }: { sheet: Sheet; readOnly: boole
       <form className="dt-popover-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <Field label={`Revision ${rev}: description`}>
           <Input size={28} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={phrase("What changed")} />
+        </Field>
+        <Field label="Author">
+          <Input size={28} value={author} onChange={(e) => setAuthor(e.target.value)} placeholder={phrase("Optional")} />
         </Field>
         <div className="dt-popover-actions">
           <Button size="md" variant="ghost" type="button" onClick={() => setOpen(false)}>{phrase("Cancel")}</Button>

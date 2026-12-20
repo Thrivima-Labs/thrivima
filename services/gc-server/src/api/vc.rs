@@ -617,6 +617,7 @@ pub async fn regenerate(
             gc_core::TabKind::Bom(_) => Some("a BOM"),
             gc_core::TabKind::Cam(_) => Some("a Manufacture"),
             gc_core::TabKind::Sim(_) => Some("a Simulation"),
+            gc_core::TabKind::Canvas(_) => Some("a Canvas"),
             gc_core::TabKind::Scad(_) => Some("an OpenSCAD"),
         };
         if let Some(kind) = kind {

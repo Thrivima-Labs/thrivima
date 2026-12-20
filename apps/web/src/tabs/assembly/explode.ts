@@ -25,14 +25,24 @@ export function translateOf(axis: Axis, distance: number): Vec3 {
   return AXES.map((a) => (a === axis ? distance : 0)) as Vec3;
 }
 
-/** "Part 1 (2) · 50 mm along +Z": what a step moves, and how far. */
+/** "Part 1 (2) · 50 mm along +Z": what a step moves, how far, and any rotation. */
 export function stepSummary(step: ExplodeStepEntry, nameOf: (id: string) => string, units: "mm" | "in" = "mm"): string {
   const names = step.instances.map(nameOf);
   const who = names.length === 0 ? "No parts" : names.length <= 2 ? names.join(", ") : `${names[0]} and ${names.length - 1} more`;
-  const { axis, distance } = axisOf(step.translate);
   const f = new Intl.NumberFormat("en", { maximumFractionDigits: units === "in" ? 2 : 1 });
-  const d = units === "in" ? distance / 25.4 : distance;
-  return `${who} · ${f.format(Math.abs(d))} ${units} along ${distance < 0 ? "−" : "+"}${axis.toUpperCase()}`;
+  const nonZero = step.translate.filter((v) => Math.abs(v) > 1e-6).length;
+  let move: string;
+  if (nonZero > 1) {
+    const scale = units === "in" ? 1 / 25.4 : 1;
+    const [x, y, z] = step.translate.map((v) => f.format(v * scale));
+    move = `(${x}, ${y}, ${z}) ${units}`;
+  } else {
+    const { axis, distance } = axisOf(step.translate);
+    const d = units === "in" ? distance / 25.4 : distance;
+    move = `${f.format(Math.abs(d))} ${units} along ${distance < 0 ? "−" : "+"}${axis.toUpperCase()}`;
+  }
+  const rot = step.rotate_angle && Math.abs(step.rotate_angle) > 1e-6 ? `, rotate ${f.format(step.rotate_angle)}°` : "";
+  return `${who} · ${move}${rot}`;
 }
 
 /**

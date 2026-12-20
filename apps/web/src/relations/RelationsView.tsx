@@ -42,12 +42,12 @@ export interface RelationsViewProps {
 }
 
 type Group = "variables" | "derived" | "instances" | "context" | "outputs" | "documents";
-const GROUP_OF: Record<RelEdgeKind, Group> = { variable: "variables", derived: "derived", instance: "instances", subassembly: "instances", context: "context", drawing: "outputs", bom: "outputs", cam: "outputs", sim: "outputs", uses_this: "documents" };
+const GROUP_OF: Record<RelEdgeKind, Group> = { variable: "variables", derived: "derived", instance: "instances", subassembly: "instances", context: "context", drawing: "outputs", bom: "outputs", cam: "outputs", sim: "outputs", canvas: "outputs", uses_this: "documents" };
 const GROUP_WORDS: Record<Group, string> = { variables: "Variables", derived: "Derived", instances: "Instances and subassemblies", context: "In context", outputs: "Drawings, BOM, Manufacture, Simulation", documents: "Other documents" };
 const NODE_W = 216;
 const NODE_H = 68;
 const BIG = 60;
-const TAB_KINDS = new Set<RelNodeKind>(["part_studio", "assembly", "drawing", "bom", "cam", "sim", "scad"]);
+const TAB_KINDS = new Set<RelNodeKind>(["part_studio", "assembly", "drawing", "bom", "cam", "sim", "canvas", "scad"]);
 const isGroupEdge = (e: RelEdge) => e.id.startsWith("in:") || e.id.startsWith("partof:");
 
 const useDoc = (session: DocSession): Document => useSyncExternalStore((l) => session.subscribe(l), () => session.doc(), () => session.doc());

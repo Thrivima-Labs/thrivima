@@ -69,11 +69,11 @@ export function undoFingerprintMatches(doc: Document | undefined, c: ChangeSumma
   return fallback();
 }
 
-const TAB_WORDS: Record<string, string> = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "BOM", scad: "OpenSCAD tab" };
+const TAB_WORDS: Record<string, string> = { part_studio: "Component", assembly: "Assembly", drawing: "Drawing", bom: "BOM", scad: "OpenSCAD tab", sim: "Simulation", canvas: "Canvas" };
 
 /** What a document-tool entry is, in the change card's words; collections not listed (connectors, settings) are plumbing. */
 const ENTRY_NOUNS: Record<string, string> = {
-  instances: "part", mates: "mate", relations: "relation", path_drives: "path drive", explode_steps: "explode step", sheets: "drawing sheet", properties: "BOM property", parts: "part property",
+  instances: "part", mates: "mate", relations: "relation", path_drives: "path drive", explode_steps: "explode step", sheets: "drawing sheet", properties: "BOM property", parts: "part property", items: "canvas item",
 };
 
 function entryOf(doc: Document, tab: string, collection: string, id: string): unknown {

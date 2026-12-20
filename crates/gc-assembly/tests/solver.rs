@@ -67,6 +67,7 @@ fn mate(id: &str, kind: MateKind, a: &str, b: &str) -> Mate {
         c: None,
         offset: [0.0; 3],
         angle_offset: 0.0,
+        rotation_offset: [0.0; 3],
         flip: false,
         limits: vec![],
         suppressed: false,
@@ -1724,4 +1725,57 @@ fn planetary_relation_rejects_empty_planet_mate_without_panicking() {
     );
     let rel = r.relations.iter().find(|rr| rr.id == "r_plan").unwrap();
     assert_eq!(rel.status, MateStatus::Invalid);
+}
+
+#[test]
+fn offset_xyz_fastened_and_revolute() {
+    let mut asm = Assembly::default();
+    asm.instances.push(inst("a", IDENTITY, true));
+    asm.instances.push(inst("b", IDENTITY, false));
+    asm.connectors.push(conn_z("ca", "a", [0.0, 0.0, 0.0]));
+    asm.connectors.push(conn_z("cb", "b", [0.0, 0.0, 0.0]));
+    let mut m = mate("m", MateKind::Fastened, "ca", "cb");
+    m.offset = [12.5, -7.25, 30.0];
+    asm.mates.push(m);
+    let r = solve(&asm);
+    assert_eq!(r.status, Status::FullyConstrained);
+    let p = xf(&r.transforms["b"], [0.0, 0.0, 0.0]);
+    assert!((p[0] - 12.5).abs() < 1e-6 && (p[1] + 7.25).abs() < 1e-6 && (p[2] - 30.0).abs() < 1e-6, "{p:?}");
+}
+
+#[test]
+fn rotation_offset_xyz_fastened_and_revolute() {
+    let mut asm = Assembly::default();
+    asm.instances.push(inst("a", IDENTITY, true));
+    asm.instances.push(inst("b", IDENTITY, false));
+    asm.connectors.push(conn_z("ca", "a", [0.0, 0.0, 0.0]));
+    asm.connectors.push(conn_z("cb", "b", [0.0, 0.0, 0.0]));
+    let mut m = mate("m", MateKind::Fastened, "ca", "cb");
+    m.offset = [5.0, 10.0, 15.0];
+    m.angle_offset = 15.0;
+    m.rotation_offset = [30.0, -45.0, 0.0];
+    asm.mates.push(m.clone());
+    let r = solve(&asm);
+    assert_eq!(r.status, Status::FullyConstrained);
+    let got = Frame::from_transform(&r.transforms["b"]);
+    let exp = m.offset_frame();
+    assert!((got.o - exp.o).norm() < 1e-6);
+    assert!((got.r - exp.r).norm() < 1e-6);
+
+    // Revolute axis follows the tilted offset frame
+    asm.mates[0].kind = MateKind::Revolute;
+    let r2 = solve(&asm);
+    assert_eq!(r2.mate("m").unwrap().status, MateStatus::Satisfied);
+    let zb = Frame::from_transform(&r2.transforms["b"]).r.column(2).into_owned();
+    let zexp = exp.r.column(2).into_owned();
+    assert!((zb - zexp).norm() < 1e-6, "{zb:?} vs {zexp:?}");
+}
+
+#[test]
+fn rotation_offset_backward_compat_json() {
+    let raw = r#"{"id":"m1","name":"M1","kind":"fastened","a":"c1","b":"c2","offset":[0,0,5],"angle_offset":30,"flip":false}"#;
+    let m: Mate = serde_json::from_str(raw).unwrap();
+    assert_eq!(m.rotation_offset, [0.0, 0.0, 0.0]);
+    let ser = serde_json::to_string(&m).unwrap();
+    assert!(!ser.contains("rotation_offset"));
 }

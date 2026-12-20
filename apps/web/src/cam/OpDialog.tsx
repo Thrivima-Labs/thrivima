@@ -156,6 +156,7 @@ export function OpDialog(p: OpDialogProps) {
           {op.kind !== "drill" && op.kind !== "chamfer" && op.kind !== "parallel" && num(op.kind === "waterline" ? "Step down" : "Max step down", val("stepdown"), setNum("stepdown"), { unit: "mm", min: 0, placeholder: "One pass", disabled: ro })}
           {(op.kind === "pocket" || op.kind === "adaptive" || op.kind === "facing" || op.kind === "parallel") && num(op.kind === "adaptive" ? "Optimal load" : "Stepover", val("stepover"), setNum("stepover"), { unit: "mm", min: 0, disabled: ro })}
           {op.kind !== "drill" && op.kind !== "chamfer" && op.kind !== "facing" && num("Stock to leave", val("stock_to_leave") ?? 0, setNum("stock_to_leave"), { unit: "mm", disabled: ro })}
+          {(op.kind === "pocket" || op.kind === "adaptive" || op.kind === "waterline" || op.kind === "contour") && num("Floor stock to leave", val("floor_stock_to_leave") ?? 0, setNum("floor_stock_to_leave"), { unit: "mm", disabled: ro })}
           {op.kind === "contour" && (
             <>
               {num("Lead-in radius", val("lead_radius") ?? 0, setNum("lead_radius"), { unit: "mm", min: 0, disabled: ro })}
@@ -176,6 +177,7 @@ export function OpDialog(p: OpDialogProps) {
             <>
               {num("Ramp angle", val("ramp_angle") ?? 3, setNum("ramp_angle"), { unit: "°", min: 0.5, disabled: ro })}
               <Checkbox checked={!!op.rest} disabled={ro} label="Rest machining" description="Clear only what the earlier, larger tools could not reach" onCheckedChange={(rest) => set({ rest })} />
+              {!!op.rest && num("Previous tool Ø", val("rest_diameter"), setNum("rest_diameter"), { unit: "mm", min: 0, placeholder: "Auto", disabled: ro })}
               {op.kind === "adaptive" && <Checkbox checked={op.finish_walls !== false} disabled={ro} label="Finish the walls" description="One pass along the walls at each level" onCheckedChange={(v) => set({ finish_walls: v })} />}
             </>
           )}
@@ -198,6 +200,10 @@ export function OpDialog(p: OpDialogProps) {
             </>
           )}
           {(op.kind === "facing" || op.kind === "parallel") && num("Pass direction", val("angle") ?? 0, setNum("angle"), { unit: "°", step: 15, disabled: ro })}
+          {(op.kind === "facing" || op.kind === "parallel" || op.kind === "waterline") && num("Boundary margin", val("margin"), setNum("margin"), { unit: "mm", placeholder: "0", disabled: ro })}
+          {(op.kind === "facing" || op.kind === "parallel") && (
+            <Checkbox checked={!!op.zigzag} disabled={ro} label="Zig-zag passes" description="Alternate pass direction to reduce rapid retracts" onCheckedChange={(zigzag) => set({ zigzag })} />
+          )}
           {(op.kind === "parallel" || op.kind === "waterline") && num("Tolerance", val("tolerance") ?? 0.01, setNum("tolerance"), { unit: "mm", min: 0.001, step: 0.005, disabled: ro })}
           {op.kind !== "drill" && op.kind !== "facing" && (
             <Checkbox checked={op.climb !== false} disabled={ro} label="Climb milling" description="Keep the material on the tool's right (better finish on most machines)" onCheckedChange={(v) => set({ climb: v })} />

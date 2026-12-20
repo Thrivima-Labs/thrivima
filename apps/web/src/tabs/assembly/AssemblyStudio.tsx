@@ -69,13 +69,13 @@ import type { Appearance, PickHit, MateVisibility } from "../../viewport/types";
 import { presetFor } from "../../viewport/materials";
 import type { NavPreset } from "../../viewport/navigation";
 import { inGyro } from "../../viewport/orientationGyro";
-import { MateDialog, type MateResultView } from "./MateDialog";
+import { MateDialog, type LimitsMap, type MateResultView } from "./MateDialog";
 import { MateMarkers, type MarkerSpec } from "./MateMarkers";
 import { useAssemblyMassPanel } from "./AssemblyMassPanel";
 import {
   ANIMATABLE, applyM, boxOf, boxSize, connectorOnEdge, connectorOnFace, copyName, displayName, dofBadge, dot, edgeKindLabel, faceKindLabel, faceOf, guessMateKind, IDENT,
-  insertPlacement, MATE_KINDS, mateKindInfo, newId, pickLabel, placed, rotateM, sameTransform, sub, toViewMatrix,
-  type Box, type Connector, type ExplodeStepEntry, type Folder, type Instance, type M16, type Mate, type MateKind, type MateLimit, type Relation, type SolveResult, type Vec3,
+  insertPlacement, MATE_KINDS, MEASURABLE_DOFS, mateKindInfo, newId, pickLabel, placed, rotateM, sameTransform, sub, toViewMatrix,
+  type Box, type Connector, type Dof, type ExplodeStepEntry, type Folder, type Instance, type M16, type Mate, type MateKind, type MateLimit, type Relation, type SolveResult, type Vec3,
 } from "./model";
 import { solveDraftMate } from "./draftSolve";
 import { IMPORT_LOCAL_REASON, importDocument, requestImport } from "../../import/bus";
@@ -201,14 +201,18 @@ interface MateDraft {
   name: string;
   nameEdited: boolean;
   flip: boolean;
-  angle: number;
-  offset: number;
+  /** Offset [x, y, z] in A's local frame (mm). */
+  offset: Vec3;
+  /** Euler rotation [rx, ry, rz] in A's local frame (deg). */
+  rotation: Vec3;
+  /** Target angle between Z axes (deg) for `angle` mates. */
+  targetAngle: number;
   picks: [DraftPick | null, DraftPick | null];
   active: 0 | 1 | null;
   /** The joint sits on the first pick and nothing moves (Fusion's as-built joint). */
   asBuilt: boolean;
-  /** The primary DOF's limits (F23). */
-  limits: { min: number | null; max: number | null };
+  /** Motion limits per measurable DOF. */
+  limits: LimitsMap;
 }
 interface HoverFace {
   instance: string;
@@ -828,9 +832,14 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     const ca: Connector = { id: pa.connectorId ?? "dt-draft-a", instance: pa.instance, origin: pa.frame.origin, x_axis: pa.frame.x, z_axis: pa.frame.z };
     const cb: Connector = { id: pb.connectorId ?? "dt-draft-b", instance: pb.instance, origin: pb.frame.origin, x_axis: pb.frame.x, z_axis: pb.frame.z };
     const old = draft.editing ? mates.find((m) => m.id === draft.editing) : undefined;
+    const rotOff: Vec3 = [draft.rotation[0], draft.rotation[1], draft.kind === "angle" ? draft.rotation[2] : 0];
+    const hasRotOff = !draft.asBuilt && rotOff.some((v) => v !== 0);
     const mate: Mate = {
-      id: draft.editing ?? "dt-draft-mate", name: draft.name, kind: draft.kind, a: ca.id, b: cb.id, offset: [old?.offset[0] ?? 0, old?.offset[1] ?? 0, draft.asBuilt ? 0 : draft.offset],
-      angle_offset: draft.asBuilt ? 0 : draft.angle, flip: draft.asBuilt ? false : draft.flip, limits: limitsFor(draft.kind, draft.limits, old?.limits ?? []), suppressed: false,
+      id: draft.editing ?? "dt-draft-mate", name: draft.name, kind: draft.kind, a: ca.id, b: cb.id,
+      offset: draft.asBuilt ? [0, 0, 0] : [draft.offset[0], draft.offset[1], draft.offset[2]],
+      angle_offset: draft.asBuilt ? 0 : (draft.kind === "angle" ? draft.targetAngle : draft.rotation[2]),
+      ...(hasRotOff ? { rotation_offset: rotOff } : {}),
+      flip: draft.asBuilt ? false : draft.flip, limits: limitsMapToList(draft.kind, draft.limits, old?.limits ?? []), suppressed: false,
     };
     return { ca, cb, mate, pa, pb };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -957,9 +966,14 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     const ca: Connector = { id: pa.connectorId ?? "dt-ghost-a", instance: pa.instance, origin: pa.frame.origin, x_axis: pa.frame.x, z_axis: pa.frame.z };
     const cb: Connector = { id: pb.connectorId ?? "dt-ghost-b", instance: pb.instance, origin: pb.frame.origin, x_axis: pb.frame.x, z_axis: pb.frame.z };
     const old = draft.editing ? mates.find((m) => m.id === draft.editing) : undefined;
+    const rotOff: Vec3 = [draft.rotation[0], draft.rotation[1], draft.kind === "angle" ? draft.rotation[2] : 0];
+    const hasRotOff = !draft.asBuilt && rotOff.some((v) => v !== 0);
     const mate: Mate = {
-      id: "dt-ghost-mate", name: "Preview", kind: draft.kind, a: ca.id, b: cb.id, offset: [old?.offset[0] ?? 0, old?.offset[1] ?? 0, draft.asBuilt ? 0 : draft.offset],
-      angle_offset: draft.asBuilt ? 0 : draft.angle, flip: draft.asBuilt ? false : draft.flip, limits: old?.limits ?? [], suppressed: false,
+      id: "dt-ghost-mate", name: "Preview", kind: draft.kind, a: ca.id, b: cb.id,
+      offset: draft.asBuilt ? [0, 0, 0] : [draft.offset[0], draft.offset[1], draft.offset[2]],
+      angle_offset: draft.asBuilt ? 0 : (draft.kind === "angle" ? draft.targetAngle : draft.rotation[2]),
+      ...(hasRotOff ? { rotation_offset: rotOff } : {}),
+      flip: draft.asBuilt ? false : draft.flip, limits: old?.limits ?? [], suppressed: false,
     };
     try {
       const r = solveDraft(Object.values({ ...connectors, [ca.id]: ca, [cb.id]: cb }), mates.filter((m) => m.id !== draft.editing).concat(mate), mate.id, pa.instance, pb.instance);
@@ -1332,8 +1346,8 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     // second (solveDraft), unless the user ticked "Keep the parts where they are" last time.
     const asBuilt = asBuiltNow ?? asBuiltPref ?? false;
     setDraft({
-      editing: null, kind, kindChosen: kind !== lastKind, guessed: null, name: defaultName(kind), nameEdited: false, flip: false, angle: 0, offset: 0, picks: [first ?? null, null],
-      active: first ? 1 : 0, asBuilt, limits: { min: null, max: null },
+      editing: null, kind, kindChosen: kind !== lastKind, guessed: null, name: defaultName(kind), nameEdited: false, flip: false, offset: [0, 0, 0], rotation: [0, 0, 0], targetAngle: 0, picks: [first ?? null, null],
+      active: first ? 1 : 0, asBuilt, limits: {},
     });
   };
   const editMate = (id: string) => {
@@ -1345,10 +1359,16 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     setSelected(new Set());
     setSelectedMate(id);
     const pick = (c: Connector): DraftPick => ({ instance: c.instance, ref: `connector:${c.id}`, frame: connectorFrame(c), connectorId: c.id });
-    const lim = primaryLimit(m);
+    const limMap: LimitsMap = {};
+    for (const l of m.limits ?? []) limMap[l.dof] = { min: l.min ?? null, max: l.max ?? null };
+    const rz = m.kind === "angle" ? (m.rotation_offset?.[2] ?? 0) : (m.angle_offset ?? 0) + (m.rotation_offset?.[2] ?? 0);
     setDraft({
-      editing: id, kind: m.kind, kindChosen: true, guessed: null, name: m.name, nameEdited: true, flip: m.flip, angle: m.angle_offset, offset: m.offset[2] ?? 0, picks: [pick(a), pick(b)],
-      active: null, asBuilt: false, limits: { min: lim?.min ?? null, max: lim?.max ?? null },
+      editing: id, kind: m.kind, kindChosen: true, guessed: null, name: m.name, nameEdited: true, flip: m.flip,
+      offset: [m.offset[0] ?? 0, m.offset[1] ?? 0, m.offset[2] ?? 0],
+      rotation: [m.rotation_offset?.[0] ?? 0, m.rotation_offset?.[1] ?? 0, rz],
+      targetAngle: m.kind === "angle" ? (m.angle_offset ?? 0) : 0,
+      picks: [pick(a), pick(b)],
+      active: null, asBuilt: false, limits: limMap,
     });
   };
   const cancelMate = () => {
@@ -4451,8 +4471,9 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
               } : null)) as [never, never]}
               active={draft.active}
               flip={draft.flip}
-              angle={draft.angle}
               offset={draft.offset}
+              rotation={draft.rotation}
+              targetAngle={draft.targetAngle}
               result={preview?.result ?? { state: "picking", prompt: "" }}
               guessed={guessed}
               doneDisabledReason={doneReason}
@@ -4463,8 +4484,12 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
               onRemove={(i) => setDraft((d) => (d ? { ...d, picks: (i === 0 ? [null, d.picks[1]] : [d.picks[0], null]) as MateDraft["picks"], active: i } : d))}
               onChipHover={setChipHover}
               onFlip={() => setDraft((d) => (d ? { ...d, flip: !d.flip } : d))}
-              onRotate={() => setDraft((d) => (d ? { ...d, angle: (d.angle + 90) % 360 } : d))}
-              onOffset={(mm) => updateDraft({ offset: mm })}
+              onSwap={() => setDraft((d) => (d ? { ...d, picks: [d.picks[1], d.picks[0]] } : d))}
+              onRotate={(delta = 90) => setDraft((d) => (d ? { ...d, rotation: [d.rotation[0], d.rotation[1], (((d.rotation[2] + delta + 180) % 360) + 360) % 360 - 180] } : d))}
+              onReset={() => updateDraft({ flip: false, offset: [0, 0, 0], rotation: [0, 0, 0], targetAngle: 0 })}
+              onOffset={(v) => updateDraft({ offset: v })}
+              onRotation={(v) => updateDraft({ rotation: v })}
+              onTargetAngle={(deg) => updateDraft({ targetAngle: deg })}
               onDone={commitMate}
               onCancel={cancelMate}
               asBuilt={draft.asBuilt}
@@ -4472,8 +4497,8 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
                 setAsBuiltPref(on);
                 updateDraft({ asBuilt: on });
               }}
-              limits={PRIMARY[draft.kind] ? { ...draft.limits, rotation: PRIMARY[draft.kind]!.startsWith("r") } : null}
-              onLimits={(l) => updateDraft({ limits: l })}
+              limits={draft.limits}
+              onLimits={(dof, l) => setDraft((d) => (d ? { ...d, limits: { ...d.limits, [dof]: l } } : d))}
             />
           )}
           {review && !draft && (
@@ -4638,14 +4663,20 @@ const tintCss = (t: readonly number[]) => `rgb(${t.map((v) => Math.round(v * 255
 const LARGE = 60;
 type DockTab = "mates" | "joints" | "explode" | "teleop" | "drive";
 
-/** `old` with the primary DOF's limit replaced by `l` (both open: no limit). */
-function limitsFor(kind: MateKind, l: { min: number | null; max: number | null }, old: MateLimit[]): MateLimit[] {
-  const dof = PRIMARY[kind];
-  if (!dof) return old;
-  const rest = old.filter((x) => x.dof !== dof);
-  if (l.min == null && l.max == null) return rest;
-  const [lo, hi] = l.min != null && l.max != null && l.min > l.max ? [l.max, l.min] : [l.min, l.max];
-  return [...rest, { dof, ...(lo != null ? { min: lo } : {}), ...(hi != null ? { max: hi } : {}) }];
+/** `old` with all measurable DOF limits replaced from `map`. */
+function limitsMapToList(kind: MateKind, map: LimitsMap, old: MateLimit[]): MateLimit[] {
+  const dofs = MEASURABLE_DOFS[kind] ?? [];
+  if (!dofs.length) return old;
+  const dofSet = new Set<Dof>(dofs);
+  const rest = old.filter((x) => !dofSet.has(x.dof));
+  const next: MateLimit[] = [...rest];
+  for (const dof of dofs) {
+    const l = map[dof];
+    if (!l || (l.min == null && l.max == null)) continue;
+    const [lo, hi] = l.min != null && l.max != null && l.min > l.max ? [l.max, l.min] : [l.min, l.max];
+    next.push({ dof, ...(lo != null ? { min: lo } : {}), ...(hi != null ? { max: hi } : {}) });
+  }
+  return next;
 }
 const EMPTY_MAP: Record<string, never> = {};
 const FACES_EDGES = new Set(["face", "edge"] as const);

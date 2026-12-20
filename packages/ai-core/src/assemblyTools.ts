@@ -1058,13 +1058,35 @@ export function assemblyExtraTools(ctx: AsmToolContext): ToolDef[] {
   return [...tools, ...pathDriveTools(ctx, { driveJoints: (d, targets) => driveJoints(ctx, d, targets) })];
 }
 
-/** A mate's connector A′ (offset, turned by its angle, flipped) in the assembly: the joint frame (AssemblyStudio `mateFrameA`). */
-export function mateFrameA(m: Pick<Mate, "offset" | "angle_offset" | "flip">, c: Pick<Connector, "origin" | "x_axis" | "z_axis">, t: M16): { origin: Vec3; x: Vec3; z: Vec3 } {
+/** Rotate a local `[x, y, z]` unit vector by Euler Rx(rx)*Ry(ry)*Rz(rz) (degrees), matching Rust `Mate::offset_frame`. */
+function rotVecEuler(v: Vec3, rxDeg: number, ryDeg: number, rzDeg: number): Vec3 {
+  let [x, y, z] = v;
+  if (rzDeg) {
+    const [s, c] = [Math.sin((rzDeg * Math.PI) / 180), Math.cos((rzDeg * Math.PI) / 180)];
+    [x, y] = [c * x - s * y, s * x + c * y];
+  }
+  if (ryDeg) {
+    const [s, c] = [Math.sin((ryDeg * Math.PI) / 180), Math.cos((ryDeg * Math.PI) / 180)];
+    [x, z] = [c * x + s * z, -s * x + c * z];
+  }
+  if (rxDeg) {
+    const [s, c] = [Math.sin((rxDeg * Math.PI) / 180), Math.cos((rxDeg * Math.PI) / 180)];
+    [y, z] = [c * y - s * z, s * y + c * z];
+  }
+  return [x, y, z];
+}
+
+/** A mate's connector A′ (offset, turned by its rotation/angle, flipped) in the assembly: the joint frame (AssemblyStudio `mateFrameA`). */
+export function mateFrameA(m: Pick<Mate, "kind" | "offset" | "angle_offset" | "rotation_offset" | "flip">, c: Pick<Connector, "origin" | "x_axis" | "z_axis">, t: M16): { origin: Vec3; x: Vec3; z: Vec3 } {
   const z0 = c.z_axis, x0 = c.x_axis;
   const y0: Vec3 = [z0[1] * x0[2] - z0[2] * x0[1], z0[2] * x0[0] - z0[0] * x0[2], z0[0] * x0[1] - z0[1] * x0[0]];
   const o: Vec3 = [0, 1, 2].map((k) => c.origin[k] + x0[k] * m.offset[0] + y0[k] * m.offset[1] + z0[k] * m.offset[2]) as Vec3;
-  const a = (m.angle_offset * Math.PI) / 180;
-  const x: Vec3 = [0, 1, 2].map((k) => x0[k] * Math.cos(a) + y0[k] * Math.sin(a)) as Vec3;
-  const z: Vec3 = m.flip ? [-z0[0], -z0[1], -z0[2]] : ([...z0] as Vec3);
+  const rx = m.rotation_offset?.[0] ?? 0;
+  const ry = m.rotation_offset?.[1] ?? 0;
+  const rz = (m.kind === "angle" ? 0 : m.angle_offset ?? 0) + (m.rotation_offset?.[2] ?? 0);
+  const xl = rotVecEuler([1, 0, 0], rx, ry, rz);
+  const zl = rotVecEuler(m.flip ? [0, 0, -1] : [0, 0, 1], rx, ry, rz);
+  const x: Vec3 = [0, 1, 2].map((k) => x0[k] * xl[0] + y0[k] * xl[1] + z0[k] * xl[2]) as Vec3;
+  const z: Vec3 = [0, 1, 2].map((k) => x0[k] * zl[0] + y0[k] * zl[1] + z0[k] * zl[2]) as Vec3;
   return { origin: applyM(t, o), x: rotateM(t, x), z: rotateM(t, z) };
 }

@@ -91,7 +91,7 @@ function tabOps(now: Tab, then: Tab): Op[] {
     ];
   }
   if (a.type === "scad" && b.type === "scad") return [{ op: "set_scad_source", tab: now.id, source: b.source }];
-  if ((a.type === "assembly" || a.type === "drawing" || a.type === "bom" || a.type === "cam" || a.type === "sim") && a.type === b.type) {
+  if ((a.type === "assembly" || a.type === "drawing" || a.type === "bom" || a.type === "cam" || a.type === "sim" || a.type === "canvas") && a.type === b.type) {
     return entryOps(now.id, a.collections, b.collections);
   }
   // A tab whose kind changed: the tab as it was, whole.

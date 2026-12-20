@@ -145,6 +145,25 @@
   --on-paper-select-fill: rgba(224, 120, 0, 0.1);
   --on-paper-guide: #2563eb;
 
+  /* ---------- colour: canvas ideation board ---------- */
+  --canvas-bg: #141612;
+  --canvas-paper: #faf9f5;
+  --canvas-blueprint: #0f2a4a;
+  --canvas-blueprint-grid: rgba(180, 215, 255, 0.16);
+  --canvas-grid: rgba(237, 236, 230, 0.12);
+  --canvas-ink: #edece6;
+  --canvas-ink-on-blueprint: #eef6ff;
+  --canvas-blue: #4f8ef7;
+  --canvas-red: #f26d61;
+  --canvas-green: #38c172;
+  --canvas-amber: #f0b429;
+  --canvas-violet: #a78bfa;
+  --canvas-note-bg: #fff5c2;
+  --canvas-note-border: #d9b84a;
+  --canvas-badge-bg: #fef08a;
+  --canvas-badge-fg: #1c1e1a;
+  --canvas-select: #ff9f1a;
+
   --syn-keyword: #c792ea;
   /* 4.5:1 on --bg-hover, the active line (#8a94a6 was 4.40:1). */
   --syn-comment: #8c96a8;
@@ -433,6 +452,15 @@
 
   --merged-soft: rgba(109, 40, 217, 0.1);
 
+  --canvas-bg: #f6f5f0;
+  --canvas-grid: rgba(23, 24, 19, 0.14);
+  --canvas-ink: #1e201b;
+  --canvas-blue: #2563eb;
+  --canvas-red: #dc2626;
+  --canvas-green: #15803d;
+  --canvas-amber: #b45309;
+  --canvas-violet: #6d28d9;
+  --canvas-select: #d97706;
 }
 
 

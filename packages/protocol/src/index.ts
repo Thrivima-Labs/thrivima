@@ -47,7 +47,7 @@ export interface ScadKind {
 }
 
 export interface DataTabKind {
-  type: "assembly" | "drawing" | "bom" | "cam" | "sim";
+  type: "assembly" | "drawing" | "bom" | "cam" | "sim" | "canvas";
   collections: Record<string, Record<string, unknown>>;
 }
 

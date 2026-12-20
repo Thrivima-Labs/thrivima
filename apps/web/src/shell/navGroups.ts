@@ -10,7 +10,7 @@
  */
 import type { TabKindType } from "./tabs";
 
-export type NavGroupId = "components" | "assemblies" | "simulations" | "drawings" | "boms" | "code" | "manufacture" | "imported" | "library";
+export type NavGroupId = "components" | "assemblies" | "simulations" | "canvases" | "drawings" | "boms" | "code" | "manufacture" | "imported" | "library";
 
 export interface NavGroupDef {
   id: NavGroupId;
@@ -24,6 +24,7 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
   { id: "components", label: "Components", folded: false },
   { id: "assemblies", label: "Assemblies", folded: false },
   { id: "simulations", label: "Simulations", folded: false },
+  { id: "canvases", label: "Canvases", folded: false },
   { id: "drawings", label: "Drawings", folded: false },
   { id: "boms", label: "Bills of materials", folded: false },
   { id: "code", label: "Code", folded: false },
@@ -45,6 +46,7 @@ const BY_KIND: Record<TabKindType, NavGroupId> = {
   part_studio: "components",
   assembly: "assemblies",
   sim: "simulations",
+  canvas: "canvases",
   drawing: "drawings",
   bom: "boms",
   scad: "code",

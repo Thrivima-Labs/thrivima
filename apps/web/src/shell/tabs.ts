@@ -38,6 +38,7 @@ export function defaultTabName(kind: TabKindType, tabs: readonly Pick<Tab, "name
     drawing: `Drawing ${n}`,
     cam: `Manufacture ${n}`,
     sim: `Simulation ${n}`,
+    canvas: `Canvas ${n}`,
   }[kind];
   return uniqueName(base, tabs.map((t) => t.name), kind === "scad" ? ".scad" : "");
 }

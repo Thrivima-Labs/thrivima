@@ -25,6 +25,7 @@ import { genTools } from "@graphicad/ai-core/src/gen/tools";
 import { parametricTools } from "@graphicad/ai-core/src/gen/parametricTools";
 import { genHostFor, parametricHostFor } from "./genHost";
 import { openTabTool } from "./openTabTool";
+import { readCanvasTool } from "./canvas/tools";
 import { requestAd } from "../ads/adRequest";
 import { loadRelationOptions } from "../../relations/data";
 
@@ -480,6 +481,7 @@ export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAtt
     ...libraryToolsFor(tx),
     ...attachmentTools(tx, attachments),
     ...accountTools(tx),
+    readCanvasTool({ doc: () => tx.doc() }),
   ];
   const all = [...core, ...extra];
   const byName = new Map(all.map((t) => [t.name, t] as const));

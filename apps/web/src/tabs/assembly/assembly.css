@@ -158,7 +158,17 @@
 }
 .dt-mate-suggest > svg { flex: none; color: var(--accent-text); }
 
-.dt-mate-adjust { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.dt-mate-adjust { display: flex; flex-wrap: wrap; gap: var(--sp-1_5); }
+.dt-mate-vec3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-1_5); }
+.dt-mate-axis-label { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.dt-mate-axis--x { color: var(--axis-x); }
+.dt-mate-axis--y { color: var(--axis-y); }
+.dt-mate-axis--z { color: var(--axis-z); }
+.dt-mate-presets { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.dt-mate-limits { display: flex; flex-direction: column; gap: var(--sp-2); }
+.dt-mate-limit-group { display: flex; flex-direction: column; gap: var(--sp-1); }
+.dt-mate-limit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.dt-mate-limit-error { margin: 0; color: var(--danger); font-size: var(--text-xs); }
 
 /* What the preview shows, in words (UX-F step 5), or why the mate cannot be made (step 7). */
 .dt-mate-result {
