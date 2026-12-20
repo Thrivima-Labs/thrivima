@@ -645,6 +645,7 @@ pub async fn regenerate(
                 mesh_quality,
                 doc_hash: Some(doc_hash),
                 time_limit: None,
+                user_email: Some(a.user.email.clone()),
             },
         )
         .await
@@ -708,6 +709,7 @@ pub async fn regenerate_batch(
                     mesh_quality,
                     doc_hash: Some(doc_hash.clone()),
                     time_limit: None,
+                    user_email: Some(a.user.email.clone()),
                 },
             },
         )

@@ -1,0 +1,780 @@
+//! Opt-in, strictly out-of-process `occt-rs` Canary Kernel Router with automatic
+//! silent fallback to OCCT 7.9.3.
+//!
+//! **LGPL-2.1 Compliance:** `occt-rs` is NEVER linked into `gc-server`; all
+//! communication goes strictly over HTTP to `GC_KERNEL_CANARY_URL`.
+//!
+//! **Off by default:** Unless `GC_KERNEL_CANARY_URL` is set and non-empty,
+//! [`enabled`] returns `false` and production traffic takes the untouched OCCT
+//! code path. Any error, timeout, or ineligibility falls back silently to OCCT.
+
+use gc_core::{Document, TabKind};
+use gc_features::regen::Sources;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+const DEFAULT_TIMEOUT_MS: u64 = 2000;
+
+/// Verified PartStudio feature kinds supported by the out-of-process `occt-rs` worker.
+pub const ALLOWED_FEATURES: &[&str] = &[
+    "plane",
+    "sketch",
+    "extrude",
+    "revolve",
+    "hole",
+    "boolean",
+    "transform",
+    "linear_pattern",
+    "circular_pattern",
+    "mirror",
+    "loft",
+    "fillet",
+    "chamfer",
+    "shell",
+    "offset",
+    "unify",
+    "unify_same_domain",
+];
+
+#[derive(Debug, Clone)]
+pub struct CanaryConfig {
+    pub base_url: String,
+    pub percent: u8,
+    pub docs: Vec<String>,
+    pub users: Vec<String>,
+    pub timeout_ms: u64,
+}
+
+impl CanaryConfig {
+    fn from_env() -> Option<Self> {
+        let base_url = std::env::var("GC_KERNEL_CANARY_URL")
+            .ok()
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty())?;
+        let percent = std::env::var("GC_KERNEL_CANARY_PERCENT")
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .map(|p| p.min(100) as u8)
+            .unwrap_or(0);
+        let docs = std::env::var("GC_KERNEL_CANARY_DOCS")
+            .ok()
+            .map(|s| {
+                s.split(',')
+                    .map(|p| p.trim().to_string())
+                    .filter(|p| !p.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let users = std::env::var("GC_KERNEL_CANARY_USERS")
+            .ok()
+            .map(|s| {
+                s.split(',')
+                    .map(|p| p.trim().to_ascii_lowercase())
+                    .filter(|p| !p.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let timeout_ms = std::env::var("GC_KERNEL_CANARY_TIMEOUT_MS")
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .filter(|&ms| ms > 0)
+            .unwrap_or(DEFAULT_TIMEOUT_MS);
+        tracing::info!(
+            url = %base_url,
+            percent,
+            doc_prefixes = docs.len(),
+            user_allowlist = users.len(),
+            timeout_ms,
+            "occt-rs kernel canary router enabled"
+        );
+        Some(Self {
+            base_url,
+            percent,
+            docs,
+            users,
+            timeout_ms,
+        })
+    }
+}
+
+struct CanaryCounters {
+    attempts: AtomicU64,
+    served: AtomicU64,
+    fallbacks: AtomicU64,
+    timeouts: AtomicU64,
+    errors: AtomicU64,
+}
+
+impl CanaryCounters {
+    const fn new() -> Self {
+        Self {
+            attempts: AtomicU64::new(0),
+            served: AtomicU64::new(0),
+            fallbacks: AtomicU64::new(0),
+            timeouts: AtomicU64::new(0),
+            errors: AtomicU64::new(0),
+        }
+    }
+}
+
+static COUNTERS: CanaryCounters = CanaryCounters::new();
+
+fn config() -> Option<&'static CanaryConfig> {
+    static CONFIG: OnceLock<Option<CanaryConfig>> = OnceLock::new();
+    CONFIG.get_or_init(CanaryConfig::from_env).as_ref()
+}
+
+fn http_client() -> Option<&'static reqwest::Client> {
+    static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            crate::init_tls();
+            reqwest::Client::builder()
+                .pool_idle_timeout(Duration::from_secs(30))
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
+
+/// True when `GC_KERNEL_CANARY_URL` is configured and non-empty.
+#[inline]
+pub fn enabled() -> bool {
+    config().is_some()
+}
+
+/// Deterministic bucket in `0..100` derived from `doc_id` via BLAKE3.
+pub fn doc_bucket(doc_id: &str) -> u8 {
+    let hash = blake3::hash(doc_id.as_bytes());
+    let b = hash.as_bytes();
+    let n = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+    (n % 100) as u8
+}
+
+/// Returns `true` if the request (`doc_id`, optional caller `user_email`) should
+/// be routed to the `occt-rs` canary under `cfg`.
+pub fn should_route(cfg: &CanaryConfig, doc_id: &str, user_email: Option<&str>) -> bool {
+    if let Some(email) = user_email {
+        let normalized = email.trim();
+        if !normalized.is_empty()
+            && cfg
+                .users
+                .iter()
+                .any(|u| !u.is_empty() && u.eq_ignore_ascii_case(normalized))
+        {
+            return true;
+        }
+    }
+    if cfg
+        .docs
+        .iter()
+        .any(|prefix| !prefix.is_empty() && doc_id.starts_with(prefix))
+    {
+        return true;
+    }
+    if cfg.percent == 0 {
+        return false;
+    }
+    if cfg.percent >= 100 {
+        return true;
+    }
+    doc_bucket(doc_id) < cfg.percent
+}
+
+/// True when the request is targeted by the canary router and should bypass the
+/// OCCT disk cache so `occt-rs` actually evaluates it (with its own in-memory cache).
+pub fn should_bypass_disk_cache(doc_id: &str, user_email: Option<&str>) -> bool {
+    config().is_some_and(|cfg| should_route(cfg, doc_id, user_email))
+}
+
+/// Fast local pre-flight check (microseconds, zero network I/O) verifying whether
+/// a regeneration request is eligible for the out-of-process `occt-rs` worker.
+pub fn is_studio_eligible(
+    doc: &Document,
+    tab_id: &str,
+    rollback: Option<&str>,
+    configuration: Option<&str>,
+    sources: &Sources,
+) -> Result<(), String> {
+    if rollback.is_some() {
+        return Err("rollback requested".to_string());
+    }
+    if configuration.is_some() {
+        return Err("configuration override requested".to_string());
+    }
+    if !sources.is_empty() {
+        return Err("external derived sources present".to_string());
+    }
+    let Some(tab) = doc.tabs.get(tab_id) else {
+        return Err(format!("tab `{tab_id}` not found"));
+    };
+    let TabKind::PartStudio(ps) = &tab.kind else {
+        return Err("tab is not a PartStudio".to_string());
+    };
+    for feat in ps.features.values() {
+        if feat.suppressed {
+            continue;
+        }
+        if !ALLOWED_FEATURES.contains(&feat.kind.as_str()) {
+            return Err(format!("unsupported active feature `{}`", feat.kind));
+        }
+    }
+    Ok(())
+}
+
+/// Attempt regeneration via the out-of-process `occt-rs` canary worker.
+///
+/// Returns `Some(result)` only on a verified HTTP 200 response with
+/// `eligible == true` and an array `result.bodies`. Returns `None` on any
+/// ineligibility, routing miss, timeout, or error so the caller silently falls
+/// back to OCCT 7.9.3.
+pub async fn try_regenerate(
+    doc: &Document,
+    tab_id: &str,
+    rollback: Option<&str>,
+    configuration: Option<&str>,
+    sources: &Sources,
+    quality: &str,
+    user_email: Option<&str>,
+) -> Option<Value> {
+    let cfg = config()?;
+    let client = http_client()?;
+    try_regenerate_with(
+        cfg,
+        client,
+        &COUNTERS,
+        doc,
+        tab_id,
+        rollback,
+        configuration,
+        sources,
+        quality,
+        user_email,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn try_regenerate_with(
+    cfg: &CanaryConfig,
+    client: &reqwest::Client,
+    counters: &CanaryCounters,
+    doc: &Document,
+    tab_id: &str,
+    rollback: Option<&str>,
+    configuration: Option<&str>,
+    sources: &Sources,
+    quality: &str,
+    user_email: Option<&str>,
+) -> Option<Value> {
+    if !should_route(cfg, &doc.id, user_email) {
+        return None;
+    }
+    if let Err(reason) = is_studio_eligible(doc, tab_id, rollback, configuration, sources) {
+        tracing::debug!(
+            doc_id = %doc.id,
+            tab_id = %tab_id,
+            reason = %reason,
+            "occt-rs canary skipped: studio ineligible"
+        );
+        return None;
+    }
+    let tab = doc.tabs.get(tab_id)?;
+    let studio_json = match serde_json::to_value(&tab.kind) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::debug!(
+                doc_id = %doc.id,
+                tab_id = %tab_id,
+                error = %e,
+                "occt-rs canary failed to serialize studio; falling back to OCCT"
+            );
+            return None;
+        }
+    };
+
+    let solved_sketches = crate::shadow::solve_studio_sketches(doc, tab_id);
+
+    counters.attempts.fetch_add(1, Ordering::Relaxed);
+    let url = format!("{}/worker/rebuild", cfg.base_url.trim_end_matches('/'));
+    let timeout = Duration::from_millis(cfg.timeout_ms.max(1));
+    let payload = json!({
+        "doc_id": doc.id,
+        "tab_id": tab_id,
+        "studio": studio_json,
+        "solved_sketches": solved_sketches,
+        "quality": quality,
+        "timeout_ms": cfg.timeout_ms,
+    });
+    let started = Instant::now();
+
+    let req_fut = async {
+        let resp = client
+            .post(&url)
+            .timeout(timeout)
+            .json(&payload)
+            .send()
+            .await?;
+        let status = resp.status();
+        if status != reqwest::StatusCode::OK {
+            return Ok((status, None));
+        }
+        let body = resp.json::<Value>().await?;
+        Ok::<_, reqwest::Error>((status, Some(body)))
+    };
+
+    match tokio::time::timeout(timeout, req_fut).await {
+        Err(_) => {
+            counters.timeouts.fetch_add(1, Ordering::Relaxed);
+            counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+            tracing::debug!(
+                doc_id = %doc.id,
+                tab_id = %tab_id,
+                timeout_ms = cfg.timeout_ms,
+                "occt-rs canary timed out; falling back to OCCT"
+            );
+            None
+        }
+        Ok(Err(e)) => {
+            if e.is_timeout() {
+                counters.timeouts.fetch_add(1, Ordering::Relaxed);
+            } else {
+                counters.errors.fetch_add(1, Ordering::Relaxed);
+            }
+            counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+            tracing::debug!(
+                doc_id = %doc.id,
+                tab_id = %tab_id,
+                error = %e,
+                "occt-rs canary request failed; falling back to OCCT"
+            );
+            None
+        }
+        Ok(Ok((status, None))) => {
+            counters.errors.fetch_add(1, Ordering::Relaxed);
+            counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+            tracing::debug!(
+                doc_id = %doc.id,
+                tab_id = %tab_id,
+                status = status.as_u16(),
+                "occt-rs canary non-200 response; falling back to OCCT"
+            );
+            None
+        }
+        Ok(Ok((_, Some(mut body)))) => {
+            if body.get("eligible").and_then(Value::as_bool) != Some(true) {
+                let reason = body
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("worker reported ineligible");
+                counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+                tracing::debug!(
+                    doc_id = %doc.id,
+                    tab_id = %tab_id,
+                    reason = %reason,
+                    "occt-rs canary declined studio; falling back to OCCT"
+                );
+                return None;
+            }
+            let has_bodies = body
+                .get("result")
+                .and_then(|r| r.get("bodies"))
+                .is_some_and(Value::is_array);
+            if !has_bodies {
+                counters.errors.fetch_add(1, Ordering::Relaxed);
+                counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+                tracing::debug!(
+                    doc_id = %doc.id,
+                    tab_id = %tab_id,
+                    "occt-rs canary response missing result.bodies array; falling back to OCCT"
+                );
+                return None;
+            }
+            let result = body.get_mut("result").map(Value::take)?;
+            let body_count = result
+                .get("bodies")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            let elapsed_ms = (started.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
+            counters.served.fetch_add(1, Ordering::Relaxed);
+            tracing::info!(
+                doc_id = %doc.id,
+                tab_id = %tab_id,
+                quality = %quality,
+                bodies = body_count,
+                elapsed_ms,
+                "occt-rs canary served regeneration"
+            );
+            Some(result)
+        }
+    }
+}
+
+/// Snapshot of canary router status and atomic counters for health/metrics endpoints.
+pub fn stats() -> Value {
+    let cfg = config();
+    json!({
+        "enabled": cfg.is_some(),
+        "percent": cfg.map_or(0, |c| c.percent),
+        "timeout_ms": cfg.map_or(DEFAULT_TIMEOUT_MS, |c| c.timeout_ms),
+        "canary_attempts": COUNTERS.attempts.load(Ordering::Relaxed),
+        "canary_served": COUNTERS.served.load(Ordering::Relaxed),
+        "canary_fallbacks": COUNTERS.fallbacks.load(Ordering::Relaxed),
+        "canary_timeouts": COUNTERS.timeouts.load(Ordering::Relaxed),
+        "canary_errors": COUNTERS.errors.load(Ordering::Relaxed),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+    use axum::routing::post;
+    use axum::{Json, Router};
+    use gc_core::model::{DataTab, ScadFile};
+    use gc_core::{Feature, PartStudio, Tab};
+    use std::collections::BTreeMap;
+
+    fn make_feature(id: &str, order: &str, kind: &str, suppressed: bool) -> Feature {
+        Feature {
+            id: id.to_string(),
+            name: format!("{kind}_{id}"),
+            order: order.to_string(),
+            kind: kind.to_string(),
+            params: BTreeMap::new(),
+            suppressed,
+        }
+    }
+
+    fn make_doc_with_features(doc_id: &str, features: Vec<Feature>) -> Document {
+        let mut doc = Document::new(doc_id, "Test Doc");
+        let mut ps = PartStudio::default();
+        for f in features {
+            ps.features.insert(f.id.clone(), f);
+        }
+        doc.tabs.insert(
+            "t1".to_string(),
+            Tab {
+                id: "t1".to_string(),
+                name: "Part Studio 1".to_string(),
+                order: "a".to_string(),
+                kind: TabKind::PartStudio(ps),
+            },
+        );
+        doc
+    }
+
+    #[test]
+    fn eligibility_allowlist_and_exclusions() {
+        let sources = Sources::new();
+
+        // Eligible: plane + sketch + extrude + revolve + fillet + suppressed import
+        let doc = make_doc_with_features(
+            "doc-1",
+            vec![
+                make_feature("f1", "a", "plane", false),
+                make_feature("f2", "b", "sketch", false),
+                make_feature("f3", "c", "extrude", false),
+                make_feature("f4", "d", "revolve", false),
+                make_feature("f5", "e", "fillet", false),
+                make_feature("f6", "f", "import", true),
+            ],
+        );
+        assert!(is_studio_eligible(&doc, "t1", None, None, &sources).is_ok());
+
+        // Rejects rollback and configuration overrides
+        assert!(is_studio_eligible(&doc, "t1", Some("f3"), None, &sources).is_err());
+        assert!(is_studio_eligible(&doc, "t1", None, Some("M5"), &sources).is_err());
+
+        // Rejects non-empty external derived sources
+        let mut non_empty_sources = Sources::new();
+        non_empty_sources.insert(
+            "other-doc".to_string(),
+            std::sync::Arc::new(Document::new("other-doc", "Other")),
+        );
+        assert!(is_studio_eligible(&doc, "t1", None, None, &non_empty_sources).is_err());
+
+        // Rejects active unsupported feature kinds: import, sheet_metal, scad
+        for unsupported in ["import", "sheet_metal", "scad"] {
+            let bad_doc = make_doc_with_features(
+                "doc-bad",
+                vec![
+                    make_feature("f1", "a", "sketch", false),
+                    make_feature("f2", "b", unsupported, false),
+                ],
+            );
+            let err = is_studio_eligible(&bad_doc, "t1", None, None, &sources)
+                .expect_err("should reject unsupported active feature");
+            assert!(
+                err.contains(unsupported),
+                "expected reason to mention `{unsupported}`, got: {err}"
+            );
+        }
+
+        // Rejects non-PartStudio tabs (Scad / Assembly)
+        let mut non_ps = Document::new("doc-scad", "SCAD Doc");
+        non_ps.tabs.insert(
+            "t_scad".to_string(),
+            Tab {
+                id: "t_scad".to_string(),
+                name: "Script".to_string(),
+                order: "a".to_string(),
+                kind: TabKind::Scad(ScadFile::default()),
+            },
+        );
+        non_ps.tabs.insert(
+            "t_asm".to_string(),
+            Tab {
+                id: "t_asm".to_string(),
+                name: "Asm".to_string(),
+                order: "b".to_string(),
+                kind: TabKind::Assembly(DataTab::default()),
+            },
+        );
+        assert!(is_studio_eligible(&non_ps, "t_scad", None, None, &sources).is_err());
+        assert!(is_studio_eligible(&non_ps, "t_asm", None, None, &sources).is_err());
+    }
+
+    #[test]
+    fn deterministic_routing_and_doc_prefix_override() {
+        let cfg_zero = CanaryConfig {
+            base_url: "http://127.0.0.1:8090".to_string(),
+            percent: 0,
+            docs: vec!["canary-".to_string(), "vip_123".to_string()],
+            users: vec!["tester@example.com".to_string()],
+            timeout_ms: 2000,
+        };
+        assert!(!should_route(&cfg_zero, "regular-doc-1", None));
+        assert!(!should_route(&cfg_zero, "regular-doc-2", Some("other@example.com")));
+        assert!(should_route(&cfg_zero, "regular-doc-2", Some("tester@example.com")));
+        assert!(should_route(&cfg_zero, "regular-doc-2", Some("TESTER@EXAMPLE.COM")));
+        assert!(should_route(&cfg_zero, "canary-abc", None));
+        assert!(should_route(&cfg_zero, "vip_123456", Some("other@example.com")));
+
+        let cfg_full = CanaryConfig {
+            base_url: "http://127.0.0.1:8090".to_string(),
+            percent: 100,
+            docs: vec![],
+            users: vec![],
+            timeout_ms: 2000,
+        };
+        for i in 0..50 {
+            assert!(should_route(&cfg_full, &format!("doc-{i}"), None));
+        }
+
+        let cfg_half = CanaryConfig {
+            base_url: "http://127.0.0.1:8090".to_string(),
+            percent: 50,
+            docs: vec!["forced-".to_string()],
+            users: vec![],
+            timeout_ms: 2000,
+        };
+        assert!(should_route(&cfg_half, "forced-any-doc", None));
+        let mut routed = 0usize;
+        for i in 0..200 {
+            let id = format!("sample-doc-{i}");
+            let first = should_route(&cfg_half, &id, None);
+            let second = should_route(&cfg_half, &id, None);
+            assert_eq!(first, second, "routing must be deterministic for `{id}`");
+            if first {
+                routed += 1;
+            }
+        }
+        assert!(
+            (60..=140).contains(&routed),
+            "expected ~50% of 200 docs routed, got {routed}"
+        );
+    }
+
+    async fn spawn_mock_worker(app: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock worker");
+        let addr = listener.local_addr().expect("local addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn mock_worker_served_declined_error_and_timeout() {
+        let doc = make_doc_with_features(
+            "doc-canary-1",
+            vec![
+                make_feature("f1", "a", "sketch", false),
+                make_feature("f2", "b", "extrude", false),
+            ],
+        );
+        let sources = Sources::new();
+        let client = http_client().expect("reqwest client");
+
+        // 1. Valid `eligible: true` response returns Some(result)
+        let ok_app = Router::new().route(
+            "/worker/rebuild",
+            post(|Json(req): Json<Value>| async move {
+                assert_eq!(req["doc_id"], "doc-canary-1");
+                assert_eq!(req["tab_id"], "t1");
+                assert_eq!(req["quality"], "standard");
+                assert!(req["studio"].is_object());
+                assert!(req["solved_sketches"].is_object());
+                assert_eq!(req["timeout_ms"], 1000);
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "eligible": true,
+                        "result": {
+                            "bodies": [{ "id": "b1", "name": "Part 1", "hash": "h1" }],
+                            "features": {},
+                            "timings": { "regen_ms": 1.25 }
+                        }
+                    })),
+                )
+            }),
+        );
+        let ok_url = spawn_mock_worker(ok_app).await;
+        let counters = CanaryCounters::new();
+        let cfg = CanaryConfig {
+            base_url: ok_url,
+            percent: 100,
+            docs: vec![],
+            users: vec![],
+            timeout_ms: 1000,
+        };
+        let res = try_regenerate_with(
+            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+        )
+        .await;
+        let val = res.expect("valid canary response should return Some");
+        assert_eq!(val["bodies"][0]["id"], "b1");
+        assert_eq!(counters.attempts.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.served.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.fallbacks.load(Ordering::Relaxed), 0);
+        assert_eq!(counters.errors.load(Ordering::Relaxed), 0);
+        assert_eq!(counters.timeouts.load(Ordering::Relaxed), 0);
+
+        // 2. `eligible: false` returns None (clean fallback)
+        let declined_app = Router::new().route(
+            "/worker/rebuild",
+            post(|| async {
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "eligible": false,
+                        "reason": "unsupported sketch constraint"
+                    })),
+                )
+            }),
+        );
+        let declined_url = spawn_mock_worker(declined_app).await;
+        let counters = CanaryCounters::new();
+        let cfg = CanaryConfig {
+            base_url: declined_url,
+            percent: 100,
+            docs: vec![],
+            users: vec![],
+            timeout_ms: 1000,
+        };
+        let res = try_regenerate_with(
+            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+        )
+        .await;
+        assert!(res.is_none());
+        assert_eq!(counters.attempts.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.served.load(Ordering::Relaxed), 0);
+        assert_eq!(counters.fallbacks.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.errors.load(Ordering::Relaxed), 0);
+        assert_eq!(counters.timeouts.load(Ordering::Relaxed), 0);
+
+        // 3. HTTP 500 returns None (error fallback)
+        let err_app = Router::new().route(
+            "/worker/rebuild",
+            post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
+        );
+        let err_url = spawn_mock_worker(err_app).await;
+        let counters = CanaryCounters::new();
+        let cfg = CanaryConfig {
+            base_url: err_url,
+            percent: 100,
+            docs: vec![],
+            users: vec![],
+            timeout_ms: 1000,
+        };
+        let res = try_regenerate_with(
+            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+        )
+        .await;
+        assert!(res.is_none());
+        assert_eq!(counters.attempts.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.fallbacks.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.errors.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.timeouts.load(Ordering::Relaxed), 0);
+
+        // 4. Malformed `eligible: true` without `result.bodies` array returns None (error fallback)
+        let malformed_app = Router::new().route(
+            "/worker/rebuild",
+            post(|| async {
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "eligible": true,
+                        "result": { "bodies": "not-an-array" }
+                    })),
+                )
+            }),
+        );
+        let malformed_url = spawn_mock_worker(malformed_app).await;
+        let counters = CanaryCounters::new();
+        let cfg = CanaryConfig {
+            base_url: malformed_url,
+            percent: 100,
+            docs: vec![],
+            users: vec![],
+            timeout_ms: 1000,
+        };
+        let res = try_regenerate_with(
+            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+        )
+        .await;
+        assert!(res.is_none());
+        assert_eq!(counters.attempts.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.fallbacks.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.errors.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.timeouts.load(Ordering::Relaxed), 0);
+
+        // 5. Timeout returns None (timeout fallback)
+        let slow_app = Router::new().route(
+            "/worker/rebuild",
+            post(|| async {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "eligible": true,
+                        "result": { "bodies": [] }
+                    })),
+                )
+            }),
+        );
+        let slow_url = spawn_mock_worker(slow_app).await;
+        let counters = CanaryCounters::new();
+        let cfg = CanaryConfig {
+            base_url: slow_url,
+            percent: 100,
+            docs: vec![],
+            users: vec![],
+            timeout_ms: 50,
+        };
+        let res = try_regenerate_with(
+            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+        )
+        .await;
+        assert!(res.is_none());
+        assert_eq!(counters.attempts.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.fallbacks.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.timeouts.load(Ordering::Relaxed), 1);
+        assert_eq!(counters.errors.load(Ordering::Relaxed), 0);
+    }
+}

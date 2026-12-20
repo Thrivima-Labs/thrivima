@@ -246,6 +246,8 @@ pub struct RegenOptions {
     /// Longest the rebuild may run before it stops starting features
     /// (`gc_features::regen::with_time_limit`); `None`: no limit.
     pub time_limit: Option<std::time::Duration>,
+    /// Authenticated caller email (used by opt-in `GC_KERNEL_CANARY_USERS` allowlist).
+    pub user_email: Option<String>,
 }
 
 /// One element of [`GeometryService::regenerate_batch`].
@@ -606,7 +608,12 @@ impl OcctGeometry {
             .collect();
         // A result kept on disk answers without a worker: after a restart
         // every Part Studio is cold, and an assembly asks for hundreds.
-        let disk_key = if crate::regen_disk::enabled() && gc_features::regen::cache::enabled() {
+        let canary_bypass =
+            crate::canary::should_bypass_disk_cache(&doc.id, opts.user_email.as_deref());
+        let disk_key = if !canary_bypass
+            && crate::regen_disk::enabled()
+            && gc_features::regen::cache::enabled()
+        {
             let quality = opts.mesh_quality.name();
             let t_disk = std::time::Instant::now();
             let found = tokio::task::spawn_blocking({
@@ -664,6 +671,37 @@ impl OcctGeometry {
         } else {
             None
         };
+        // Opt-in out-of-process `occt-rs` canary router (disabled by default).
+        // On any ineligibility, timeout, or error it returns `None` and we fall
+        // back seamlessly to the OCCT 7.9.3 worker path below.
+        if crate::canary::enabled() {
+            if let Some(mut v) = crate::canary::try_regenerate(
+                &doc,
+                &tab,
+                rb.as_deref(),
+                cfg.as_deref(),
+                &sources,
+                opts.mesh_quality.name(),
+                opts.user_email.as_deref(),
+            )
+            .await
+            {
+                if !known.is_empty() {
+                    let (sent, unchanged, triangles) =
+                        crate::regen_disk::for_client(&mut v, &known);
+                    if let Some(t) = v.get_mut("timings").and_then(Value::as_object_mut) {
+                        t.insert("bodies_sent".into(), json!(sent));
+                        t.insert("bodies_unchanged".into(), json!(unchanged));
+                        t.insert("triangles_sent".into(), json!(triangles));
+                    }
+                }
+                if let Some(t) = v.get_mut("timings").and_then(Value::as_object_mut) {
+                    t.entry("queued_ms").or_insert_with(|| json!(0.0));
+                    t.entry("blobs_ms").or_insert_with(|| json!(blobs_ms));
+                }
+                return Ok(v);
+            }
+        }
         let slot = format!(
             "{}|{}|{tab}|{}",
             doc.id,

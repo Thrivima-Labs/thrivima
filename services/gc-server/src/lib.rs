@@ -9,6 +9,7 @@ pub mod ai_vault;
 pub mod api;
 pub mod attach;
 pub mod auth;
+pub mod canary;
 pub mod cluster;
 pub mod config;
 pub mod crypto;
