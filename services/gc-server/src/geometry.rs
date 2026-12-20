@@ -688,6 +688,7 @@ impl OcctGeometry {
             _ => false,
         };
         self.bump_slot_gen(&slot);
+        let shadow_ctx = crate::shadow::enabled().then(|| (Arc::clone(&doc), tab.clone()));
         let ((mut v, kept_for_disk), queued_ms) = self
             .on_worker(affinity, move || {
                 // The limit starts when the job does, not while it waits for a worker.
@@ -759,6 +760,9 @@ impl OcctGeometry {
                 t.insert("blobs_ms".into(), json!(blobs_ms));
             }
             tokio::task::spawn_blocking(move || crate::regen_disk::put(&key, &kept));
+        }
+        if let Some((sdoc, stab)) = shadow_ctx {
+            crate::shadow::submit_regen(&sdoc, &stab, &v);
         }
         Ok(v)
     }

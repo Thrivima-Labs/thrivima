@@ -22,6 +22,7 @@ pub mod plugin;
 pub mod proxy;
 pub mod regen_disk;
 pub mod session;
+pub mod shadow;
 pub mod sim_hub;
 pub mod state;
 pub mod store;
