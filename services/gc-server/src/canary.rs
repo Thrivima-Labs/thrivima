@@ -21,10 +21,16 @@ const DEFAULT_TIMEOUT_MS: u64 = 2000;
 pub const ALLOWED_FEATURES: &[&str] = &[
     "plane",
     "sketch",
+    "sketch3d",
+    "composite_curve",
+    "helix",
     "extrude",
     "revolve",
+    "sweep",
+    "pipe",
     "hole",
     "boolean",
+    "split",
     "transform",
     "linear_pattern",
     "circular_pattern",
@@ -34,6 +40,7 @@ pub const ALLOWED_FEATURES: &[&str] = &[
     "chamfer",
     "shell",
     "offset",
+    "sheet_metal",
     "unify",
     "unify_same_domain",
 ];
@@ -412,6 +419,180 @@ async fn try_regenerate_with(
     }
 }
 
+/// Attempt STEP or binary STL export via the out-of-process `occt-rs` canary
+/// worker (`POST /worker/export`).
+///
+/// Only handles full-PartStudio `step`/`stp`/`stl` exports without modeled
+/// threads for routed canary users/docs. Returns `None` on any bypass,
+/// ineligibility, timeout, or error so the caller silently falls back to OCCT.
+#[allow(clippy::too_many_arguments)]
+pub async fn try_export(
+    doc: &Document,
+    tab_id: &str,
+    format: &str,
+    body_id: Option<&str>,
+    quality: Option<&str>,
+    thread_geometry: bool,
+    sources: &Sources,
+    user_email: Option<&str>,
+) -> Option<(Vec<u8>, &'static str, &'static str)> {
+    let cfg = config()?;
+    let client = http_client()?;
+    try_export_with(
+        cfg,
+        client,
+        &COUNTERS,
+        doc,
+        tab_id,
+        format,
+        body_id,
+        quality,
+        thread_geometry,
+        sources,
+        user_email,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn try_export_with(
+    cfg: &CanaryConfig,
+    client: &reqwest::Client,
+    counters: &CanaryCounters,
+    doc: &Document,
+    tab_id: &str,
+    format: &str,
+    body_id: Option<&str>,
+    quality: Option<&str>,
+    thread_geometry: bool,
+    sources: &Sources,
+    user_email: Option<&str>,
+) -> Option<(Vec<u8>, &'static str, &'static str)> {
+    use base64::Engine as _;
+
+    if body_id.is_some() || thread_geometry {
+        return None;
+    }
+    let fmt_lc = format.to_ascii_lowercase();
+    let (worker_fmt, mime, ext) = match fmt_lc.as_str() {
+        "step" | "stp" => ("step", "model/step", "step"),
+        "stl" => ("stl_binary", "model/stl", "stl"),
+        _ => return None,
+    };
+    if !should_route(cfg, &doc.id, user_email) {
+        return None;
+    }
+    if is_studio_eligible(doc, tab_id, None, None, sources).is_err() {
+        return None;
+    }
+    let tab = doc.tabs.get(tab_id)?;
+    let studio_json = serde_json::to_value(&tab.kind).ok()?;
+    let solved_sketches = crate::shadow::solve_studio_sketches(doc, tab_id);
+
+    let (lin_defl, ang_defl) = if quality == Some("fine") {
+        (0.02_f64, 0.2_f64)
+    } else {
+        (0.05_f64, 0.35_f64)
+    };
+
+    counters.attempts.fetch_add(1, Ordering::Relaxed);
+    let url = format!("{}/worker/export", cfg.base_url.trim_end_matches('/'));
+    let timeout = Duration::from_millis(cfg.timeout_ms.max(1));
+    let payload = json!({
+        "studio": studio_json,
+        "solved_sketches": solved_sketches,
+        "format": worker_fmt,
+        "name": tab.name,
+        "linear_deflection": lin_defl,
+        "angular_deflection": ang_defl,
+    });
+    let started = Instant::now();
+
+    let req_fut = async {
+        let resp = client
+            .post(&url)
+            .timeout(timeout)
+            .json(&payload)
+            .send()
+            .await?;
+        let status = resp.status();
+        if status != reqwest::StatusCode::OK {
+            return Ok((status, None));
+        }
+        let body = resp.json::<Value>().await?;
+        Ok::<_, reqwest::Error>((status, Some(body)))
+    };
+
+    match tokio::time::timeout(timeout, req_fut).await {
+        Err(_) => {
+            counters.timeouts.fetch_add(1, Ordering::Relaxed);
+            counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+        Ok(Err(e)) => {
+            if e.is_timeout() {
+                counters.timeouts.fetch_add(1, Ordering::Relaxed);
+            } else {
+                counters.errors.fetch_add(1, Ordering::Relaxed);
+            }
+            counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+        Ok(Ok((_, None))) => {
+            counters.errors.fetch_add(1, Ordering::Relaxed);
+            counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+        Ok(Ok((_, Some(body)))) => {
+            if body.get("eligible").and_then(Value::as_bool) != Some(true) {
+                counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+            let Some(data_str) = body.get("data").and_then(Value::as_str) else {
+                counters.errors.fetch_add(1, Ordering::Relaxed);
+                counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+                return None;
+            };
+            let encoding = body
+                .get("encoding")
+                .and_then(Value::as_str)
+                .unwrap_or("utf8");
+            let bytes = match encoding {
+                "utf8" | "utf-8" => data_str.as_bytes().to_vec(),
+                "base64" => match base64::engine::general_purpose::STANDARD.decode(data_str) {
+                    Ok(b) => b,
+                    Err(_) => {
+                        counters.errors.fetch_add(1, Ordering::Relaxed);
+                        counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+                        return None;
+                    }
+                },
+                _ => {
+                    counters.errors.fetch_add(1, Ordering::Relaxed);
+                    counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+            };
+            if bytes.is_empty() {
+                counters.errors.fetch_add(1, Ordering::Relaxed);
+                counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+            let elapsed_ms = (started.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
+            counters.served.fetch_add(1, Ordering::Relaxed);
+            tracing::info!(
+                doc_id = %doc.id,
+                tab_id = %tab_id,
+                format = %worker_fmt,
+                bytes = bytes.len(),
+                elapsed_ms,
+                "occt-rs canary served export"
+            );
+            Some((bytes, mime, ext))
+        }
+    }
+}
+
 /// Snapshot of canary router status and atomic counters for health/metrics endpoints.
 pub fn stats() -> Value {
     let cfg = config();
@@ -470,7 +651,7 @@ mod tests {
     fn eligibility_allowlist_and_exclusions() {
         let sources = Sources::new();
 
-        // Eligible: plane + sketch + extrude + revolve + fillet + suppressed import
+        // Eligible: plane + sketch + extrude + revolve + sweep + pipe + split + helix + fillet + sheet_metal + suppressed import
         let doc = make_doc_with_features(
             "doc-1",
             vec![
@@ -478,6 +659,13 @@ mod tests {
                 make_feature("f2", "b", "sketch", false),
                 make_feature("f3", "c", "extrude", false),
                 make_feature("f4", "d", "revolve", false),
+                make_feature("f4b", "d2", "sweep", false),
+                make_feature("f4c", "d3", "pipe", false),
+                make_feature("f4d", "d4", "split", false),
+                make_feature("f4e", "d5", "helix", false),
+                make_feature("f4f", "d6", "sketch3d", false),
+                make_feature("f4g", "d7", "composite_curve", false),
+                make_feature("f4h", "d8", "sheet_metal", false),
                 make_feature("f5", "e", "fillet", false),
                 make_feature("f6", "f", "import", true),
             ],
@@ -496,8 +684,8 @@ mod tests {
         );
         assert!(is_studio_eligible(&doc, "t1", None, None, &non_empty_sources).is_err());
 
-        // Rejects active unsupported feature kinds: import, sheet_metal, scad
-        for unsupported in ["import", "sheet_metal", "scad"] {
+        // Rejects active unsupported feature kinds: import, derived, scad, script
+        for unsupported in ["import", "derived", "scad", "script"] {
             let bad_doc = make_doc_with_features(
                 "doc-bad",
                 vec![
@@ -776,5 +964,111 @@ mod tests {
         assert_eq!(counters.fallbacks.load(Ordering::Relaxed), 1);
         assert_eq!(counters.timeouts.load(Ordering::Relaxed), 1);
         assert_eq!(counters.errors.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn mock_worker_export_step_stl_and_fallback() {
+        use base64::Engine as _;
+
+        let doc = make_doc_with_features(
+            "doc-exp-1",
+            vec![
+                make_feature("f1", "a", "sketch", false),
+                make_feature("f2", "b", "extrude", false),
+            ],
+        );
+        let sources = Sources::new();
+        let client = http_client().expect("reqwest client");
+
+        let app = Router::new().route(
+            "/worker/export",
+            post(|Json(req): Json<Value>| async move {
+                match req["format"].as_str() {
+                    Some("step") => (
+                        StatusCode::OK,
+                        Json(json!({
+                            "eligible": true,
+                            "format": "step",
+                            "encoding": "utf8",
+                            "data": "ISO-10303-21;\nEND-ISO-10303-21;\n"
+                        })),
+                    ),
+                    Some("stl_binary") => {
+                        let raw = b"STL_BINARY_PAYLOAD";
+                        let b64 = base64::engine::general_purpose::STANDARD.encode(raw);
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "eligible": true,
+                                "format": "stl_binary",
+                                "encoding": "base64",
+                                "data": b64
+                            })),
+                        )
+                    }
+                    _ => (
+                        StatusCode::OK,
+                        Json(json!({ "eligible": false })),
+                    ),
+                }
+            }),
+        );
+        let url = spawn_mock_worker(app).await;
+        let cfg = CanaryConfig {
+            base_url: url,
+            percent: 0,
+            docs: vec![],
+            users: vec!["hello@example.com".to_string()],
+            timeout_ms: 1000,
+        };
+        let counters = CanaryCounters::new();
+
+        // Non-canary user bypasses cleanly
+        assert!(try_export_with(
+            &cfg, client, &counters, &doc, "t1", "step", None, None, false, &sources,
+            Some("other@example.com"),
+        )
+        .await
+        .is_none());
+        assert_eq!(counters.attempts.load(Ordering::Relaxed), 0);
+
+        // Canary user gets STEP export
+        let (step_bytes, mime, ext) = try_export_with(
+            &cfg, client, &counters, &doc, "t1", "step", None, None, false, &sources,
+            Some("hello@example.com"),
+        )
+        .await
+        .expect("STEP export should succeed");
+        assert_eq!(mime, "model/step");
+        assert_eq!(ext, "step");
+        assert!(std::str::from_utf8(&step_bytes)
+            .unwrap()
+            .starts_with("ISO-10303-21;"));
+
+        // Canary user gets binary STL export decoded from base64
+        let (stl_bytes, mime, ext) = try_export_with(
+            &cfg, client, &counters, &doc, "t1", "stl", None, Some("fine"), false, &sources,
+            Some("hello@example.com"),
+        )
+        .await
+        .expect("STL export should succeed");
+        assert_eq!(mime, "model/stl");
+        assert_eq!(ext, "stl");
+        assert_eq!(stl_bytes, b"STL_BINARY_PAYLOAD");
+
+        // Filtered single-body or thread_geometry bypasses to OCCT
+        assert!(try_export_with(
+            &cfg, client, &counters, &doc, "t1", "step", Some("b1"), None, false, &sources,
+            Some("hello@example.com"),
+        )
+        .await
+        .is_none());
+        assert!(try_export_with(
+            &cfg, client, &counters, &doc, "t1", "step", None, None, true, &sources,
+            Some("hello@example.com"),
+        )
+        .await
+        .is_none());
+        assert_eq!(counters.served.load(Ordering::Relaxed), 2);
     }
 }

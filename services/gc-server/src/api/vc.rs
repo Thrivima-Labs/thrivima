@@ -1573,25 +1573,45 @@ pub async fn export_file(
     let (_, mut doc) = st.hub.head(&id, &br.id).await?;
     apply_preview(&mut doc, &req.preview)?;
     let sources = super::derived::sources_for(&st, &a.user.id, &doc).await?;
-    let (bytes, mime, ext) = st
-        .geometry
-        .export_derived(
+    let canary_export = if crate::canary::enabled() {
+        crate::canary::try_export(
             &doc,
             &req.tab_id,
             &req.format,
             req.body_id.as_deref(),
-            if req.thread_geometry && matches!(req.format.as_str(), "step" | "stp") {
-                Some("thread_geometry") // R8-B
-            } else {
-                req.quality.as_deref()
-            },
-            sources,
+            req.quality.as_deref(),
+            req.thread_geometry,
+            &sources,
+            Some(a.user.email.as_str()),
         )
         .await
-        .map_err(|e| match e {
-            crate::geometry::GeometryError::NoTab(t) => ApiError::not_found(format!("tab `{t}`")),
-            e => ApiError::bad(e.to_string()),
-        })?;
+    } else {
+        None
+    };
+    let (bytes, mime, ext) = match canary_export {
+        Some(out) => out,
+        None => st
+            .geometry
+            .export_derived(
+                &doc,
+                &req.tab_id,
+                &req.format,
+                req.body_id.as_deref(),
+                if req.thread_geometry && matches!(req.format.as_str(), "step" | "stp") {
+                    Some("thread_geometry") // R8-B
+                } else {
+                    req.quality.as_deref()
+                },
+                sources,
+            )
+            .await
+            .map_err(|e| match e {
+                crate::geometry::GeometryError::NoTab(t) => {
+                    ApiError::not_found(format!("tab `{t}`"))
+                }
+                e => ApiError::bad(e.to_string()),
+            })?,
+    };
     super::audit(
         &st,
         Some(info.org_id),
