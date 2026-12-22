@@ -3,6 +3,7 @@
  * the key never goes in the document, the Git repo or the server; the
  * browser sends it straight to Google when a voice session starts.
  */
+import { platformState } from "../platform";
 import { tourHeaders } from "../tourFlag";
 import { prefKey } from "../../shell/prefs";
 import { IMAGE_MODEL } from "../ads/nanoBanana";
@@ -97,9 +98,20 @@ export function probeServerGemini(): Promise<boolean> {
     .catch(() => false);
   return probe;
 }
-export const hasServerGemini = () => serverGemini;
-/** ElevenLabs voice works here: the platform's key, or one the signed-in user saved. */
-export const hasServerEleven = () => serverEleven || elevenUsage?.source === "own";
+export const hasServerGemini = () => {
+  const tp = platformState().teamPolicy;
+  if (tp?.team_voice?.has_gemini_key) return true;
+  if (tp && !tp.show_thrivima_default) return false;
+  return serverGemini;
+};
+/** ElevenLabs voice works here: the platform's key, a team key, or one the signed-in user saved. */
+export const hasServerEleven = () => {
+  if (elevenUsage?.source === "own" || elevenUsage?.source === "team") return true;
+  const tp = platformState().teamPolicy;
+  if (tp?.team_voice?.has_eleven_key) return true;
+  if (tp && !tp.show_thrivima_default) return false;
+  return serverEleven;
+};
 export function subscribeServerGemini(f: () => void): () => void {
   serverListeners.add(f);
   void probeServerGemini();
@@ -117,13 +129,14 @@ export async function serverVoiceToken(): Promise<string> {
 
 /** GET /api/voice/eleven/usage: whose key ElevenLabs voice goes on, and today's minutes on the platform's. */
 export interface ElevenUsage {
-  source: "own" | "platform" | "none";
+  source: "own" | "team" | "platform" | "none";
   tier: "paid" | "trial" | "free" | "guest";
   used_s: number;
   budget_s: number;
   remaining_s: number;
   resets_in_s: number;
   own_key?: { last4: string; created_at: number };
+  org_name?: string;
 }
 
 let elevenUsage: ElevenUsage | null = null;
@@ -154,5 +167,5 @@ export const minutesText = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min`
 // Asked as soon as voice is loaded: a guest opening the Assistant must never be asked for a key the server has.
 if (typeof window !== "undefined" && typeof fetch === "function") void probeServerGemini();
 
-/** Ready to talk: a model, and this browser's key or the server's; ElevenLabs needs the server's ElevenLabs key. */
-export const voiceReady = (s: VoiceSettings) => (s.engine === "eleven" ? hasServerEleven() : !!s.model.trim() && (!!s.apiKey.trim() || serverGemini));
+/** Ready to talk: a model, and this browser's key or the server's/team's; ElevenLabs needs the server/team/own ElevenLabs key. */
+export const voiceReady = (s: VoiceSettings) => (s.engine === "eleven" ? hasServerEleven() : !!s.model.trim() && (!!s.apiKey.trim() || hasServerGemini()));

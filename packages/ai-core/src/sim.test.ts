@@ -1306,7 +1306,7 @@ describe("large-assembly convex hull, deduplication, fastened-link fusion, and u
       connectors[`cb_${i}`] = { id: `cb_${i}`, instance: `p_${i}`, origin: [0, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
       mates[`mf_${i}`] = {
         id: `mf_${i}`, name: `Fasten ${i}`, kind: "fastened", a: `ca_${i}`, b: `cb_${i}`,
-        offset: [0, 0, 0], angle_offset: 0, flip: false, suppressed: false,
+        offset: [0, 0, 0], angle_offset: 0, flip: false, suppressed: false, limits: [],
       };
     }
 

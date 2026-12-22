@@ -12,7 +12,7 @@
  * Everything with side effects (fetch, the socket, the microphone, the
  * speaker) is injected, so the whole flow runs in tests without a browser.
  */
-import { openMicrophone, openSpeaker, type Microphone, type Speaker } from "./audio";
+import { openMicrophone, openSpeaker, SILENCE_CHUNK, type Microphone, type Speaker } from "./audio";
 import { INPUT_RATE } from "./liveProtocol";
 
 export type RelayStatus = "connecting" | "listening" | "speaking" | "muted" | "closed" | "error";
@@ -66,15 +66,26 @@ export const TTS_PATH = "/api/voice/eleven/tts";
 /**
  * The realtime socket URL. The browser cannot set headers on a WebSocket, so the single-use token rides
  * in the query. VAD makes the service commit on silence: with the default (manual) strategy a live
- * microphone never gets a committed transcript.
+ * microphone never gets a committed transcript. `min_speech_duration_ms=200` filters out <200 ms clicks
+ * and brief transients without clipping short words.
  */
 export function sttUrl(token: string): string {
-  const q = new URLSearchParams({ model_id: STT_MODEL, audio_format: `pcm_${INPUT_RATE}`, commit_strategy: "vad", token });
+  const q = new URLSearchParams({
+    model_id: STT_MODEL,
+    audio_format: `pcm_${INPUT_RATE}`,
+    commit_strategy: "vad",
+    min_speech_duration_ms: "200",
+    token,
+  });
   return `${STT_URL}?${q.toString()}`;
 }
 
 export const audioChunkMessage = (base64Pcm: string) => ({ message_type: "input_audio_chunk", audio_base_64: base64Pcm, commit: false, sample_rate: INPUT_RATE });
-export const commitMessage = () => ({ message_type: "commit" });
+/**
+ * Official ElevenLabs Realtime STT manual commit frame: an empty `input_audio_chunk` with `commit: true`
+ * (the protocol only defines `input_audio_chunk` and `update_keyterms` as client-to-server events).
+ */
+export const commitMessage = () => ({ message_type: "input_audio_chunk", audio_base_64: "", commit: true, sample_rate: INPUT_RATE });
 
 /** The documented error codes. Each may arrive as `{message_type: "error", error: code}` or as its own message_type. */
 const ERROR_CODES = new Set([
@@ -226,11 +237,64 @@ function bytesToBase64(bytes: Uint8Array): string {
 const MIN_PIECE = 4800;
 /** How long a push-to-talk release waits for its transcript. */
 const COMMIT_WAIT_MS = 3000;
+/** Minimum spacing between manual commit frames to avoid ElevenLabs `commit_throttled` errors. */
+const COMMIT_MIN_GAP_MS = 350;
 /** How often playback is checked for having finished. */
 const POLL_MS = 50;
+/**
+ * How long after Web Audio finishes scheduling samples we keep suppressing microphone input:
+ * covers MediaStreamDestination + HTMLAudioElement + OS/Bluetooth output latency + room reverb.
+ */
+export const ECHO_TAIL_MS = 900;
+/** How long after playback ends we still drop late-arriving STT commits that match our own TTS text. */
+export const ECHO_TEXT_WINDOW_MS = 2500;
 
 /** Words, not just noise or punctuation: what counts as the user talking over the reply. */
 const hasWords = (s: string) => /[\p{L}\p{N}]/u.test(s);
+
+const ECHO_WORD_RE = /[\p{L}\p{N}]+/gu;
+
+function normalizeWords(text: string): string[] {
+  return text.toLowerCase().match(ECHO_WORD_RE) ?? [];
+}
+
+/**
+ * Whether `candidate` looks like a transcription of our own recently spoken `spoken` TTS text.
+ * Uses ordered subsequence overlap (LCS >= 70%) plus at least one consecutive matching bigram and
+ * a minimum length (>= 3 words, or >= 2 words totaling >= 15 chars) so short user replies ("yes",
+ * "add fillets") and reordered follow-up commands ("add 2 mm fillets to the top") are never dropped.
+ */
+export function isLikelyEcho(candidate: string, spoken: string): boolean {
+  const cand = normalizeWords(candidate);
+  if (cand.length < 2) return false;
+  if (cand.length === 2 && cand[0].length + cand[1].length < 15) return false;
+  const ref = normalizeWords(spoken);
+  if (ref.length < 2) return false;
+
+  const refBigrams = new Set<string>();
+  for (let i = 1; i < ref.length; i++) refBigrams.add(`${ref[i - 1]} ${ref[i]}`);
+  let hasBigram = false;
+  for (let i = 1; i < cand.length; i++) {
+    if (refBigrams.has(`${cand[i - 1]} ${cand[i]}`)) {
+      hasBigram = true;
+      break;
+    }
+  }
+  if (!hasBigram) return false;
+
+  // Ordered subsequence (LCS) ensures words appear in the same spoken order, not scattered across the reply.
+  const m = cand.length;
+  const prev = new Uint16Array(m + 1);
+  const curr = new Uint16Array(m + 1);
+  for (let i = 0; i < ref.length; i++) {
+    const rw = ref[i];
+    for (let j = 0; j < m; j++) {
+      curr[j + 1] = rw === cand[j] ? prev[j] + 1 : Math.max(prev[j + 1], curr[j]);
+    }
+    prev.set(curr);
+  }
+  return prev[m] / m >= 0.7;
+}
 
 // ------------------------------------------------------------------ the session
 
@@ -246,6 +310,7 @@ class ElevenVoice implements RelayVoice {
   private status: RelayStatus = "closed";
   /** Audio sent since the last commit: a mute with nothing new to transcribe sends no commit. */
   private uncommitted = false;
+  private lastCommitAt = -Infinity;
   private through = false;
   /** commit() calls waiting for the service's answer. */
   private commits: (() => void)[] = [];
@@ -253,6 +318,12 @@ class ElevenVoice implements RelayVoice {
   private speeches = new Set<AbortController>();
   /** speak() calls play one after another, never over each other. */
   private queue: Promise<void> = Promise.resolve();
+  /** Timestamp (ms) until which microphone input stays suppressed after playback to let speaker/room echo decay. */
+  private echoTailUntil = 0;
+  /** Recently spoken TTS text and when playback last ended, for dropping late-arriving echo transcripts. */
+  private recentSpoken = "";
+  private lastSpokenAt = 0;
+  private readonly echoTailMs: number;
   private waitReady: { resolve(): void; reject(e: Error): void } | null = null;
   /** Listening on the platform's key: counted while the microphone is open and reported each minute. */
   private metered = false;
@@ -265,8 +336,10 @@ class ElevenVoice implements RelayVoice {
   constructor(
     private deps: ElevenDeps,
     private events: RelayVoiceEvents,
-    private opts: { voiceId?: string } = {},
-  ) {}
+    private opts: { voiceId?: string; echoTailMs?: number } = {},
+  ) {
+    this.echoTailMs = opts.echoTailMs ?? ECHO_TAIL_MS;
+  }
 
   async start(o: { muted?: boolean; listen?: boolean } = {}): Promise<void> {
     if (this.begun) throw new Error("This voice session has already started. Open a new one.");
@@ -333,7 +406,7 @@ class ElevenVoice implements RelayVoice {
     this.micOpening = this.deps
       .microphone(
         (chunk) => this.onChunk(chunk),
-        () => this.speaker?.speaking() ?? false,
+        () => this.isEchoSuppressed(),
       )
       .then((m) => {
         if (this.ended) {
@@ -400,10 +473,7 @@ class ElevenVoice implements RelayVoice {
     this.mic?.setMuted(muted);
     if (this.ready && this.ws) this.listening(!muted);
     // Push to talk let go: transcribe now rather than after the VAD's silence wait.
-    if (muted && this.uncommitted) {
-      this.send(commitMessage());
-      this.uncommitted = false;
-    }
+    if (muted && this.uncommitted) this.sendCommit();
     if (this.ready && this.status !== "speaking") this.setStatus(muted ? "muted" : "listening");
   }
 
@@ -417,6 +487,8 @@ class ElevenVoice implements RelayVoice {
     };
     o.signal?.addEventListener("abort", cancel, { once: true });
     this.speeches.add(ctl);
+    this.uncommitted = false;
+    this.rememberSpoken(text);
     const mine = this.queue.then(() => this.play(parts, o.voiceId || this.opts.voiceId, ctl.signal, o.rate));
     this.queue = mine.catch(() => undefined);
     try {
@@ -429,20 +501,22 @@ class ElevenVoice implements RelayVoice {
   }
 
   interrupt(): void {
+    const wasSpeaking = this.speaking();
     for (const c of this.speeches) c.abort();
     this.speaker?.flush();
+    if (wasSpeaking && !this.through) this.markEchoTail();
     if (!this.ended && this.status === "speaking") this.setStatus(this.muted ? "muted" : "listening");
   }
 
   passThrough(on: boolean): void {
     this.through = on;
+    if (on) this.echoTailUntil = 0;
     this.mic?.passThrough?.(on);
   }
 
   commit(): Promise<void> {
     if (!this.ready || this.ended || !this.uncommitted) return Promise.resolve();
-    this.send(commitMessage());
-    this.uncommitted = false;
+    if (!this.sendCommit()) return Promise.resolve();
     return new Promise((resolve) => {
       // Never waits forever on a service that did not answer: what came so far still goes.
       const timer = setTimeout(done, COMMIT_WAIT_MS);
@@ -468,9 +542,47 @@ class ElevenVoice implements RelayVoice {
 
   // ---------------------------------------------------------------- internals
 
+  /** Sends a manual commit frame unless one was sent too recently (avoiding ElevenLabs `commit_throttled`). */
+  private sendCommit(now = Date.now()): boolean {
+    this.uncommitted = false;
+    if (now - this.lastCommitAt < COMMIT_MIN_GAP_MS) return false;
+    this.lastCommitAt = now;
+    this.send(commitMessage());
+    return true;
+  }
+
+  private isEchoSuppressed(now = Date.now()): boolean {
+    return this.speaking() || now < this.echoTailUntil;
+  }
+
+  private rememberSpoken(text: string): void {
+    const now = Date.now();
+    const keep = now - this.lastSpokenAt <= ECHO_TEXT_WINDOW_MS && this.recentSpoken ? `${this.recentSpoken} ${text}` : text;
+    // Cap to the most recent ~1500 chars so long sessions stay bounded.
+    this.recentSpoken = keep.length > 1500 ? keep.slice(-1500) : keep;
+    this.lastSpokenAt = now;
+  }
+
+  private markEchoTail(): void {
+    const now = Date.now();
+    this.echoTailUntil = Math.max(this.echoTailUntil, now + this.echoTailMs);
+    this.lastSpokenAt = now;
+  }
+
+  private matchesRecentSpeech(text: string, now = Date.now()): boolean {
+    if (!this.recentSpoken || now - this.lastSpokenAt > ECHO_TEXT_WINDOW_MS) return false;
+    return isLikelyEcho(text, this.recentSpoken);
+  }
+
   private onChunk(chunk: string): void {
     // Checked here too, not only in the microphone: a chunk already on its way when the user muted is not sent.
     if (this.muted || !this.ready || this.ended) return;
+    if (!this.through && this.isEchoSuppressed()) {
+      // Never forward speaker playback or its acoustic tail to Scribe; send digital silence so the
+      // realtime WebSocket stays alive and VAD settles cleanly without marking audio as uncommitted.
+      this.send(audioChunkMessage(SILENCE_CHUNK));
+      return;
+    }
     this.send(audioChunkMessage(chunk));
     this.uncommitted = true;
   }
@@ -483,13 +595,20 @@ class ElevenVoice implements RelayVoice {
         this.waitReady = null;
         return;
       case "partial":
-        if (hasWords(e.text) && this.speaking()) this.interrupt();
+        if (!this.through) {
+          // While speaking or in the post-playback echo tail, no real mic audio is sent to Scribe:
+          // any partial arriving now is acoustic echo or stale pre-speech noise, never a self-interrupt.
+          if (this.isEchoSuppressed() || this.matchesRecentSpeech(e.text)) return;
+        } else if (hasWords(e.text) && this.speaking()) {
+          this.interrupt();
+        }
         this.events.onPartial?.(e.text);
         return;
       case "committed": {
         this.uncommitted = false;
         const said = e.text.trim();
-        if (said) this.events.onTranscript(said);
+        const drop = !this.through && this.commits.length === 0 && (this.isEchoSuppressed() || this.matchesRecentSpeech(said));
+        if (said && !drop) this.events.onTranscript(said);
         this.answered();
         return;
       }
@@ -507,30 +626,36 @@ class ElevenVoice implements RelayVoice {
   /** One speak() call's requests, in order, each streamed into the speaker; resolves once it has all played or was stopped. */
   private async play(parts: string[], voiceId: string | undefined, signal: AbortSignal, rate?: number): Promise<void> {
     if (!this.speaker && !this.ended) this.speaker = this.deps.speaker();
-    for (const text of parts) {
-      if (signal.aborted || this.ended) return;
-      let r: Response;
-      try {
-        r = await this.deps.fetch(TTS_PATH, {
-          method: "POST",
-          credentials: "include",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(voiceId ? { text, voice_id: voiceId } : { text }),
-          signal,
-        });
-      } catch (e) {
+    let playedAudio = false;
+    try {
+      for (const text of parts) {
         if (signal.aborted || this.ended) return;
-        throw e;
+        let r: Response;
+        try {
+          r = await this.deps.fetch(TTS_PATH, {
+            method: "POST",
+            credentials: "include",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(voiceId ? { text, voice_id: voiceId } : { text }),
+            signal,
+          });
+        } catch (e) {
+          if (signal.aborted || this.ended) return;
+          throw e;
+        }
+        if (!r.ok) throw Object.assign(new Error(await serverError(r, "speak")), { status: r.status });
+        if (await this.stream(r, signal, rate)) playedAudio = true;
       }
-      if (!r.ok) throw Object.assign(new Error(await serverError(r, "speak")), { status: r.status });
-      await this.stream(r, signal, rate);
+      await this.playedOut(signal);
+    } finally {
+      if (playedAudio && !this.through) this.markEchoTail();
     }
-    await this.playedOut(signal);
   }
 
   /** The response body as PCM16 pieces for the speaker; a sample split between two network chunks is joined. */
-  private async stream(r: Response, signal: AbortSignal, rate?: number): Promise<void> {
+  private async stream(r: Response, signal: AbortSignal, rate?: number): Promise<boolean> {
     let pending = new Uint8Array(0);
+    let fed = false;
     const feed = (bytes: Uint8Array, last: boolean) => {
       const all = new Uint8Array(pending.length + bytes.length);
       all.set(pending);
@@ -545,30 +670,33 @@ class ElevenVoice implements RelayVoice {
         const chunk = bytesToBase64(all.subarray(0, even));
         if (rate != null && rate !== 1) this.speaker.play(chunk, rate);
         else this.speaker.play(chunk);
+        fed = true;
+        this.lastSpokenAt = Date.now();
         if (this.status !== "speaking") this.setStatus("speaking");
       }
       pending = last ? new Uint8Array(0) : all.slice(even);
     };
     if (!r.body) {
       if (!signal.aborted) feed(new Uint8Array(await r.arrayBuffer()), true);
-      return;
+      return fed;
     }
     const reader = r.body.getReader();
     try {
       for (;;) {
         if (signal.aborted || this.ended) {
           await reader.cancel().catch(() => undefined);
-          return;
+          return fed;
         }
         const { done, value } = await reader.read();
         if (done) break;
         if (value?.length) feed(value, false);
       }
     } catch (e) {
-      if (signal.aborted || this.ended) return;
+      if (signal.aborted || this.ended) return fed;
       throw e;
     }
     feed(new Uint8Array(0), true);
+    return fed;
   }
 
   /** Until the speaker has nothing left to play, or this speech was stopped. */
@@ -641,15 +769,15 @@ class ElevenVoice implements RelayVoice {
   }
 }
 
-export function openElevenVoice(deps: ElevenDeps, events: RelayVoiceEvents, opts: { voiceId?: string } = {}): RelayVoice {
+export function openElevenVoice(deps: ElevenDeps, events: RelayVoiceEvents, opts: { voiceId?: string; echoTailMs?: number } = {}): RelayVoice {
   return new ElevenVoice(deps, events, opts);
 }
 
-/** The browser defaults: global fetch, WebSocket, openMicrophone, openSpeaker. */
+/** The browser defaults: global fetch, WebSocket, openMicrophone (silence-while-speaking echo policy), openSpeaker. */
 export const browserElevenDeps = (): ElevenDeps => ({
   // Called through a wrapper: fetch detached from window throws "Illegal invocation" in some browsers.
   fetch: (input, init) => fetch(input, init),
   socket: (url) => new WebSocket(url) as unknown as ReturnType<ElevenDeps["socket"]>,
-  microphone: openMicrophone,
+  microphone: (onChunk, playing) => openMicrophone(onChunk, playing, { echoPolicy: "silence" }),
   speaker: openSpeaker,
 });

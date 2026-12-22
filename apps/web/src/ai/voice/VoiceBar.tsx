@@ -7,7 +7,7 @@
  * card, Undo), so typed and spoken requests read the same.
  */
 import { phrase } from "../../i18n";
-import { Eraser, Keyboard, Mic, MicOff, Pencil, PhoneOff, X } from "lucide-react";
+import { Eraser, Keyboard, Mic, MicOff, Pencil, PhoneOff, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Frame } from "@graphicad/ai-core";
 import { Button, formatShortcut, IconButton } from "../../ui";
@@ -27,8 +27,9 @@ import { browserElevenDeps, openElevenVoice } from "./elevenVoice";
 /** `pushToTalk`: started by holding the key (its turns are the key's holds). */
 type StartOptions = { microphone?: boolean; pushToTalk?: boolean };
 /** What the bar and push to talk drive: a Gemini Live session, or a voice that relays to the Assistant. */
-type TalkSession = Pick<VoiceSession, "current" | "microphoneMuted" | "setMuted" | "hold" | "sendText" | "level" | "stop">;
-import { hasServerEleven, hasServerGemini, loadVoiceSettings, probeElevenUsage, probeServerGemini, serverVoiceToken, subscribeServerGemini, voiceReady } from "./voiceSettings";
+type TalkSession = Pick<VoiceSession, "current" | "microphoneMuted" | "setMuted" | "hold" | "sendText" | "level" | "stop"> & { interrupt?(): void };
+import { teamPolicy } from "../platform";
+import { hasServerEleven, hasServerGemini, loadVoiceSettings, probeElevenUsage, probeServerGemini, serverVoiceToken, subscribeServerGemini, voiceReady, type VoiceEngine } from "./voiceSettings";
 import "./voice.css";
 
 const STATUS_TEXT: Partial<Record<VoiceStatus, string>> = {
@@ -187,7 +188,18 @@ export function VoiceBar({ scope, relay, partOf, workspace, blockedReason, selec
   workspaceRef.current = workspace ?? workspaceRef.current;
   const startNow = async (o: StartOptions = {}): Promise<TalkSession | null> => {
     if (!workspace || session.current) return session.current;
-    const settings = loadVoiceSettings();
+    const rawSettings = loadVoiceSettings();
+    const tp = teamPolicy();
+    const tv = tp?.team_voice;
+    const byokBlocked = tp?.allow_member_byok === false;
+    const settings = {
+      ...rawSettings,
+      apiKey: byokBlocked ? "" : rawSettings.apiKey,
+      engine: ((byokBlocked && tv?.engine) ? tv.engine : rawSettings.engine || tv?.engine || "live") as VoiceEngine,
+      voice: rawSettings.voice || tv?.gemini_voice || "",
+      model: (byokBlocked && tv?.gemini_voice_model) ? tv.gemini_voice_model : rawSettings.model || tv?.gemini_voice_model || "",
+      elevenVoice: rawSettings.elevenVoice || tv?.eleven_voice_id || "",
+    };
     // The server's answer may not be in yet (a click right after the page opened): wait for it before asking for a key.
     if (!voiceReady(settings)) {
       if (settings.engine === "eleven") await Promise.all([probeServerGemini(), probeElevenUsage()]);
@@ -201,11 +213,11 @@ export function VoiceBar({ scope, relay, partOf, workspace, blockedReason, selec
     // Started by the push-to-talk key: if it is still down, this hold is the first turn; a tap opens voice muted.
     const held = !!o.pushToTalk && pushToTalk.current.held;
     const microphone = o.pushToTalk ? held : o.microphone;
-    // ElevenLabs hears and speaks (on this server's key, through single-use tokens), the typed Assistant builds.
+    // ElevenLabs hears and speaks (on this server's or team's key, through single-use tokens), the typed Assistant builds.
     if (settings.engine === "eleven" && relayRef.current) {
       const ask = relayRef.current;
       const r: TalkSession = new RelayTalk(
-        (ev) => openElevenVoice(browserElevenDeps(), { onPartial: ev.onPartial, onTranscript: ev.onTranscript, onStatus: ev.onStatus }, { voiceId: loadVoiceSettings().elevenVoice || undefined }),
+        (ev) => openElevenVoice(browserElevenDeps(), { onPartial: ev.onPartial, onTranscript: ev.onTranscript, onStatus: ev.onStatus }, { voiceId: settings.elevenVoice || undefined }),
         (request) => ask(withMarks(request)),
         {
           onStatus: (st, d) => {
@@ -399,6 +411,9 @@ export function VoiceBar({ scope, relay, partOf, workspace, blockedReason, selec
         </span>
         <p className="ai-voice-status" role="status">{running ? `${running.title}…` : pttKey && status === "muted" ? holdToTalkText(pttKey) : STATUS_TEXT[status]}</p>
         {marks && <IconButton label={drawOn ? "Drawing on the model: on" : "Drawing on the model: off"} icon={Pencil} size={28} pressed={drawOn} onClick={() => setDrawOn((v) => !v)} />}
+        {status === "speaking" && session.current?.interrupt && (
+          <IconButton label="Stop speaking" icon={VolumeX} size={28} onClick={() => session.current?.interrupt?.()} />
+        )}
         <IconButton
           label={status === "muted" ? "Turn the microphone on" : "Turn the microphone off"}
           icon={status === "muted" ? MicOff : Mic}

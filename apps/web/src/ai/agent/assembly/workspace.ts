@@ -9,6 +9,7 @@
  * are saved, so "make a wave and play it" plays the wave just made.
  */
 import { applyM, asFunctionTool, assemblyData, assemblyLayout, boxMoved, createEngine, rotateM, runTool, type BodyView, type FaceInfo, type M16, type RegenView, type ToolDef, type ToolResult } from "@graphicad/ai-core";
+import { drivetrainTools } from "@graphicad/ai-core/src/library";
 import { orderedTabs, type Document, type Op } from "../../../doc/types";
 import type { RegenResult } from "../../../partstudio/regen";
 import { requestAd } from "../../ads/adRequest";
@@ -62,6 +63,7 @@ export const ASSEMBLY_TOOLS: ReadonlySet<string> = new Set([
   "set_joints", "save_pose", "go_to_pose", "list_poses", "delete_pose", "create_animation", "list_animations", "delete_animation",
   "create_rigid_group", "edit_rigid_group", "dissolve_rigid_group", "fix_instances", "ignore_interference", "unignore_interference", "check_connectors", "repair_connectors",
   "add_cam_coupling", "set_cam_profile", "inspect_cam", "add_motion_link", "add_as_built_joint", "reach_pose", "find_joint_limits",
+  "create_sim", "configure_sim", "configure_mobile_drive", "set_sim_keybindings", "set_sim_terrain", "add_sim_camera", "add_sim_sensor", "remove_sim_sensor", "add_sim_cable", "remove_sim_cable", "create_factory_cell", "export_usd", "export_rl_bundle",
 ]);
 
 
@@ -70,7 +72,7 @@ export const ASSEMBLY_TOOLS: ReadonlySet<string> = new Set([
 const COMPONENT_TOOLS: ReadonlySet<string> = new Set([
   "get_feature_catalog", "list_features", "get_feature", "list_bodies", "find_faces", "find_edges", "measure", "list_variables",
   "add_feature", "edit_feature", "delete_feature", "create_sketch", "edit_sketch", "set_variable", "delete_variable", "move_feature", "set_part",
-  "set_feature_color", "sketch_vocabulary", "sketch_section", "sketch_loose_ends", "add_derived",
+  "set_feature_color", "sketch_vocabulary", "sketch_section", "sketch_loose_ends", "add_derived", "add_cable",
 ]);
 
 /** By voice: everything here except reshaping links and connectors and modelling parts, which want the typed assistant's longer answers. */
@@ -425,7 +427,17 @@ export async function assemblyWorkspace(h: AsmAgentHost, o: { signal?: AbortSign
     description:
       "Model a part from here: make a new Component (create) or pick an existing one (component), and the Component tools (create_sketch, add_feature with any kind such as extrude, shell, hole, fillet, pattern; edit_feature, find_faces, measure, list_bodies, …) then work in it. A Component's origin is the assembly's origin, so model in the assembly's coordinates (the Layout's origin_mm and bbox_mm) and insert_instance the part without a position: it lands where you modelled it. Changes to the Component and the assembly are saved together as one undo step.",
   });
-  const tools = [...docs.filter((t) => ASSEMBLY_TOOLS.has(t.name)), ...libraryToolsFor(tx), geometry, focusTool, ...modelling, readCanvasTool({ doc: () => tx.doc() }), ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
+  const driveTools = drivetrainTools({
+    doc: () => tx.doc(),
+    newId: (p) => `${p}${h.nextId()}`,
+    between: tx.orderKeyBetween,
+    readOnlyReason: () => tx.readOnlyReason(),
+    async apply(op, label) {
+      const ok = await tx.apply(op, { kind: "other", label });
+      return ok.ok ? { ok: true } : { ok: false, error: ok.error };
+    },
+  });
+  const tools = [...docs.filter((t) => ASSEMBLY_TOOLS.has(t.name)), ...libraryToolsFor(tx), ...driveTools, geometry, focusTool, ...modelling, readCanvasTool({ doc: () => tx.doc() }), ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
   const byName = new Map(tools.map((t) => [t.name, t] as const));
   const coreTools = new Set<string>([
     "get_assembly", "get_relations", "insert_instance", "set_instance", "add_mate", "edit_mate", "delete_mate",

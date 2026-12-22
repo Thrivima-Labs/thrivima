@@ -51,6 +51,8 @@ import {
   type SimRunOutput,
   type SimRunner,
   type SimRunSummary,
+  type SimSessionObs,
+  type SimSessionRandomize,
   type SimTelemetry,
   type Tab,
   type ViewName,
@@ -148,6 +150,70 @@ function baseTiltFromQuatDeg(qw: number, qx: number, qy: number, qz: number): nu
   const norm2 = qw * qw + qx * qx + qy * qy + qz * qz;
   const r22 = norm2 > 1e-12 ? 1 - (2 * (qx * qx + qy * qy)) / norm2 : 1;
   return (Math.acos(clamp(r22, -1, 1)) * 180) / Math.PI;
+}
+
+interface ResolvedConveyor {
+  geomId: number;
+  speedMps: number;
+  dir: [number, number, number];
+}
+
+function resolveConveyors(mj: MainModule, model: MjModel, input: SimCompileOutput): ResolvedConveyor[] {
+  const out: ResolvedConveyor[] = [];
+  const OBJ_GEOM = mj.mjtObj.mjOBJ_GEOM.value;
+  for (const c of input.conveyorMap ?? []) {
+    const gid = mj.mj_name2id(model, OBJ_GEOM, c.geomName);
+    if (gid >= 0 && Math.abs(c.speedMps) > 1e-6) {
+      out.push({ geomId: gid, speedMps: c.speedMps, dir: c.dirWorld });
+    }
+  }
+  return out;
+}
+
+/** Apply tangential moving-belt traction forces to any dynamic body resting on a conveyor belt geom. */
+function applyConveyorForces(model: MjModel, data: MjData, conveyors: readonly ResolvedConveyor[]): void {
+  if (!conveyors.length) return;
+  const xfrc = data.xfrc_applied as Float64Array;
+  xfrc.fill(0);
+  if (data.ncon <= 0) return;
+  const geomBody = model.geom_bodyid as Int32Array;
+  const bodyMass = model.body_mass as Float64Array;
+  const cvel = data.cvel as Float64Array;
+  const contacts = data.contact;
+  const touched = new Map<number, ResolvedConveyor>();
+  try {
+    const count = Math.min(data.ncon, contacts.size());
+    for (let i = 0; i < count; i++) {
+      const c = contacts.get(i);
+      if (!c) continue;
+      const g1 = c.geom1;
+      const g2 = c.geom2;
+      c.delete();
+      for (const conv of conveyors) {
+        if (g1 === conv.geomId || g2 === conv.geomId) {
+          const otherGeom = g1 === conv.geomId ? g2 : g1;
+          const bId = geomBody[otherGeom];
+          if (bId > 0 && (bodyMass[bId] ?? 0) > 0) touched.set(bId, conv);
+        }
+      }
+    }
+  } finally {
+    contacts.delete();
+  }
+  for (const [bId, conv] of touched) {
+    const m = bodyMass[bId] || 0.25;
+    // MuJoCo data.cvel is [ang_x, ang_y, ang_z, lin_x, lin_y, lin_z]
+    const vx = cvel[bId * 6 + 3] || 0;
+    const vy = cvel[bId * 6 + 4] || 0;
+    const vz = cvel[bId * 6 + 5] || 0;
+    const vAlong = vx * conv.dir[0] + vy * conv.dir[1] + vz * conv.dir[2];
+    const dv = conv.speedMps - vAlong;
+    const maxF = m * 12.0; // smooth friction-capped belt drive
+    const fMag = clamp(m * 35.0 * dv, -maxF, maxF);
+    xfrc[bId * 6] += conv.dir[0] * fMag;
+    xfrc[bId * 6 + 1] += conv.dir[1] * fMag;
+    xfrc[bId * 6 + 2] += conv.dir[2] * fMag;
+  }
 }
 
 // ------------------------------------------------------------------ simulation runner
@@ -513,6 +579,7 @@ async function runMujocoSim(
     let stepsDone = 0;
     let diverged = false;
     let diagnostic: string | undefined;
+    const conveyors = resolveConveyors(mj, model, input);
 
     for (let step = 1; step <= totalSteps; step++) {
       // Evaluate programmed joint actuators at current data.time before stepping.
@@ -523,6 +590,7 @@ async function runMujocoSim(
         const u = evalProgram(tj.program, tBefore);
         ctrl[tj.actId] = Number.isFinite(u) ? u : 0;
       }
+      if (conveyors.length) applyConveyorForces(model, data, conveyors);
 
       mj.mj_step(model, data);
       stepsDone = step;
@@ -649,6 +717,27 @@ async function runMujocoSim(
       final_com_mm: [r3(finalComMm[0]), r3(finalComMm[1]), r3(finalComMm[2])] as [number, number, number],
     };
 
+    // Read final named MuJoCo sensordata (IMU, rangefinder/LiDAR, force/torque, touch, etc.).
+    const finalSensors: Record<string, number[]> = {};
+    const nsensor = typeof model.nsensor === "number" ? model.nsensor : 0;
+    if (nsensor > 0) {
+      const OBJ_SENSOR = mj.mjtObj.mjOBJ_SENSOR.value;
+      const sAdr = model.sensor_adr as Int32Array;
+      const sDim = model.sensor_dim as Int32Array;
+      const sData = data.sensordata as Float64Array;
+      for (let si = 0; si < nsensor; si++) {
+        const sName = mj.mj_id2name(model, OBJ_SENSOR, si) || `sensor_${si}`;
+        const adr = sAdr[si] ?? 0;
+        const dim = sDim[si] ?? 1;
+        const vals: number[] = [];
+        for (let k = 0; k < dim; k++) {
+          const v = sData[adr + k];
+          vals.push(Number.isFinite(v) ? r4(v) : 0);
+        }
+        finalSensors[sName] = vals;
+      }
+    }
+
     return {
       duration: r4(data.time),
       steps: stepsDone,
@@ -658,6 +747,7 @@ async function runMujocoSim(
       contacts,
       prop_displacements: propDisplacements,
       stability,
+      ...(Object.keys(finalSensors).length ? { final_sensors: finalSensors } : {}),
       final_joints: finalJoints,
       telemetry: downsampleTelemetry(rawTelemetry, SIM_MAX_TELEMETRY_SAMPLES),
       frames,
@@ -964,10 +1054,312 @@ async function renderSimSnapshot(
   };
 }
 
+// ------------------------------------------------------------------ stateful live RL / closed-loop MCP sessions
+
+const MAX_LIVE_SESSIONS = 8;
+let sessionCounter = 0;
+
+interface LiveSimSession {
+  id: string;
+  mj: MainModule;
+  model: MjModel;
+  data: MjData;
+  forceBuf: DoubleBuffer;
+  conveyors: ResolvedConveyor[];
+  bodyNames: string[];
+  geomNames: string[];
+  actuators: { index: number; name: string; jointName: string; ctrlrange: [number, number] | null }[];
+  sensorDefs: { name: string; adr: number; dim: number }[];
+  nomMass: Float64Array;
+  nomFriction: Float64Array;
+  nomGravity: [number, number, number];
+}
+
+const liveSessions = new Map<string, LiveSimSession>();
+
+function freeSession(sess: LiveSimSession): void {
+  try { sess.forceBuf.delete(); } catch { /* ignore */ }
+  try { sess.data.delete(); } catch { /* ignore */ }
+  try { sess.model.delete(); } catch { /* ignore */ }
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function readSessionObs(sess: LiveSimSession, stepsTaken: number, diverged = false, diagnostic?: string): SimSessionObs {
+  const { mj, model, data, forceBuf } = sess;
+  const qp = Array.from(data.qpos as Float64Array, (v) => (Number.isFinite(v) ? r6(v) : 0));
+  const qv = Array.from(data.qvel as Float64Array, (v) => (Number.isFinite(v) ? r6(v) : 0));
+  const ctrl = Array.from(data.ctrl as Float64Array, (v) => (Number.isFinite(v) ? r6(v) : 0));
+
+  const sensors: Record<string, number[]> = {};
+  const sd = data.sensordata as Float64Array;
+  for (const s of sess.sensorDefs) {
+    const vals: number[] = [];
+    for (let k = 0; k < s.dim; k++) vals.push(Number.isFinite(sd[s.adr + k]) ? r4(sd[s.adr + k]) : 0);
+    sensors[s.name] = vals;
+  }
+
+  const body_poses: Record<string, [number, number, number, number, number, number, number]> = {};
+  const xp = data.xpos as Float64Array;
+  const xq = data.xquat as Float64Array;
+  for (let b = 1; b < model.nbody; b++) {
+    body_poses[sess.bodyNames[b]] = [
+      r6(xp[b * 3]), r6(xp[b * 3 + 1]), r6(xp[b * 3 + 2]),
+      r6(xq[b * 4]), r6(xq[b * 4 + 1]), r6(xq[b * 4 + 2]), r6(xq[b * 4 + 3]),
+    ];
+  }
+
+  const contacts: { geom_a: string; geom_b: string; force_n: number }[] = [];
+  if (data.ncon > 0) {
+    const cVec = data.contact;
+    try {
+      const n = Math.min(data.ncon, cVec.size(), 32);
+      for (let i = 0; i < n; i++) {
+        const c = cVec.get(i);
+        if (!c) continue;
+        try {
+          mj.mj_contactForce(model, data, i, forceBuf);
+          const fv = forceBuf.GetView() as Float64Array;
+          contacts.push({
+            geom_a: sess.geomNames[c.geom1] ?? `geom_${c.geom1}`,
+            geom_b: sess.geomNames[c.geom2] ?? `geom_${c.geom2}`,
+            force_n: r3(Math.max(0, fv[0] || 0)),
+          });
+        } finally {
+          c.delete();
+        }
+      }
+    } finally {
+      cVec.delete();
+    }
+  }
+
+  return {
+    session_id: sess.id,
+    time: r4(data.time),
+    steps_taken: stepsTaken,
+    diverged,
+    ...(diagnostic ? { diagnostic } : {}),
+    qpos: qp,
+    qvel: qv,
+    ctrl,
+    sensors,
+    body_poses,
+    contact_count: data.ncon,
+    contacts,
+  };
+}
+
+async function startSimSession(input: SimCompileOutput) {
+  const mj = await loadMujoco();
+  // Evict oldest session if at cap so WASM RAM stays bounded.
+  while (liveSessions.size >= MAX_LIVE_SESSIONS) {
+    const oldestKey = liveSessions.keys().next().value;
+    if (!oldestKey) break;
+    const old = liveSessions.get(oldestKey);
+    if (old) freeSession(old);
+    liveSessions.delete(oldestKey);
+  }
+
+  const runDir = `/sim_sess_${++vfsRunCounter}`;
+  const meshesDir = `${runDir}/meshes`;
+  mkdirpMemfs(mj, meshesDir);
+  const filesToLoad = input.workerMeshFiles ?? input.meshFiles ?? {};
+  for (const [filename, bytes] of Object.entries(filesToLoad)) {
+    const cleanName = filename.replace(/^\/+/, "");
+    const targetPath = `${meshesDir}/${cleanName}`;
+    const slash = targetPath.lastIndexOf("/");
+    if (slash > meshesDir.length) mkdirpMemfs(mj, targetPath.slice(0, slash));
+    mj.FS.writeFile(targetPath, bytes);
+  }
+  const xmlPath = `${runDir}/runnable.xml`;
+  mj.FS.writeFile(xmlPath, input.runnableXml);
+
+  let model: MjModel | null = null;
+  try {
+    model = mj.MjModel.mj_loadXML(xmlPath);
+  } finally {
+    rmrfMemfs(mj, runDir);
+  }
+  if (!model) throw new Error("MuJoCo failed to load model for stateful session.");
+
+  const data = new mj.MjData(model);
+  model.opt.disableflags = model.opt.disableflags | mj.mjtDisableBit.mjDSBL_AUTORESET.value;
+  if (model.nkey > 0) mj.mj_resetDataKeyframe(model, data, 0);
+  mj.mj_forward(model, data);
+
+  const OBJ_BODY = mj.mjtObj.mjOBJ_BODY.value;
+  const OBJ_GEOM = mj.mjtObj.mjOBJ_GEOM.value;
+  const OBJ_ACT = mj.mjtObj.mjOBJ_ACTUATOR.value;
+  const OBJ_SENSOR = mj.mjtObj.mjOBJ_SENSOR.value;
+
+  const bodyNames = Array.from({ length: model.nbody }, (_, i) => mj.mj_id2name(model, OBJ_BODY, i) || (i === 0 ? "world" : `body_${i}`));
+  const geomNames = Array.from({ length: model.ngeom }, (_, i) => mj.mj_id2name(model, OBJ_GEOM, i) || `geom_${i}`);
+  const actCtrlRange = model.actuator_ctrlrange as Float64Array;
+  const actLimited = model.actuator_ctrllimited as Uint8Array;
+  const actuators = Array.from({ length: model.nu }, (_, i) => {
+    const name = mj.mj_id2name(model, OBJ_ACT, i) || `act_${i}`;
+    const jm = input.jointMap.find((j) => j.actuatorName === name || j.actuatorIndex === i);
+    const lim = actLimited?.[i] ? ([r4(actCtrlRange[i * 2]), r4(actCtrlRange[i * 2 + 1])] as [number, number]) : null;
+    return { index: i, name, jointName: jm?.mateName ?? jm?.jointName ?? name, ctrlrange: lim };
+  });
+
+  const sAdr = model.sensor_adr as Int32Array;
+  const sDim = model.sensor_dim as Int32Array;
+  const sensorDefs = Array.from({ length: model.nsensor || 0 }, (_, i) => ({
+    name: mj.mj_id2name(model, OBJ_SENSOR, i) || `sensor_${i}`,
+    adr: sAdr?.[i] ?? 0,
+    dim: sDim?.[i] ?? 1,
+  }));
+
+  const grav = model.opt.gravity as Float64Array;
+  const id = `sim_sess_${++sessionCounter}`;
+  const sess: LiveSimSession = {
+    id,
+    mj,
+    model,
+    data,
+    forceBuf: new mj.DoubleBuffer(6),
+    conveyors: resolveConveyors(mj, model, input),
+    bodyNames,
+    geomNames,
+    actuators,
+    sensorDefs,
+    nomMass: new Float64Array(model.body_mass as Float64Array),
+    nomFriction: new Float64Array(model.geom_friction as Float64Array),
+    nomGravity: [grav[0], grav[1], grav[2]],
+  };
+  liveSessions.set(id, sess);
+
+  return {
+    session_id: id,
+    actuators: actuators.map(({ index, name, ctrlrange }) => ({ index, name, ctrlrange })),
+    sensors: sensorDefs.map((s) => s.name),
+    obs: readSessionObs(sess, 0),
+  };
+}
+
+async function stepSimSession(req: {
+  session_id: string;
+  ctrl?: number[];
+  actions?: Record<string, number>;
+  steps?: number;
+}): Promise<SimSessionObs> {
+  const sess = liveSessions.get(req.session_id);
+  if (!sess) throw new Error(`Unknown simulation session "${req.session_id}". Call sim_session_start first.`);
+  const { mj, model, data } = sess;
+  const ctrl = data.ctrl as Float64Array;
+
+  if (Array.isArray(req.ctrl)) {
+    for (let i = 0; i < Math.min(req.ctrl.length, model.nu); i++) {
+      if (Number.isFinite(req.ctrl[i])) ctrl[i] = req.ctrl[i];
+    }
+  }
+  if (req.actions) {
+    for (const [k, v] of Object.entries(req.actions)) {
+      if (!Number.isFinite(v)) continue;
+      const kl = k.toLowerCase();
+      const act = sess.actuators.find(
+        (a) => a.name.toLowerCase() === kl || a.jointName.toLowerCase() === kl || mjcfName(a.jointName, "") === mjcfName(k, ""),
+      );
+      if (act && act.index < model.nu) ctrl[act.index] = v;
+    }
+  }
+
+  const nSteps = Math.max(1, Math.min(1000, Math.round(req.steps ?? 10)));
+  let diverged = false;
+  let diagnostic: string | undefined;
+  let taken = 0;
+  for (let s = 0; s < nSteps; s++) {
+    if (sess.conveyors.length) applyConveyorForces(model, data, sess.conveyors);
+    mj.mj_step(model, data);
+    taken++;
+    const qp = data.qpos as Float64Array;
+    for (let i = 0; i < model.nq; i++) {
+      if (!Number.isFinite(qp[i]) || Math.abs(qp[i]) > 1e5) {
+        diverged = true;
+        diagnostic = `Session diverged at t=${r4(data.time)} s (qpos[${i}]=${qp[i]})`;
+        break;
+      }
+    }
+    if (diverged) break;
+  }
+  return readSessionObs(sess, taken, diverged, diagnostic);
+}
+
+async function resetSimSession(req: { session_id: string; randomize?: SimSessionRandomize }): Promise<SimSessionObs> {
+  const sess = liveSessions.get(req.session_id);
+  if (!sess) throw new Error(`Unknown simulation session "${req.session_id}". Call sim_session_start first.`);
+  const { mj, model, data } = sess;
+  if (model.nkey > 0) mj.mj_resetDataKeyframe(model, data, 0);
+  else mj.mj_resetData(model, data);
+
+  // Restore nominal parameters first
+  const massArr = model.body_mass as Float64Array;
+  const fricArr = model.geom_friction as Float64Array;
+  const gravArr = model.opt.gravity as Float64Array;
+  massArr.set(sess.nomMass);
+  fricArr.set(sess.nomFriction);
+  gravArr[0] = sess.nomGravity[0];
+  gravArr[1] = sess.nomGravity[1];
+  gravArr[2] = sess.nomGravity[2];
+
+  const r = req.randomize;
+  if (r) {
+    const rng = mulberry32(r.seed ?? (Date.now() & 0xffffffff));
+    const randBetween = (lo: number, hi: number) => lo + rng() * (hi - lo);
+    if (r.mass_scale) {
+      for (let i = 1; i < massArr.length; i++) {
+        massArr[i] = Math.max(1e-4, sess.nomMass[i] * randBetween(r.mass_scale[0], r.mass_scale[1]));
+      }
+    }
+    if (r.friction_scale) {
+      for (let i = 0; i < fricArr.length; i++) {
+        fricArr[i] = Math.max(1e-4, sess.nomFriction[i] * randBetween(r.friction_scale[0], r.friction_scale[1]));
+      }
+    }
+    if (typeof r.gravity_jitter === "number" && r.gravity_jitter > 0) {
+      gravArr[0] += randBetween(-r.gravity_jitter, r.gravity_jitter);
+      gravArr[1] += randBetween(-r.gravity_jitter, r.gravity_jitter);
+      gravArr[2] += randBetween(-r.gravity_jitter, r.gravity_jitter);
+    }
+    if (typeof r.qpos_noise === "number" && r.qpos_noise > 0) {
+      const qp = data.qpos as Float64Array;
+      for (let i = 0; i < qp.length; i++) {
+        qp[i] += randBetween(-r.qpos_noise, r.qpos_noise);
+      }
+    }
+  }
+  mj.mj_forward(model, data);
+  return readSessionObs(sess, 0);
+}
+
+async function closeSimSession(session_id: string): Promise<{ ok: true }> {
+  const sess = liveSessions.get(session_id);
+  if (sess) {
+    freeSession(sess);
+    liveSessions.delete(session_id);
+  }
+  return { ok: true };
+}
+
 /** Create a `SimRunner` backed by real `@mujoco/mujoco` 4.1 WASM and headless `viewRender` PNG snapshots. */
 export function createSimKernel(deps?: SimKernelDeps): SimRunner {
   return {
     run: runMujocoSim,
     renderView: (input) => renderSimSnapshot(deps, input),
+    startSession: startSimSession,
+    stepSession: stepSimSession,
+    resetSession: resetSimSession,
+    closeSession: closeSimSession,
   };
 }

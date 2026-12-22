@@ -8,6 +8,7 @@
  */
 import { zipSync, strToU8 } from "fflate";
 import type { SimCompileOutput, SimProgram } from "@graphicad/ai-core/src/sim";
+import { generateRlBundle } from "@graphicad/ai-core/src/rlExport";
 import type { SimRunner, SimRunOutput } from "@graphicad/ai-core/src/simTools";
 import { api } from "../../api/http";
 import { download, safeFileName } from "../exports";
@@ -288,6 +289,22 @@ export function downloadMjz(compiled: Pick<SimCompileOutput, "sceneXml" | "robot
   const copy = new Uint8Array(zip.byteLength);
   copy.set(zip);
   download(new Blob([copy], { type: "application/zip" }), `${safeFileName(name || "simulation")}.mjz`);
+}
+
+/** Pack an RL experiment bundle (Gymnasium env.py, SB3 PPO, JAX MJX, MJCF & meshes) into a downloadable `.zip`. */
+export function downloadRlBundle(compiled: SimCompileOutput, name: string): void {
+  const bundle = generateRlBundle(compiled, { robotName: name || "robot" });
+  const entries: Record<string, Uint8Array> = {};
+  for (const [k, text] of Object.entries(bundle.textFiles)) {
+    entries[k] = strToU8(text);
+  }
+  for (const [filename, data] of Object.entries(bundle.binaryFiles)) {
+    entries[`meshes/${filename}`] = data;
+  }
+  const zip = zipSync(entries, { level: 6 });
+  const copy = new Uint8Array(zip.byteLength);
+  copy.set(zip);
+  download(new Blob([copy], { type: "application/zip" }), `${safeFileName(name || "robot")}_rl_bundle.zip`);
 }
 
 interface LiveBundleResponse {

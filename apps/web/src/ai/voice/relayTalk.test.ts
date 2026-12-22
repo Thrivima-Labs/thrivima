@@ -199,4 +199,34 @@ describe("RelayTalk", () => {
     expect(statuses.at(-1)?.[0]).toBe("error");
     expect(statuses.at(-1)?.[1]).toMatch(/minutes are used up/i);
   });
+
+  it("interrupt() stops speaking cleanly and stray partials during working do not wipe live steps", async () => {
+    const f = fakeVoice();
+    let releaseRelay!: (a: { ok: boolean; reply: string }) => void;
+    const lives: { user: string; reply: string; steps: number }[] = [];
+    const t = new RelayTalk(
+      f.open,
+      () =>
+        new Promise((r) => {
+          releaseRelay = r;
+        }),
+      {
+        onLive: (l) => void lives.push({ user: l.user, reply: l.reply, steps: l.steps.length }),
+      },
+    );
+    await t.start();
+    f.events().onTranscript("make a bracket");
+    await vi.waitFor(() => expect(t.current).toBe("working"));
+    const before = lives.at(-1);
+    expect(before).toEqual({ user: "make a bracket", reply: "", steps: 1 });
+    // A background partial while the Assistant is working must not overwrite the running step display.
+    f.events().onPartial("ambient noise");
+    expect(lives.at(-1)).toEqual(before);
+
+    releaseRelay({ ok: true, reply: "Bracket ready." });
+    await vi.waitFor(() => expect(f.spoken).toEqual(["Bracket ready."]));
+    f.calls.length = 0;
+    t.interrupt();
+    expect(f.calls).toEqual(["interrupt"]);
+  });
 });

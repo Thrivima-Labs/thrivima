@@ -50,7 +50,7 @@ const humanizeWords = (s: string): string => {
 
 // ---------------------------------------------------------------- routes
 
-export type TeamSection = "members" | "teams" | "security" | "provisioning" | "webhooks" | "audit";
+export type TeamSection = "members" | "teams" | "security" | "ai" | "provisioning" | "webhooks" | "audit";
 
 export interface TeamRoute {
   section: TeamSection;
@@ -58,7 +58,7 @@ export interface TeamRoute {
   teamId?: string;
 }
 
-const SECTION_IDS: readonly TeamSection[] = ["members", "teams", "security", "provisioning", "webhooks", "audit"];
+const SECTION_IDS: readonly TeamSection[] = ["members", "teams", "security", "ai", "provisioning", "webhooks", "audit"];
 
 /** The page a `#/team/...` address names; anything unknown is Members. */
 export function parseTeamRoute(hash: string): TeamRoute {

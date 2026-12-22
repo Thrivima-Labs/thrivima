@@ -17,6 +17,29 @@ export interface PlatformModel {
   family: string;
   free: boolean;
   default: boolean;
+  /** "team" for an organization-configured model (`om_…`), "platform" for Thrivima's own. */
+  source?: "platform" | "team";
+  org_id?: string;
+  org_name?: string;
+}
+
+export interface TeamVoiceConfig {
+  org_id: string;
+  org_name: string;
+  engine: string;
+  gemini_voice: string;
+  gemini_voice_model: string;
+  eleven_voice_id: string;
+  has_gemini_key: boolean;
+  has_eleven_key: boolean;
+}
+
+export interface TeamAiPolicy {
+  allow_member_byok: boolean;
+  byok_disabled_by?: string | null;
+  show_thrivima_default: boolean;
+  thrivima_hidden_by?: string | null;
+  team_voice?: TeamVoiceConfig | null;
 }
 
 export interface Share {
@@ -85,9 +108,10 @@ export function resetText(at: number | undefined, now = Date.now()): string {
 interface State {
   models: PlatformModel[] | null;
   allowance: Allowance | null;
+  teamPolicy: TeamAiPolicy | null;
 }
 
-let state: State = { models: null, allowance: null };
+let state: State = { models: null, allowance: null, teamPolicy: null };
 const listeners = new Set<() => void>();
 let loading: Promise<void> | null = null;
 let turnstileToken: string | null = null;
@@ -109,12 +133,29 @@ async function getJson<T>(url: string): Promise<T | null> {
 /** Fetches the models and the allowance again (after a request, a sign-in, an upgrade). */
 export function refreshPlatform(): Promise<void> {
   loading = Promise.all([
-    getJson<{ models?: PlatformModel[] }>("/api/ai/platform-models"),
+    getJson<{
+      models?: PlatformModel[];
+      allow_member_byok?: boolean;
+      byok_disabled_by?: string | null;
+      show_thrivima_default?: boolean;
+      thrivima_hidden_by?: string | null;
+      team_voice?: TeamVoiceConfig | null;
+    }>("/api/ai/platform-models"),
     getJson<Allowance>("/api/ai/allowance"),
   ]).then(([m, a]) =>
     set({
       models: Array.isArray(m?.models) ? m.models : [],
       allowance: a && typeof a === "object" && typeof a.tier === "string" ? a : null,
+      teamPolicy:
+        m && typeof m.allow_member_byok === "boolean"
+          ? {
+              allow_member_byok: m.allow_member_byok,
+              byok_disabled_by: m.byok_disabled_by ?? null,
+              show_thrivima_default: m.show_thrivima_default ?? true,
+              thrivima_hidden_by: m.thrivima_hidden_by ?? null,
+              team_voice: m.team_voice ?? null,
+            }
+          : null,
     }),
   );
   return loading;
@@ -129,6 +170,7 @@ export function subscribePlatform(f: () => void): () => void {
 export const platformState = (): State => state;
 export const platformModels = (): PlatformModel[] => state.models ?? [];
 export const allowance = (): Allowance | null => state.allowance;
+export const teamPolicy = (): TeamAiPolicy | null => state.teamPolicy;
 
 /** The model a plan starts on: the server's default for it, else the first it may use. */
 export function defaultPlatformModel(): PlatformModel | null {
@@ -152,6 +194,6 @@ export function restoreTurnstileToken(token: string): void {
 
 /** For tests. */
 export function resetPlatformForTests(next: Partial<State> = {}): void {
-  state = { models: null, allowance: null, ...next };
+  state = { models: null, allowance: null, teamPolicy: null, ...next };
   loading = Promise.resolve();
 }

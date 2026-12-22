@@ -260,9 +260,10 @@ const CAD_CONCEPTS: readonly { triggers: readonly string[]; boost: readonly stri
   { triggers: ["relationship", "scaffold", "master", "skeleton", "top-down", "upstream", "downstream", "linked", "outdated", "waive", "sideways", "dataflow"], boost: ["get_relationships", "get_dependencies", "mark_scaffold", "waive_relation_issue", "list_instance_versions", "set_instance_version"] },
   { triggers: ["clean", "readable", "human", "lint", "rms", "organize", "organise", "folder", "group", "health"], boost: ["lint_feature_tree", "manage_feature_folder", "list_features", "get_dependencies"] },
   { triggers: ["pcb", "board", "kicad", "easyeda", "electronic", "aperture", "panel"], boost: ["import_board", "list_boards", "generate_enclosure", "list_apertures", "check_enclosure", "export_panel_dxf"] },
-  { triggers: ["robot", "urdf", "joint", "motor", "torque", "kinematic", "motion", "teleop", "odometry"], boost: ["export_urdf", "run_motion_study", "read_motion_results", "drive_mate", "reach_pose", "find_joint_limits", "set_joints", "create_mobile_base"] },
+  { triggers: ["robot", "urdf", "joint", "motor", "torque", "kinematic", "motion", "teleop", "odometry", "keyboard", "rover", "ugv", "wheel", "drive"], boost: ["export_urdf", "run_motion_study", "read_motion_results", "drive_mate", "reach_pose", "find_joint_limits", "set_joints", "create_mobile_base", "configure_mobile_drive", "set_sim_keybindings"] },
   { triggers: ["bolt", "screw", "nut", "washer", "fastener", "thread", "tap", "counterbore", "countersink", "hole"], boost: ["add_hole", "add_thread", "insert_fasteners", "suggest_fasteners", "lookup_thread", "list_hole_sizes", "get_hole_callouts", "set_hole_diameter"] },
   { triggers: ["surface", "loft", "sweep", "patch", "fill", "knit", "trim", "thicken", "dome", "wrap", "helix", "spring", "coil", "class-a", "continuity", "boundary"], boost: ["add_sweep", "add_loft", "add_surface_extrude", "add_surface_loft", "add_boundary_surface", "add_blend_surface", "add_match_surface", "add_fair_surface", "add_fill", "add_knit", "add_trim", "add_thicken", "add_dome", "add_wrap", "add_helix", "add_spring", "add_coil", "add_sketch3d", "add_composite_curve", "curvature_analysis"] },
+  { triggers: ["wire", "cable", "harness", "hose", "conduit", "tube", "piping", "tendon", "tether", "umbilical", "routing", "curvy", "flexible", "sag", "bend radius"], boost: ["add_cable", "add_sim_cable", "remove_sim_cable", "add_pipe", "add_sketch3d", "add_sweep", "add_composite_curve"] },
   { triggers: ["deform", "sculpt", "organic", "freeform", "ffd", "lattice", "cage", "bulge", "crown", "camber", "arch", "fender", "hood", "roof", "car", "vehicle", "bodywork", "helmet", "bottle", "ergonomic", "aerodynamic", "streamline", "taper", "flare", "curved", "smooth", "blend", "fair"], boost: ["deform", "inspect_face_uv", "add_deform", "add_loft", "add_boundary_surface", "add_surface_loft", "add_blend_surface", "add_fair_surface", "add_match_surface", "add_dome", "add_fill", "add_knit", "add_sweep", "add_plane", "add_sketch3d", "capture_view"] },
   { triggers: ["zebra", "curvature", "gaussian", "continuity", "fairness", "deviation", "draft angle", "undercut", "wall thickness"], boost: ["curvature_analysis", "edge_continuity", "deviation_analysis", "draft_analysis", "thickness_analysis", "surface_info", "capture_view", "add_fair_surface"] },
   { triggers: ["image", "photo", "picture", "reference", "blueprint", "canvas", "trace", "screenshot", "render", "view", "visual", "appearance", "color", "colour", "paint", "decal", "material"], boost: ["capture_view", "upload_image", "add_canvas", "calibrate_canvas", "view_canvas", "trace_canvas", "set_body_appearance", "set_feature_color", "add_decal", "set_part"] },
@@ -273,12 +274,19 @@ const CAD_CONCEPTS: readonly { triggers: readonly string[]; boost: readonly stri
   {
     triggers: [
       "mujoco", "physics", "simulate", "simulation", "gravity", "drop",
-      "grasp", "contact", "friction", "torque", "ramp", "table",
+      "grasp", "contact", "friction", "torque", "ramp", "table", "terrain", "mars", "lunar", "moon", "heightfield", "hfield", "scene", "environment",
+      "camera", "sensor", "imu", "lidar", "rangefinder", "gyro", "accelerometer", "touch", "force",
+      "usd", "openusd", "usda", "usdz", "isaac", "nvidia", "omniverse", "articulation",
+      "factory", "conveyor", "belt", "bin", "pallet", "workcell", "pick", "place",
+      "gymnasium", "ppo", "mjx", "jax", "domain randomization", "step", "reset", "session",
       "prop", "tip", "rover", "robot", "mjcf", "actuator", "rl", "policy", "waveform",
       "play", "toy", "push", "interactive", "try it", "playground", "scene",
       "closed loop", "tune", "optimize", "stale", "cad link", "sim to fea", "transfer load",
     ],
-    boost: [...SIM_TOOL_NAMES],
+    boost: [
+      "create_sim", "configure_sim", "run_physics_sim", "add_sim_prop", "set_sim_program", "read_sim_results",
+      ...SIM_TOOL_NAMES,
+    ],
   },
 ];
 
@@ -311,7 +319,7 @@ export function searchTools(all: readonly ToolDef[], declared: ReadonlySet<strin
     return { ok: false, error: 'Give query (e.g. "sheet metal flange", "defeature fillet", "molding draft", "collision", "mujoco physics") or domain ("sheet_metal", "drawing", "assembly", "cam", "fea", "sim", "parametric", "surface", "direct", "electronics", "tree", "version").' };
   }
   const pool = domain && DOMAIN_MATCH[domain] ? all.filter((t) => DOMAIN_MATCH[domain].test(t.name)) : all;
-  const limit = Math.max(1, Math.min(20, typeof args.limit === "number" ? Math.floor(args.limit) : 8));
+  const limit = Math.max(1, Math.min(40, typeof args.limit === "number" ? Math.floor(args.limit) : 8));
   const includeSchema = !!args.include_schema;
 
   // Build lightweight BM25 index over the tool pool
@@ -456,7 +464,7 @@ export function everydayTools(all: McpTools): McpTools {
         query: { type: "string", description: 'Intent or CAD words, e.g. "sheet metal flange", "cooling vent", "collision", "pareto optimize", "mujoco drop test"' },
         domain: { type: "string", enum: ["sheet_metal", "drawing", "assembly", "cam", "fea", "sim", "parametric", "surface", "electronics", "tree", "version"], description: "Optional domain pack filter" },
         include_schema: { type: "boolean", description: "true: include compact schemas & examples for top 3 matches in this same reply (saves a tool_schema round-trip)" },
-        limit: { type: "integer", minimum: 1, maximum: 20, description: "Most matches (default 8)" },
+        limit: { type: "integer", minimum: 1, maximum: 40, description: "Most matches (default 8)" },
       }),
       false,
     ),

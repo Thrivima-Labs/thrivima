@@ -4,8 +4,8 @@
  * as documented; the HTTP side is our own server's API.
  */
 import { describe, expect, it } from "vitest";
-import type { Microphone, Speaker } from "./audio";
-import { openElevenVoice, parseSttMessage, splitSpeech, type ElevenDeps, type RelayStatus } from "./elevenVoice";
+import { SILENCE_CHUNK, type Microphone, type Speaker } from "./audio";
+import { isLikelyEcho, openElevenVoice, parseSttMessage, splitSpeech, type ElevenDeps, type RelayStatus } from "./elevenVoice";
 
 class FakeSocket {
   url = "";
@@ -25,10 +25,10 @@ class FakeSocket {
     this.onmessage?.({ data: JSON.stringify(msg) });
   }
   audio() {
-    return this.sent.filter((m) => m.message_type === "input_audio_chunk");
+    return this.sent.filter((m) => m.message_type === "input_audio_chunk" && m.commit === false);
   }
   commits() {
-    return this.sent.filter((m) => m.message_type === "commit");
+    return this.sent.filter((m) => m.message_type === "input_audio_chunk" && m.commit === true);
   }
 }
 
@@ -60,6 +60,7 @@ interface Setup {
   token?: () => Response;
   tts?: (body: { text: string; voice_id?: string }, signal: AbortSignal | undefined) => Response;
   micFails?: Error;
+  echoTailMs?: number;
 }
 
 function setup(o: Setup = {}) {
@@ -123,11 +124,15 @@ function setup(o: Setup = {}) {
       return s;
     },
   };
-  const voice = openElevenVoice(deps, {
-    onPartial: (t) => void partials.push(t),
-    onTranscript: (t) => void transcripts.push(t),
-    onStatus: (s, d) => void statuses.push([s, d]),
-  });
+  const voice = openElevenVoice(
+    deps,
+    {
+      onPartial: (t) => void partials.push(t),
+      onTranscript: (t) => void transcripts.push(t),
+      onStatus: (s, d) => void statuses.push([s, d]),
+    },
+    { echoTailMs: o.echoTailMs },
+  );
   /** Starts and lets the service answer session_started. */
   async function started(opts?: { muted?: boolean }) {
     const p = voice.start(opts);
@@ -145,7 +150,7 @@ describe("ElevenLabs voice: listening", () => {
     await tick();
     expect(t.requests[0].url).toBe("/api/voice/eleven/stt-token");
     expect(t.requests[0].init?.method).toBe("POST");
-    expect(t.socket.url).toBe("wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v3_live&audio_format=pcm_16000&commit_strategy=vad&token=tok%2B1%2F%3D");
+    expect(t.socket.url).toBe("wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v3_live&audio_format=pcm_16000&commit_strategy=vad&min_speech_duration_ms=200&token=tok%2B1%2F%3D");
     // No API key anywhere in what the browser opens.
     expect(t.socket.url).not.toMatch(/xi-api-key|xi_api_key/);
     // Not listening until the service says the session started.
@@ -174,7 +179,7 @@ describe("ElevenLabs voice: listening", () => {
 
     t.voice.setMuted(true);
     expect(t.mic.muted.at(-1)).toBe(true);
-    expect(t.socket.sent.at(-1)).toEqual({ message_type: "commit" });
+    expect(t.socket.sent.at(-1)).toEqual({ message_type: "input_audio_chunk", audio_base_64: "", commit: true, sample_rate: 16000 });
     t.mic.onChunk("BBBB"); // already on its way when muted
     t.voice.setMuted(true); // nothing new: no second commit
     expect(t.socket.audio()).toHaveLength(1);
@@ -197,15 +202,21 @@ describe("ElevenLabs voice: listening", () => {
     t.mic.onChunk("AAAA");
     let done = false;
     const c = t.voice.commit().then(() => (done = true));
-    expect(t.socket.sent.at(-1)).toEqual({ message_type: "commit" });
+    expect(t.socket.sent.at(-1)).toEqual({ message_type: "input_audio_chunk", audio_base_64: "", commit: true, sample_rate: 16000 });
     await tick();
     expect(done).toBe(false);
     t.socket.server({ message_type: "committed_transcript", text: "ten millimetres deep" });
     await c;
     expect(t.transcripts).toEqual(["ten millimetres deep"]);
-    // A commit with nothing said is answered by a per-commit error: that ends the wait too.
+    // Rapid second commit within 350 ms is rate-guarded to avoid ElevenLabs commit_throttled.
+    t.mic.onChunk("FAST");
+    await t.voice.commit();
+    expect(t.socket.commits()).toHaveLength(1);
+    // After the throttle gap, a commit with nothing said is answered by a per-commit error: that ends the wait too.
+    await tick(360);
     t.mic.onChunk("BBBB");
     const quiet = t.voice.commit();
+    expect(t.socket.commits()).toHaveLength(2);
     t.socket.server({ message_type: "insufficient_audio_activity" });
     await quiet;
     t.voice.passThrough(false);
@@ -426,11 +437,83 @@ describe("ElevenLabs voice: speaking", () => {
     expect(t.statuses.at(-1)?.[0]).toBe("listening");
   });
 
-  it("barge-in: words in a partial transcript while speaking interrupt the reply", async () => {
-    const t = setup({ tts: (_b, signal) => pcmBody([new Uint8Array(4800)], signal, true) });
+  it("echo suppression: replaces mic audio with silence while speaking and across the acoustic tail, and never self-interrupts hands-free", async () => {
+    const t = setup({ tts: (_b, signal) => pcmBody([new Uint8Array(4800)], signal, true), echoTailMs: 80 });
+    await t.started();
+    const p = t.voice.speak("I created a 50 mm cube on the top plane.");
+    await tick(5);
+    // Microphone playing() flag stays true during playback and audio sent to Scribe is digital silence, never speaker echo.
+    expect(t.mic.playing()).toBe(true);
+    t.mic.onChunk("SPEAKER_ECHO_1");
+    expect(t.socket.audio().map((m) => m.audio_base_64)).toEqual([SILENCE_CHUNK]);
+    // Any partial or committed transcript arriving hands-free during playback is ignored (never self-interrupts or loops back).
+    t.socket.server({ message_type: "partial_transcript", text: "I created a 50 mm" });
+    t.socket.server({ message_type: "committed_transcript", text: "I created a 50 mm cube" });
+    expect(t.speaker.flushes).toBe(0);
+    expect(t.ttsSignals[0].aborted).toBe(false);
+    expect(t.partials).toEqual([]);
+    expect(t.transcripts).toEqual([]);
+
+    // Finish playback -> still suppressed during the post-playback acoustic tail.
+    t.voice.interrupt();
+    await p;
+    expect(t.mic.playing()).toBe(true);
+    t.mic.onChunk("SPEAKER_ECHO_TAIL");
+    expect(t.socket.audio().at(-1)?.audio_base_64).toBe(SILENCE_CHUNK);
+    t.socket.server({ message_type: "committed_transcript", text: "on the top plane" });
+    expect(t.transcripts).toEqual([]);
+    // Silence frames never mark audio as uncommitted, so muting right after speech sends no bogus commit.
+    t.voice.setMuted(true);
+    expect(t.socket.commits()).toHaveLength(0);
+    t.voice.setMuted(false);
+
+    // After the acoustic tail expires, real mic audio flows normally again; late echo text is still filtered, while real user commands go through.
+    await tick(100);
+    expect(t.mic.playing()).toBe(false);
+    t.mic.onChunk("REAL_USER_PCM");
+    expect(t.socket.audio().at(-1)?.audio_base_64).toBe("REAL_USER_PCM");
+    t.socket.server({ message_type: "committed_transcript", text: "created a 50 mm cube on the top plane" });
+    expect(t.transcripts).toEqual([]);
+    t.socket.server({ message_type: "committed_transcript", text: "now add a 10 mm hole" });
+    expect(t.transcripts).toEqual(["now add a 10 mm hole"]);
+  });
+
+  it("echo suppression stays active across inter-chunk TTS fetches between sentences", async () => {
+    let releaseSecond!: (r: Response) => void;
+    let call = 0;
+    const t = setup({
+      echoTailMs: 50,
+      tts: (_b, signal) => {
+        call++;
+        if (call === 1) return pcmBody([new Uint8Array(4800)], signal);
+        return new Promise<Response>((r) => {
+          releaseSecond = r;
+        }) as unknown as Response;
+      },
+    });
+    await t.started();
+    const p = t.voice.speak("First sentence. Second sentence.");
+    await tick(10);
+    // Simulate first chunk finishing playback before second TTS HTTP response arrives.
+    t.speaker.busy = false;
+    await tick(10);
+    expect(t.mic.playing()).toBe(true);
+    t.mic.onChunk("GAP_ECHO");
+    expect(t.socket.audio().map((m) => m.audio_base_64)).toEqual([SILENCE_CHUNK]);
+    releaseSecond(pcmBody([new Uint8Array(4800)], undefined));
+    await tick(10);
+    t.speaker.busy = false;
+    await p;
+  });
+
+  it("push-to-talk barge-in: with passThrough(true), words in a partial transcript interrupt and real mic audio goes through", async () => {
+    const t = setup({ tts: (_b, signal) => pcmBody([new Uint8Array(4800)], signal, true), echoTailMs: 80 });
     await t.started();
     const p = t.voice.speak("A long answer.");
     await tick(5);
+    t.voice.passThrough(true);
+    t.mic.onChunk("PTT_USER_AUDIO");
+    expect(t.socket.audio().at(-1)?.audio_base_64).toBe("PTT_USER_AUDIO");
     t.socket.server({ message_type: "partial_transcript", text: " " });
     t.socket.server({ message_type: "partial_transcript", text: "..." });
     expect(t.speaker.flushes).toBe(0);
@@ -439,6 +522,12 @@ describe("ElevenLabs voice: speaking", () => {
     expect(t.speaker.flushes).toBe(1);
     expect(t.ttsSignals[0].aborted).toBe(true);
     expect(t.partials.at(-1)).toBe("wait");
+    // Explicit push-to-talk commit is never dropped by echo filtering even right after playback.
+    t.voice.passThrough(false);
+    const committed = t.voice.commit();
+    t.socket.server({ message_type: "committed_transcript", text: "a long answer" });
+    await committed;
+    expect(t.transcripts).toEqual(["a long answer"]);
   });
 
   it("an abort signal from the caller stops that speech and flushes queued speaker audio", async () => {
@@ -479,6 +568,24 @@ describe("ElevenLabs voice: speaking", () => {
     await t.started();
     await expect(t.voice.speak("Hello.")).rejects.toThrow("Too many voice requests. Wait a moment.");
     expect(t.voice.speaking()).toBe(false);
+  });
+});
+
+describe("isLikelyEcho", () => {
+  const spoken = "I've created a 50 mm cube on the top plane. Would you like to add fillets or holes?";
+
+  it("detects exact, trailing, and slightly misheard speaker echoes", () => {
+    expect(isLikelyEcho("I've created a 50 mm cube on the top plane.", spoken)).toBe(true);
+    expect(isLikelyEcho("created a fifty millimeter cube on top plane", spoken)).toBe(true);
+    expect(isLikelyEcho("fillets or holes", spoken)).toBe(true);
+    expect(isLikelyEcho("would you like to add fillets", spoken)).toBe(true);
+  });
+
+  it("does not drop short user replies or distinct follow-up requests", () => {
+    expect(isLikelyEcho("yes", "Yes, I have added the cube.")).toBe(false);
+    expect(isLikelyEcho("add fillets", spoken)).toBe(false);
+    expect(isLikelyEcho("make it 80 mm taller", spoken)).toBe(false);
+    expect(isLikelyEcho("add 2 mm fillets to the top", spoken)).toBe(false);
   });
 });
 

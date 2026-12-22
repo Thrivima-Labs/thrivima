@@ -19,6 +19,7 @@ import {
   AlertTriangle,
   Archive,
   Box as BoxIcon,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -41,6 +42,7 @@ import {
   SlidersHorizontal,
   StepForward,
   Trash2,
+  Upload,
   Users,
   ToyBrick,
   Wrench,
@@ -57,6 +59,7 @@ import {
   computeSimCadHash,
   defaultProgramUnit,
   matrixFromQuatPos,
+  mjcfName,
   normalizeSimConfig,
   readSimTab,
   SIM_COLLECTIONS,
@@ -74,6 +77,16 @@ import {
   type SimTelemetry,
   type SimUnmatedMode,
 } from "@graphicad/ai-core/src/sim";
+import {
+  encodeU8Base64,
+  parseTerrainMeshBytes,
+  presetMetaOf,
+  rasterizeMeshToTerrain,
+  TERRAIN_PRESETS,
+  type SimTerrainConfig,
+  type SimTerrainPreset,
+} from "@graphicad/ai-core/src/simTerrain";
+import { compileAssemblyToUsd } from "@graphicad/ai-core/src/usdExport";
 import type { Drive } from "@graphicad/ai-core/src/library/drivetrain/kinematics";
 import { phrase } from "../../i18n";
 import type { DocSession, SimWsControlAction, SimWsIncoming, SimWsStatePayload } from "../../doc/session";
@@ -125,8 +138,10 @@ import {
   type ToolbarGroup,
 } from "../../ui";
 import { buildPartMaterialOp, buildSimFeaLoadOp } from "./simCadFeedback";
+import type { SimWorkerJointInfo } from "./simWorker";
 import {
   downloadMjz,
+  downloadRlBundle,
   openInMuJoCoLive,
   SimWorkerClient,
   type SimLiveContact,
@@ -214,6 +229,7 @@ interface HudReadout {
   qpos: number[];
   qfrc: number[];
   ctrl: number[];
+  sensors?: Record<string, number[]>;
 }
 
 interface PropDraft {
@@ -708,6 +724,7 @@ export function SimStudio({
     if (!overlay) return;
     const layer = new SimOverlayLayer(overlay, theme);
     layer.setFloorVisible(showFloor);
+    layer.setTerrain(effectiveConfig.terrain ?? null);
     overlayLayerRef.current = layer;
     return () => {
       layer.dispose();
@@ -723,6 +740,74 @@ export function SimStudio({
   useEffect(() => {
     overlayLayerRef.current?.setFloorVisible(showFloor);
   }, [showFloor]);
+
+  useEffect(() => {
+    overlayLayerRef.current?.setTerrain(effectiveConfig.terrain ?? null);
+  }, [effectiveConfig.terrain]);
+
+  const terrainFileInputRef = useRef<HTMLInputElement>(null);
+  const handleTerrainFileImport = useCallback(
+    async (file: File | null | undefined) => {
+      if (!file || readOnly) return;
+      const lower = file.name.toLowerCase();
+      try {
+        if (lower.endsWith(".stl") || lower.endsWith(".obj")) {
+          const buf = new Uint8Array(await file.arrayBuffer());
+          const parsed = parseTerrainMeshBytes(buf, file.name);
+          const terrain = rasterizeMeshToTerrain(parsed, {
+            grid: 64,
+            source_name: file.name,
+            color: "#9a765c",
+          });
+          updateConfig({ terrain, floor: true }, `Imported 3D terrain ${file.name}`);
+        } else if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")) {
+          const url = URL.createObjectURL(file);
+          try {
+            const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+              const el = new Image();
+              el.onload = () => resolve(el);
+              el.onerror = () => reject(new Error("Could not decode heightmap image."));
+              el.src = url;
+            });
+            const grid = 64;
+            const canvas = document.createElement("canvas");
+            canvas.width = grid;
+            canvas.height = grid;
+            const ctx2d = canvas.getContext("2d");
+            if (!ctx2d) throw new Error("2D canvas unavailable.");
+            ctx2d.drawImage(img, 0, 0, grid, grid);
+            const pixels = ctx2d.getImageData(0, 0, grid, grid).data;
+            const u8 = new Uint8Array(grid * grid);
+            for (let row = 0; row < grid; row++) {
+              // Flip Y so image top is +Y and bottom is -Y (row 0 = -Y in MuJoCo hfield).
+              const imgRow = grid - 1 - row;
+              for (let col = 0; col < grid; col++) {
+                const px = (imgRow * grid + col) * 4;
+                u8[row * grid + col] = Math.round(0.299 * pixels[px] + 0.587 * pixels[px + 1] + 0.114 * pixels[px + 2]);
+              }
+            }
+            const terrain: SimTerrainConfig = {
+              preset: "custom",
+              size_x_mm: 20_000,
+              size_y_mm: 20_000,
+              max_height_mm: 800,
+              grid,
+              color: "#a86c48",
+              friction: [0.9, 0.01, 0.002],
+              heights_u8_b64: encodeU8Base64(u8),
+              source_name: file.name,
+            };
+            updateConfig({ terrain, floor: true }, `Imported heightmap ${file.name}`);
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        }
+      } catch (err) {
+        console.warn("Terrain import failed:", err);
+      }
+    },
+    [readOnly, updateConfig],
+  );
 
   // ------------------------------------------------------------------ 5. Body lookup maps for zero-rerender 60 FPS poses
   const compiledRef = useRef<SimCompileOutput | null>(compiled);
@@ -806,6 +891,9 @@ export function SimStudio({
   const [cameraMode, setCameraMode] = useState<SimCameraMode>("free");
   const cameraModeRef = useRef(cameraMode);
   cameraModeRef.current = cameraMode;
+  const [activeRobotCamId, setActiveRobotCamId] = useState<string | null>(null);
+  const activeRobotCamIdRef = useRef<string | null>(null);
+  activeRobotCamIdRef.current = activeRobotCamId;
   const simSeqRef = useRef(0);
   const lastBroadcastMsRef = useRef(0);
 
@@ -927,9 +1015,40 @@ export function SimStudio({
       const meta = modelMetaRef.current;
       if (meta) {
         applyPosesToViewport(frame.bodyPoses, meta.bodyNames);
+        // Live robot camera POV tracking (locks Three.js viewport camera onto selected MuJoCo <camera>).
+        const camId = activeRobotCamIdRef.current;
+        const cEntry = camId ? compiledRef.current?.cameraMap?.find((c) => c.id === camId) : undefined;
+        if (cEntry) {
+          const bIdx = cEntry.bodyName === "world" ? 0 : meta.bodyNames.indexOf(cEntry.bodyName);
+          if (bIdx >= 0 && bIdx * 7 + 6 < frame.bodyPoses.length) {
+            const o = bIdx * 7;
+            const bodyPosMm = new THREE.Vector3(
+              frame.bodyPoses[o] * 1000,
+              frame.bodyPoses[o + 1] * 1000,
+              frame.bodyPoses[o + 2] * 1000,
+            );
+            const bodyQuat = new THREE.Quaternion(
+              frame.bodyPoses[o + 4],
+              frame.bodyPoses[o + 5],
+              frame.bodyPoses[o + 6],
+              frame.bodyPoses[o + 3],
+            );
+            const localPos = new THREE.Vector3(cEntry.posMm[0], cEntry.posMm[1], cEntry.posMm[2]);
+            const camLocalQuat = new THREE.Quaternion(cEntry.quat[1], cEntry.quat[2], cEntry.quat[3], cEntry.quat[0]);
+            const worldEye = localPos.clone().applyQuaternion(bodyQuat).add(bodyPosMm);
+            const worldQuat = bodyQuat.clone().multiply(camLocalQuat);
+            // MuJoCo camera looks along local -Z
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(worldQuat).normalize();
+            const target = worldEye.clone().addScaledVector(forward, 1000);
+            viewportRef.current?.setCamera([worldEye.x, worldEye.y, worldEye.z, target.x, target.y, target.z], false);
+          }
+        }
       }
       overlayLayerRef.current?.updateContacts(frame.contacts, showContactsRef.current);
       overlayLayerRef.current?.updateCom(frame.com, showComRef.current);
+      if (meta && compiledRef.current?.cableMap?.length) {
+        overlayLayerRef.current?.updateCables(compiledRef.current.cableMap, frame.bodyPoses, meta.bodyNames);
+      }
 
       // Broadcast to spectators when Controlling and at least one spectator is listening (<= 45 Hz).
       if (mode === "server" && col.role === "controller" && col.spectatorCount > 0 && session.sendSim) {
@@ -975,6 +1094,7 @@ export function SimStudio({
           qpos: Array.from(frame.qpos),
           qfrc: Array.from(frame.qfrc),
           ctrl: Array.from(frame.ctrl),
+          ...(frame.sensors ? { sensors: frame.sensors } : {}),
         });
       }
     },
@@ -1407,6 +1527,50 @@ export function SimStudio({
     }
   }, [compileForExport, tab?.name]);
 
+  const doExportUsd = useCallback(
+    (format: "usda" | "usdz") => {
+      if (!liveInstances.length && !simProps.length) return;
+      try {
+        const usd = compileAssemblyToUsd(asmData, partMeshesMap, effectiveConfig, simProps, programs, {
+          robotName: asmTab?.name ?? tab?.name ?? "robot",
+          solve: asmSolve,
+          drives: asmDrives,
+        });
+        const blob =
+          format === "usdz"
+            ? new Blob([new Uint8Array(usd.usdz)], { type: "model/vnd.usdz+zip" })
+            : new Blob([usd.usda], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${usd.stem}.${format}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast({
+          tone: "success",
+          title: `Exported ${usd.stem}.${format}`,
+          description: `OpenUSD stage with ${usd.stats.links} links, ${usd.stats.joints} joints & UsdPhysics ready for NVIDIA Isaac Sim.`,
+        });
+      } catch (e) {
+        toast({ tone: "danger", title: "OpenUSD export failed", description: friendlyError(e) });
+      }
+    },
+    [asmData, partMeshesMap, effectiveConfig, simProps, programs, asmTab?.name, tab?.name, asmSolve, asmDrives, liveInstances.length],
+  );
+
+  const doExportRl = useCallback(() => {
+    const bundle = compileForExport();
+    if (!bundle) return;
+    downloadRlBundle(bundle, asmTab?.name ?? tab?.name ?? "robot");
+    toast({
+      tone: "success",
+      title: "Downloaded RL Experiment Bundle (.zip)",
+      description: "Contains Gymnasium env.py (with domain randomization), train_ppo.py (SB3), train_mjx.py (JAX GPU), and MJCF.",
+    });
+  }, [compileForExport, asmTab?.name, tab?.name]);
+
   useExportCommands([
     {
       id: "export.mjz",
@@ -1415,6 +1579,30 @@ export function SimStudio({
       keywords: ["mujoco", "mjcf", "sim", "zip", "physics"],
       disabledReason: compiled ? null : "Link an assembly or add a prop before exporting",
       run: doExportMjz,
+    },
+    {
+      id: "export.rlBundle",
+      label: "RL Training Bundle (.zip — Gymnasium / PPO / MJX)",
+      icon: Archive,
+      keywords: ["rl", "reinforcement", "gymnasium", "ppo", "mjx", "jax", "train", "policy"],
+      disabledReason: compiled ? null : "Link an assembly or add a prop before exporting",
+      run: doExportRl,
+    },
+    {
+      id: "export.usda",
+      label: "OpenUSD for NVIDIA Isaac Sim (.usda)",
+      icon: Archive,
+      keywords: ["usd", "openusd", "usda", "isaac", "nvidia", "omniverse", "robot"],
+      disabledReason: compiled ? null : "Link an assembly or add a prop before exporting",
+      run: () => doExportUsd("usda"),
+    },
+    {
+      id: "export.usdz",
+      label: "OpenUSD Package for Isaac / AR (.usdz)",
+      icon: Archive,
+      keywords: ["usdz", "usd", "openusd", "isaac", "nvidia", "omniverse", "ar"],
+      disabledReason: compiled ? null : "Link an assembly or add a prop before exporting",
+      run: () => doExportUsd("usdz"),
     },
     {
       id: "export.mujocoLive",
@@ -1553,34 +1741,103 @@ export function SimStudio({
     };
   }, [overlay, sendBridgeControl]);
 
-  // ------------------------------------------------------------------ 13. Keyboard Shortcuts + Mobile Drive WASD/QE
+  // ------------------------------------------------------------------ 13. Universal Keyboard + Gamepad Teleop (Mobile Drive & Custom Keybindings)
   const pressedKeysRef = useRef(new Set<string>());
+  const toggleStatesRef = useRef(new Map<string, boolean>());
+  const simConfigRef = useRef(config);
+  simConfigRef.current = config;
 
   useEffect(() => {
-    const updateMobileDrive = () => {
-      if (!compiledRef.current?.hasMobileDrive || !modelMetaRef.current) return;
-      const keys = pressedKeysRef.current;
-      const fwd = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
-      const turn = (keys.has("KeyA") || keys.has("KeyQ") ? 1 : 0) - (keys.has("KeyD") || keys.has("KeyE") ? 1 : 0);
-      const wheelJoints = modelMetaRef.current.joints.filter(
-        (j) => j.actuatorIndex >= 0 && j.actuatorMode === "velocity",
+    const matchJoint = (ref: string, j: SimWorkerJointInfo): boolean => {
+      const k = ref.trim().toLowerCase();
+      if (!k) return false;
+      return (
+        j.name.toLowerCase() === k ||
+        (j.mateName?.toLowerCase() === k) ||
+        (j.mateId?.toLowerCase() === k) ||
+        mjcfName(k, "joint").toLowerCase() === j.name.toLowerCase()
       );
-      if (!wheelJoints.length) return;
-
-      if (fwd === 0 && turn === 0) {
-        for (const w of wheelJoints) doSetCtrl(w.actuatorIndex, 0);
-        return;
-      }
-      wheelJoints.forEach((w, idx) => {
-        const isLeft = /left|_l\b|\bl_/i.test(w.name) || (!/right|_r\b|\br_/i.test(w.name) && idx % 2 === 0);
-        const target = (fwd + (isLeft ? -turn : turn) * 0.7) * 6;
-        doSetCtrl(w.actuatorIndex, target);
-      });
     };
+
+    const applyDriveAndBindings = (gpFwd = 0, gpTurn = 0) => {
+      const meta = modelMetaRef.current;
+      if (!meta) return;
+      const cfg = simConfigRef.current;
+      const keys = pressedKeysRef.current;
+      const boost = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 1.8 : keys.has("AltLeft") || keys.has("AltRight") ? 0.35 : 1.0;
+
+      // 1. Mobile drive: explicit `drive_config`, linked Drive (`hasMobileDrive`), or auto-detected wheel velocity joints.
+      const dc = cfg.drive_config ?? null;
+      const hasDrive = !!dc || !!compiledRef.current?.hasMobileDrive;
+      if (hasDrive) {
+        let fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+        let turn = (keys.has("KeyA") || keys.has("ArrowLeft") || keys.has("KeyQ") ? 1 : 0) - (keys.has("KeyD") || keys.has("ArrowRight") || keys.has("KeyE") ? 1 : 0);
+        if (Math.abs(gpFwd) > 0.12) fwd = gpFwd;
+        if (Math.abs(gpTurn) > 0.12) turn = gpTurn;
+        if (dc?.invert_forward) fwd = -fwd;
+        if (dc?.invert_turn) turn = -turn;
+
+        const maxSpd = (dc?.max_speed ?? 8) * boost;
+        const turnRate = dc?.turn_rate ?? 0.75;
+
+        if (dc) {
+          const leftJ = meta.joints.filter((j) => j.actuatorIndex >= 0 && dc.left_wheels.some((r) => matchJoint(r, j)));
+          const rightJ = meta.joints.filter((j) => j.actuatorIndex >= 0 && dc.right_wheels.some((r) => matchJoint(r, j)));
+          const steerJ = meta.joints.filter((j) => j.actuatorIndex >= 0 && (dc.steer_joints ?? []).some((r) => matchJoint(r, j)));
+          if (dc.kind === "ackermann" && steerJ.length > 0) {
+            const steerAngle = turn * Math.min(0.8, turnRate);
+            for (const s of steerJ) doSetCtrl(s.actuatorIndex, steerAngle);
+            for (const w of [...leftJ, ...rightJ]) doSetCtrl(w.actuatorIndex, fwd * maxSpd);
+          } else {
+            const leftCmd = (fwd - turn * turnRate) * maxSpd;
+            const rightCmd = (fwd + turn * turnRate) * maxSpd;
+            for (const w of leftJ) doSetCtrl(w.actuatorIndex, leftCmd);
+            for (const w of rightJ) doSetCtrl(w.actuatorIndex, rightCmd);
+          }
+        } else {
+          const wheelJoints = meta.joints.filter((j) => j.actuatorIndex >= 0 && j.actuatorMode === "velocity");
+          if (wheelJoints.length) {
+            if (fwd === 0 && turn === 0) {
+              for (const w of wheelJoints) doSetCtrl(w.actuatorIndex, 0);
+            } else {
+              wheelJoints.forEach((w, idx) => {
+                const isLeft = /left|_l\b|\bl_|_fl|_rl|\bfl\b|\brl\b/i.test(w.mateName ?? w.name) ||
+                  (!/right|_r\b|\br_|_fr|_rr|\bfr\b|\brr\b/i.test(w.mateName ?? w.name) && idx % 2 === 0);
+                const target = (fwd + (isLeft ? -turn : turn) * turnRate) * maxSpd;
+                doSetCtrl(w.actuatorIndex, target);
+              });
+            }
+          }
+        }
+      }
+
+      // 2. Custom per-joint keybindings (velocity hold & position jog).
+      for (const kb of cfg.keybindings ?? []) {
+        const j = meta.joints.find((x) => x.actuatorIndex >= 0 && matchJoint(kb.joint, x));
+        if (!j) continue;
+        const posDown = keys.has(kb.positive_key);
+        const negDown = kb.negative_key ? keys.has(kb.negative_key) : false;
+        const dir = (posDown ? 1 : 0) - (negDown ? 1 : 0);
+        if (kb.action === "velocity") {
+          doSetCtrl(j.actuatorIndex, dir * kb.value * boost);
+        } else if (kb.action === "position_step" && dir !== 0) {
+          const cur = hud.ctrl[j.actuatorIndex] ?? hud.qpos[j.qposAdr] ?? 0;
+          let next = cur + dir * kb.value * boost;
+          if (j.ctrlRange) next = Math.max(j.ctrlRange[0], Math.min(j.ctrlRange[1], next));
+          doSetCtrl(j.actuatorIndex, next);
+        }
+      }
+    };
+
+    const driveKeySet = new Set([
+      "KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE",
+      "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+      "ShiftLeft", "ShiftRight", "AltLeft", "AltRight",
+    ]);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (isEditableTarget(e.target as Element | null)) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey) return;
       if (e.code === "KeyP") {
         e.preventDefault();
         doTogglePlay();
@@ -1596,24 +1853,75 @@ export function SimStudio({
         doReset();
         return;
       }
-      if (compiledRef.current?.hasMobileDrive && ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(e.code)) {
+      const cfg = simConfigRef.current;
+      const bindings = cfg.keybindings ?? [];
+      const hasDrive = !!cfg.drive_config || !!compiledRef.current?.hasMobileDrive;
+
+      // Toggle bindings trigger on initial press.
+      if (!e.repeat) {
+        for (const kb of bindings) {
+          if (kb.action === "toggle" && kb.positive_key === e.code) {
+            const j = modelMetaRef.current?.joints.find((x) => x.actuatorIndex >= 0 && matchJoint(kb.joint, x));
+            if (j) {
+              e.preventDefault();
+              const on = !toggleStatesRef.current.get(kb.id);
+              toggleStatesRef.current.set(kb.id, on);
+              if (!hud.playing) doPlay();
+              doSetCtrl(j.actuatorIndex, on ? kb.value : (kb.low_value ?? 0));
+            }
+          }
+        }
+      }
+
+      const isBound = bindings.some((kb) => kb.action !== "toggle" && (kb.positive_key === e.code || kb.negative_key === e.code));
+      if ((hasDrive && driveKeySet.has(e.code)) || isBound) {
+        if (e.code.startsWith("Arrow") || isBound) e.preventDefault();
         if (!pressedKeysRef.current.has(e.code)) {
           pressedKeysRef.current.add(e.code);
           if (!hud.playing) doPlay();
-          updateMobileDrive();
+          applyDriveAndBindings();
         }
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       if (pressedKeysRef.current.delete(e.code)) {
-        updateMobileDrive();
+        applyDriveAndBindings();
       }
     };
+
+    // Poll position-jog bindings & HTML5 Gamepad at 30 Hz when active.
+    let gpActive = false;
+    const poll = window.setInterval(() => {
+      const cfg = simConfigRef.current;
+      const keys = pressedKeysRef.current;
+      const hasJogHeld = (cfg.keybindings ?? []).some(
+        (kb) => kb.action === "position_step" && (keys.has(kb.positive_key) || (kb.negative_key ? keys.has(kb.negative_key) : false)),
+      );
+      let gpFwd = 0, gpTurn = 0, anyGp = false;
+      const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
+      for (const pad of pads) {
+        if (!pad) continue;
+        const ly = -(pad.axes[1] ?? 0);
+        const lx = -(pad.axes[0] ?? 0);
+        if (Math.abs(ly) > 0.14 || Math.abs(lx) > 0.14) {
+          gpFwd = ly;
+          gpTurn = lx;
+          anyGp = true;
+          break;
+        }
+      }
+      if (hasJogHeld || anyGp || gpActive) {
+        if (anyGp && !hud.playing) doPlay();
+        applyDriveAndBindings(gpFwd, gpTurn);
+        gpActive = anyGp;
+      }
+    }, 33);
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     return () => {
+      window.clearInterval(poll);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
@@ -2529,6 +2837,256 @@ export function SimStudio({
 
             <div className="sim-section-card">
               <div className="sim-section-head">
+                <h3 className="sim-section-title">Terrain &amp; Environment</h3>
+                <div className="sim-btn-row">
+                  <input
+                    ref={terrainFileInputRef}
+                    type="file"
+                    accept=".stl,.obj,.png,.jpg,.jpeg,.webp"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      void handleTerrainFileImport(f);
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={Upload}
+                    {...offWhen(editReason)}
+                    onClick={() => terrainFileInputRef.current?.click()}
+                  >
+                    Import STL/OBJ/DEM
+                  </Button>
+                </div>
+              </div>
+              <p className="sim-muted" style={{ margin: "2px 0 6px" }}>
+                Interactive MuJoCo heightfield terrain. Wheels &amp; legs physically interact with craters, slopes, and imported 3D scenes.
+              </p>
+              <div className="sim-btn-row" style={{ flexWrap: "wrap", gap: 4 }}>
+                <Button
+                  size="sm"
+                  variant={!effectiveConfig.terrain ? "primary" : "secondary"}
+                  {...offWhen(editReason)}
+                  onClick={() => updateConfig({ terrain: null, gravity: [0, 0, -9.81], floor: true }, "Set flat floor")}
+                >
+                  Flat Floor
+                </Button>
+                {TERRAIN_PRESETS.map((p) => (
+                  <Button
+                    key={p.preset}
+                    size="sm"
+                    variant={effectiveConfig.terrain?.preset === p.preset ? "primary" : "secondary"}
+                    {...offWhen(editReason)}
+                    onClick={() => {
+                      const meta = presetMetaOf(p.preset as SimTerrainPreset);
+                      updateConfig(
+                        {
+                          terrain: {
+                            preset: p.preset,
+                            size_x_mm: 20_000,
+                            size_y_mm: 20_000,
+                            max_height_mm: meta.defaultMaxHeightMm,
+                            grid: 64,
+                            seed: 42,
+                            friction: [...meta.defaultFriction],
+                            color: meta.defaultColor,
+                          },
+                          gravity: [0, 0, meta.defaultGravityZ],
+                          floor: true,
+                        },
+                        `Set ${meta.label}`,
+                      );
+                    }}
+                  >
+                    {p.label.replace(" Terrain", "").replace(" Surface", "").replace(" Test Track", "")}
+                  </Button>
+                ))}
+              </div>
+              {effectiveConfig.terrain && (
+                <div className="sim-row-sub" style={{ marginTop: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span>
+                    {effectiveConfig.terrain.source_name
+                      ? `Imported: ${effectiveConfig.terrain.source_name}`
+                      : presetMetaOf(effectiveConfig.terrain.preset).label}{" "}
+                    ({(effectiveConfig.terrain.size_x_mm / 1000).toFixed(0)}×{(effectiveConfig.terrain.size_y_mm / 1000).toFixed(0)} m, ±{(effectiveConfig.terrain.max_height_mm / 1000).toFixed(2)} m)
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="sim-section-card">
+              <div className="sim-section-head">
+                <h3 className="sim-section-title">
+                  Cameras &amp; Sensors ({(effectiveConfig.cameras?.length ?? 0) + (effectiveConfig.sensors?.length ?? 0)})
+                </h3>
+                <div className="sim-btn-row" style={{ gap: 4 }}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={Camera}
+                    {...offWhen(editReason)}
+                    onClick={() => {
+                      const prev = effectiveConfig.cameras ?? [];
+                      const n = prev.length + 1;
+                      updateConfig(
+                        {
+                          cameras: [
+                            ...prev,
+                            {
+                              id: `cam_front_${n}`,
+                              name: n === 1 ? "Front Mast Cam" : `Camera ${n}`,
+                              pos_mm: [120, 0, 180],
+                              rot_deg: [90, 0, -90],
+                              fovy: 65,
+                            },
+                          ],
+                        },
+                        "Added robot camera",
+                      );
+                    }}
+                  >
+                    + Cam
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    {...offWhen(editReason)}
+                    onClick={() => {
+                      const prev = effectiveConfig.sensors ?? [];
+                      const hasImu = prev.some((s) => s.id === "imu_accel");
+                      const suffix = hasImu ? `_${prev.length + 1}` : "";
+                      updateConfig(
+                        {
+                          sensors: [
+                            ...prev,
+                            { id: `imu_accel${suffix}`, name: `IMU Accel${suffix}`, kind: "accelerometer", pos_mm: [0, 0, 50] },
+                            { id: `imu_gyro${suffix}`, name: `IMU Gyro${suffix}`, kind: "gyro", pos_mm: [0, 0, 50] },
+                          ],
+                        },
+                        "Added IMU (accelerometer + gyro)",
+                      );
+                    }}
+                  >
+                    + IMU
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    {...offWhen(editReason)}
+                    onClick={() => {
+                      const prev = effectiveConfig.sensors ?? [];
+                      const n = prev.filter((s) => s.kind === "lidar").length + 1;
+                      updateConfig(
+                        {
+                          sensors: [
+                            ...prev,
+                            {
+                              id: `lidar_${n}`,
+                              name: n === 1 ? "Front 2D LiDAR" : `LiDAR ${n}`,
+                              kind: "lidar",
+                              pos_mm: [150, 0, 120],
+                              rays: 9,
+                              fov_deg: 120,
+                            },
+                          ],
+                        },
+                        "Added 2D LiDAR fan sensor",
+                      );
+                    }}
+                  >
+                    + LiDAR
+                  </Button>
+                </div>
+              </div>
+
+              {(effectiveConfig.cameras?.length ?? 0) > 0 && (
+                <div className="sim-list" style={{ marginTop: 6 }}>
+                  {effectiveConfig.cameras!.map((cam) => {
+                    const active = activeRobotCamId === cam.id;
+                    return (
+                      <div key={cam.id} className="sim-row-card">
+                        <div className="sim-row-top">
+                          <span className="sim-row-name">{cam.name}</span>
+                          <div className="sim-btn-row" style={{ gap: 4 }}>
+                            <Button
+                              size="sm"
+                              variant={active ? "primary" : "secondary"}
+                              onClick={() => setActiveRobotCamId(active ? null : cam.id)}
+                            >
+                              {active ? "Exit POV" : "POV"}
+                            </Button>
+                            <IconButton
+                              size={24}
+                              icon={Trash2}
+                              label={`Remove ${cam.name}`}
+                              {...offWhen(editReason)}
+                              onClick={() => {
+                                if (active) setActiveRobotCamId(null);
+                                updateConfig(
+                                  { cameras: (effectiveConfig.cameras ?? []).filter((c) => c.id !== cam.id) },
+                                  `Removed camera ${cam.name}`,
+                                );
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <span className="sim-row-sub">
+                          {cam.body || "Root body"} · FOV {cam.fovy ?? 60}° · [{cam.pos_mm.join(", ")}] mm
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(effectiveConfig.sensors?.length ?? 0) > 0 && (
+                <div className="sim-list" style={{ marginTop: 6 }}>
+                  {effectiveConfig.sensors!.map((sen) => {
+                    const entry = compiled?.sensorMap?.find((m) => m.id === sen.id);
+                    const readings = entry && hud.sensors
+                      ? entry.mjcfNames.flatMap((n) => hud.sensors?.[n] ?? [])
+                      : [];
+                    const formatted = readings.length
+                      ? readings.slice(0, 6).map((v) => v.toFixed(2)).join(", ") + (readings.length > 6 ? " …" : "")
+                      : "—";
+                    return (
+                      <div key={sen.id} className="sim-row-card">
+                        <div className="sim-row-top">
+                          <span className="sim-row-name">{sen.name}</span>
+                          <div className="sim-btn-row" style={{ gap: 4 }}>
+                            <Badge size="sm" tone="neutral">{sen.kind}</Badge>
+                            <IconButton
+                              size={24}
+                              icon={Trash2}
+                              label={`Remove ${sen.name}`}
+                              {...offWhen(editReason)}
+                              onClick={() =>
+                                updateConfig(
+                                  { sensors: (effectiveConfig.sensors ?? []).filter((s) => s.id !== sen.id) },
+                                  `Removed sensor ${sen.name}`,
+                                )
+                              }
+                            />
+                          </div>
+                        </div>
+                        <span className="sim-row-sub num">Live: [{formatted}]</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(effectiveConfig.cameras?.length ?? 0) === 0 && (effectiveConfig.sensors?.length ?? 0) === 0 && (
+                <p className="sim-muted" style={{ margin: "4px 0 0" }}>
+                  Mount cameras (live POV), IMU (accelerometer/gyro), 2D LiDAR, force/torque, or touch sensors.
+                </p>
+              )}
+            </div>
+
+            <div className="sim-section-card">
+              <div className="sim-section-head">
                 <h3 className="sim-section-title">Scene props ({simProps.length})</h3>
                 <Button
                   size="sm"
@@ -2565,6 +3123,10 @@ export function SimStudio({
                       { value: "sphere", label: "Sphere" },
                       { value: "ramp", label: "Ramp" },
                       { value: "table", label: "Table" },
+                      { value: "conveyor", label: "Factory Conveyor" },
+                      { value: "bin", label: "Factory Parts Bin" },
+                      { value: "pallet", label: "Factory Pallet" },
+                      { value: "wall", label: "Factory Safety Wall" },
                     ]}
                   />
                   <span className="sim-field-label">Size X / Y / Z (mm)</span>
@@ -2695,12 +3257,91 @@ export function SimStudio({
 
           {/* -------------------------------- ACTUATORS & TELEMETRY TAB */}
           <TabsContent value="actuators" className="sim-dock-scroll">
-            {compiled?.hasMobileDrive && (
+            {(compiled?.hasMobileDrive || config.drive_config) && (
               <div className="sim-hint-banner">
                 <Gamepad2 size={15} aria-hidden="true" />
-                <span>Mobile drive active: use W/A/S/D or Q/E to drive wheels live.</span>
+                <span>
+                  Keyboard &amp; gamepad drive active: <strong>WASD</strong> / <strong>Arrow keys</strong> (Shift = boost, Alt = slow, P = play/pause, R = reset).
+                </span>
               </div>
             )}
+
+            <div className="sim-section-card">
+              <div className="sim-section-head">
+                <h3 className="sim-section-title">Keyboard &amp; Mobile Drive</h3>
+                {!config.drive_config && (modelMeta?.joints.length ?? 0) >= 2 && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    {...offWhen(editReason)}
+                    onClick={() => {
+                      const rotary = (modelMeta?.joints ?? []).filter((j) => j.kind === "hinge");
+                      const left = rotary.filter((j, idx) => /left|_l\b|\bl_|_fl|_rl|\bfl\b|\brl\b/i.test(j.mateName ?? j.name) || (!/right|_r\b|\br_|_fr|_rr|\bfr\b|\brr\b/i.test(j.mateName ?? j.name) && idx % 2 === 0)).map((j) => j.mateName ?? j.name);
+                      const right = rotary.filter((j) => !left.includes(j.mateName ?? j.name)).map((j) => j.mateName ?? j.name);
+                      updateConfig({
+                        floating_base: true,
+                        drive_config: { kind: "skid_steer", left_wheels: left, right_wheels: right, max_speed: 8, turn_rate: 0.75 },
+                      }, "Enable keyboard mobile drive");
+                    }}
+                  >
+                    Auto-enable WASD drive
+                  </Button>
+                )}
+                {config.drive_config && (
+                  <Button size="sm" variant="ghost" {...offWhen(editReason)} onClick={() => updateConfig({ drive_config: null }, "Disable custom drive")}>
+                    Clear
+                  </Button>
+                )}
+              </div>
+              {config.drive_config ? (
+                <div className="sim-list" style={{ gap: 8 }}>
+                  <div className="sim-row-sub">
+                    <strong>{config.drive_config.kind}</strong> · Left: {config.drive_config.left_wheels.join(", ") || "—"} · Right: {config.drive_config.right_wheels.join(", ") || "—"}
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <Toggle
+                      size="sm"
+                      label="Invert W/S"
+                      checked={!!config.drive_config.invert_forward}
+                      onCheckedChange={(v) => updateConfig({ drive_config: { ...config.drive_config!, invert_forward: v } }, "Invert drive forward")}
+                    />
+                    <Toggle
+                      size="sm"
+                      label="Invert A/D"
+                      checked={!!config.drive_config.invert_turn}
+                      onCheckedChange={(v) => updateConfig({ drive_config: { ...config.drive_config!, invert_turn: v } }, "Invert drive turn")}
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      {...offWhen(editReason)}
+                      onClick={() => updateConfig({
+                        drive_config: {
+                          ...config.drive_config!,
+                          left_wheels: config.drive_config!.right_wheels,
+                          right_wheels: config.drive_config!.left_wheels,
+                        },
+                      }, "Swap left/right wheels")}
+                    >
+                      Swap L/R
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <p className="sim-muted">
+                  Click <strong>Auto-enable WASD drive</strong> (or ask the Assistant) to map wheel joints for W/A/S/D, Arrow keys, and Gamepad driving — or bind custom keys to arm/gripper joints via Assistant.
+                </p>
+              )}
+              {(config.keybindings?.length ?? 0) > 0 && (
+                <div className="sim-list" style={{ marginTop: 8 }}>
+                  {config.keybindings!.map((kb) => (
+                    <div key={kb.id} className="sim-row-sub">
+                      <strong>{kb.positive_key}{kb.negative_key ? ` / ${kb.negative_key}` : ""}</strong> → {kb.label ?? kb.joint} ({kb.action})
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <div className="sim-section-card">
               <div className="sim-section-head">

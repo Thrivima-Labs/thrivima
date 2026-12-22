@@ -73,7 +73,7 @@ import { setAnalysisState } from "../../partstudio/analysis/state";
 import { Markdown } from "../Markdown";
 
 const CaptureAnnotator = lazy(() => import("./CaptureAnnotator"));
-import { isGemini, isPlatform, loadAiSettings, loadBrowserKeys, loadGatewayModels, presetOf, ready, saveAiSettings, saveBrowserKeys, serverLends, visionOf, type AiSettings } from "../settings";
+import { isGemini, isPlatform, loadAiSettings, loadBrowserKeys, loadGatewayModels, PLATFORM_BASE, presetOf, ready, saveAiSettings, saveBrowserKeys, serverLends, visionOf, type AiSettings } from "../settings";
 import { loadServerKeys, type ServerKeys } from "../keyVault";
 import { modelChoices, pickModel, platformChoiceId, type KeyInventory } from "../modelChoices";
 import { importDocument } from "../../import/bus";
@@ -538,6 +538,21 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
   }, [screen, onServer]);
   const serverGemini = useSyncExternalStore(subscribeServerGemini, hasServerGemini, () => false);
   const platform = useSyncExternalStore(subscribePlatform, platformState, platformState);
+  // If the user's team disables custom BYOK or hides Thrivima's default models, switch seamlessly to an allowed team/managed model.
+  useEffect(() => {
+    const models = platform.models;
+    const tp = platform.teamPolicy;
+    if (!models?.length || !tp) return;
+    const def = models.find((m) => m.default) ?? models[0];
+    if (!def) return;
+    const onPlat = isPlatform(settings);
+    const platValid = onPlat && models.some((m) => m.id === settings.model.trim() || m.model === settings.model.trim());
+    if ((tp.allow_member_byok === false && !onPlat) || (onPlat && !platValid)) {
+      const next: AiSettings = { baseUrl: PLATFORM_BASE, model: def.id, apiKey: "" };
+      setSettings(next);
+      saveAiSettings(next);
+    }
+  }, [platform.models, platform.teamPolicy, settings]);
   const tier = platform.allowance?.tier ?? null;
   const prevTier = useRef(tier);
   useEffect(() => {

@@ -110,13 +110,22 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
   const ownGemini = !!voice.apiKey.trim();
   // ElevenLabs hears and speaks: nothing of Gemini's is used for Talk.
   const elevenTalk = canTalk && voice.engine === "eleven" && offerEleven;
-  const geminiReady = ownGemini || serverGemini;
   const plat = useSyncExternalStore(subscribePlatform, platformState, platformState);
   const platModels = plat.models ?? [];
-  const platform = isPlatform(settings);
+  const tp = plat.teamPolicy;
+  const byokBlocked = tp?.allow_member_byok === false;
+  const hasTeamModels = platModels.some((m) => m.source === "team");
+  const effectiveServerGemini = serverGemini || !!tp?.team_voice?.has_gemini_key;
+  const effectiveOwnGemini = !byokBlocked && ownGemini;
+  const geminiReady = effectiveOwnGemini || (effectiveServerGemini && (tp?.show_thrivima_default !== false || !!tp?.team_voice?.has_gemini_key));
+  const platform = byokBlocked || isPlatform(settings);
   const platHit = platform ? platModels.find((m) => m.id === settings.model.trim() || m.model === settings.model.trim()) : undefined;
-  const familyOptions = useMemo(() => (platModels.length > 0 || platform ? [{ value: "platform" as const, label: "Thrivima" }, ...FAMILIES] : FAMILIES), [platModels.length, platform]);
-  const family = familyOf(settings);
+  const managedLabel = hasTeamModels && tp?.show_thrivima_default === false ? (platModels[0]?.org_name || "Team AI") : hasTeamModels ? "Team & Thrivima" : "Thrivima";
+  const familyOptions = useMemo(
+    () => (byokBlocked ? [{ value: "platform" as const, label: managedLabel }] : platModels.length > 0 || platform ? [{ value: "platform" as const, label: managedLabel }, ...FAMILIES] : FAMILIES),
+    [byokBlocked, managedLabel, platModels.length, platform],
+  );
+  const family: Family = byokBlocked ? "platform" : familyOf(settings);
   const preset = presetOf(settings);
   const presets = useMemo(() => presetsOf(family), [family]);
   const pick = (id: string) => {
@@ -138,9 +147,11 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
   // The server's key runs Gemini 4 only (api/gemini.rs): Gemma on Google's API needs the user's own.
   const lent = serverGemini && serverLends(settings);
   const typingSource = platform
-    ? platHit || typingReady
-      ? "Thrivima's keys"
-      : "not available on this plan"
+    ? platHit?.source === "team"
+      ? `${platHit.org_name ? `${platHit.org_name}'s` : "your team's"} key`
+      : platHit || typingReady
+        ? "Thrivima's keys"
+        : "not available on this plan"
     : family === "gemini"
       ? settings.apiKey.trim() || settings.keyOnServer
         ? "its own key"
@@ -171,14 +182,19 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
         onDone();
       }}
     >
+      {byokBlocked && (
+        <p className="ai-hint" role="status">
+          {`AI models and API keys are managed by ${tp?.byok_disabled_by || "your team"}. Contact a team admin to add or change models.`}
+        </p>
+      )}
       <ul className="ai-setup-status" aria-label={phrase("What is set up")}>
         {canTalk && (voice.engine === "eleven" && offerEleven ? (
-          <Status ready={typingReady && eleven} label="Talk" detail={!eleven ? "ElevenLabs voice: needs your ElevenLabs key" : typingReady ? `ElevenLabs voice, ${typingName} builds` : "ElevenLabs voice: needs a typing model to build"} />
+          <Status ready={typingReady && eleven} label="Talk" detail={!eleven ? (byokBlocked ? "ElevenLabs voice: not configured by your team" : "ElevenLabs voice: needs your ElevenLabs key") : typingReady ? `ElevenLabs voice, ${typingName} builds` : "ElevenLabs voice: needs a typing model to build"} />
         ) : (
           <Status
             ready={geminiReady && (voice.engine !== "relay" || typingReady)}
             label="Talk"
-            detail={!geminiReady ? "needs a Gemini key" : `Gemini${voice.engine === "relay" ? ` voice, ${typingName} builds` : ""}, ${ownGemini ? "your key" : "Thrivima's key"}`}
+            detail={!geminiReady ? (byokBlocked ? "Gemini voice: not configured by your team" : "needs a Gemini key") : `Gemini${voice.engine === "relay" ? ` voice, ${typingName} builds` : ""}, ${effectiveOwnGemini ? "your key" : tp?.team_voice?.has_gemini_key ? `${tp.team_voice.org_name}'s key` : "Thrivima's key"}`}
           />
         ))}
         <Status ready={typingReady} label="Typing" detail={typingReady ? `${typingName}, ${typingSource}` : `${typingName}: ${typingSource}`} />
@@ -196,28 +212,37 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
           {elevenTalk && (
             <p className={`ai-hint${typingReady && eleven ? " ai-hint--ok" : " ai-hint--warn"}`} role="status">
               {!eleven
-                ? "ElevenLabs isn't on Thrivima's key on this server: save your own ElevenLabs key below."
+                ? byokBlocked
+                  ? "ElevenLabs is not configured by your team administrator."
+                  : "ElevenLabs isn't on Thrivima's key on this server: save your own ElevenLabs key below."
                 : typingReady
-                  ? `ElevenLabs hears and speaks${elevenUsage?.source === "own" ? " on your key" : " on Thrivima's key"}, and ${typingName} (under Typing) builds.`
+                  ? `ElevenLabs hears and speaks${elevenUsage?.source === "own" ? " on your key" : elevenUsage?.source === "team" ? ` on ${elevenUsage.org_name || "your team"}'s key` : " on Thrivima's key"}, and ${typingName} (under Typing) builds.`
                   : "Choose a typing model below: it does the building."}
             </p>
           )}
-          {elevenTalk && <ElevenSettings voice={voice} onVoice={saveVoice} />}
+          {elevenTalk && <ElevenSettings voice={voice} onVoice={saveVoice} allowOwnKey={!byokBlocked} />}
         </Section>
       )}
 
+      {(!byokBlocked || (canTalk && !elevenTalk)) && (
       <Section
         title={phrase("Google Gemini")}
         hint={
-          <>
-            {elevenTalk
-              ? `For pictures${family === "gemini" ? " and typing" : ""}; Talk doesn't use it with ElevenLabs.`
-              : `One key for ${canTalk ? "talking, typing and pictures" : "typing and pictures"}.`}{" "}
-            It is kept in this browser and sent only to Google.
-            {serverGemini && " Optional here: without one, this server's key is used."}
-          </>
+          byokBlocked ? (
+            <>Voice settings for Gemini Talk (managed on {tp?.team_voice?.has_gemini_key ? `${tp.team_voice.org_name}'s` : "Thrivima's"} server key).</>
+          ) : (
+            <>
+              {elevenTalk
+                ? `For pictures${family === "gemini" ? " and typing" : ""}; Talk doesn't use it with ElevenLabs.`
+                : `One key for ${canTalk ? "talking, typing and pictures" : "typing and pictures"}.`}{" "}
+              It is kept in this browser and sent only to Google.
+              {effectiveServerGemini && " Optional here: without one, this server's key is used."}
+            </>
+          )
         }
       >
+        {!byokBlocked && (
+        <>
         <Field label="Gemini API key">
           <div className="ai-setup-key">
             <Input type="password" value={voice.apiKey} onChange={(e) => saveVoice({ ...voice, apiKey: e.target.value })} placeholder={phrase("Paste your key")} autoComplete="off" spellCheck={false} />
@@ -246,11 +271,14 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
             {phrase("Get a free key at Google AI Studio")} <ExternalLink size={12} {...ICON_STROKE} aria-hidden="true" />
           </a>
         )}
+        </>
+        )}
         {canTalk && !elevenTalk && (
           <Field label="Voice">
             <Select value={voice.voice || "default"} onValueChange={(v) => saveVoice({ ...voice, voice: v === "default" ? "" : v })} options={VOICE_NAMES.map((n) => ({ value: n || "default", label: n || "Model default" }))} />
           </Field>
         )}
+        {!byokBlocked && (
         <Collapsible title={phrase("Advanced")} id="ai.setup.gemini-advanced" defaultOpen={false} className="ai-setup-advanced">
           {canTalk && !elevenTalk && (
             <Field label="Voice model" hint="A Gemini Live model. Change it only if Google renames it.">
@@ -261,22 +289,35 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
             <Input value={voice.imageModel} onChange={(e) => saveVoice({ ...voice, imageModel: e.target.value })} autoComplete="off" spellCheck={false} />
           </Field>
         </Collapsible>
+        )}
       </Section>
+      )}
 
       <Section title={phrase("Typing")} hint="Which model answers what you type in the box below the chat.">
-        <Segmented aria-label={phrase("Typing model family")} value={family} onValueChange={(v) => pickFamily(v as Family)} options={familyOptions} fullWidth />
+        {!byokBlocked && <Segmented aria-label={phrase("Typing model family")} value={family} onValueChange={(v) => pickFamily(v as Family)} options={familyOptions} fullWidth />}
         {platform ? (
           <>
-            {platModels.length > 0 && (
+            {platModels.length > 0 ? (
               <Field label="Model">
                 <Select
                   value={platHit?.id ?? platModels[0].id}
                   onValueChange={(id) => onSettings({ baseUrl: PLATFORM_BASE, model: id, apiKey: "" })}
-                  options={platModels.map((m) => ({ value: m.id, label: m.label }))}
+                  options={platModels.map((m) => ({
+                    value: m.id,
+                    label: m.source === "team" ? `${m.label} (${m.org_name || "Team"})` : `${m.label}${hasTeamModels ? " (Thrivima)" : ""}`,
+                  }))}
                 />
               </Field>
+            ) : (
+              <p className="ai-hint ai-hint--warn">No models are enabled for your team yet. Ask a team admin to add a model in Team settings → AI & Usage.</p>
             )}
-            <p className="ai-hint">Runs on Thrivima&apos;s keys — no API key needed. Pick another provider above to use your own key.</p>
+            <p className="ai-hint">
+              {platHit?.source === "team"
+                ? `Runs on ${platHit.org_name || "your team"}'s server-managed key — no personal API key needed.`
+                : byokBlocked
+                  ? "Runs on server-managed keys — no personal API key needed."
+                  : "Runs on Thrivima's keys — no API key needed. Pick another provider above to use your own key."}
+            </p>
           </>
         ) : (
           <>

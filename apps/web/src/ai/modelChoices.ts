@@ -173,19 +173,26 @@ export function pickModel(s: AiSettings, presetId: string, inv: KeyInventory): {
  * not known.
  */
 export function modelChoices(s: AiSettings, inv: KeyInventory): ModelChoice[] {
+  const byokDisabled = inv.policy?.byok_enabled === false;
   const choice = (id: string, t: AiSettings): ModelChoice => {
     const source = keySourceOf(t, inv);
     const name = shortOf(t, inv);
+    const platModel = isPlatform(t) ? (inv.platform ?? []).find((x) => x.id === t.model.trim() || x.model === t.model.trim()) : undefined;
+    const isTeam = platModel?.source === "team";
+    const sourceLabel = isTeam ? (platModel?.org_name || "Team AI") : SOURCE_LABEL[source];
     const gateway = gatewayOf(t);
-    const sourceSentence = `${gateway ? `through ${gateway}, ` : ""}${SOURCE_SENTENCE[source]}`;
-    return { id, label: `${name} · ${SOURCE_LABEL[source]}`, name, model: t.model.trim(), source, sourceLabel: SOURCE_LABEL[source], sourceSentence };
+    const sourceSentence = isTeam
+      ? `on ${platModel?.org_name ? `${platModel.org_name}'s` : "your team's"} configured AI key`
+      : `${gateway ? `through ${gateway}, ` : ""}${SOURCE_SENTENCE[source]}`;
+    return { id, label: `${name} · ${sourceLabel}`, name, model: t.model.trim(), source, sourceLabel, sourceSentence };
   };
   const current = presetOf(s);
   const out: ModelChoice[] = [];
-  // Thrivima's models first: they need no key. The current one keeps its place even when the plan no longer has it.
+  // Team & Thrivima models first: they need no personal key. The current one keeps its place even when the plan no longer has it.
   const onPlatform = isPlatform(s);
   for (const m of inv.platform ?? []) out.push(choice(platformChoiceId(m.id), { baseUrl: PLATFORM_BASE, model: m.id, apiKey: "" }));
   if (onPlatform && !out.some((c) => c.id === platformChoiceId(s.model.trim()))) out.unshift(choice("current", s));
+  if (byokDisabled && out.length > 0) return out;
   if (current === "custom" && !onPlatform) out.push(choice("current", s));
   for (const p of AI_PRESETS) {
     if (p.id === "custom") continue;
@@ -193,6 +200,7 @@ export function modelChoices(s: AiSettings, inv: KeyInventory): ModelChoice[] {
       out.push(choice(p.id, s));
       continue;
     }
+    if (byokDisabled) continue;
     if (p.id === "ollama") continue;
     const c = choice(p.id, withPreset(s, p.id, inv));
     if (c.source !== "missing" && c.source !== "local") out.push(c);

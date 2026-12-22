@@ -36,6 +36,13 @@ import { findMaterial, MATERIALS } from "./materials";
 import { rigidInverse } from "./importPlan";
 import { jointCouplings } from "./pathDrive";
 import type { Drive } from "./library/drivetrain/kinematics";
+import {
+  generateTerrainGrid,
+  normalizeTerrainConfig,
+  presetMetaOf,
+  writeMuJoCoHfield,
+  type SimTerrainConfig,
+} from "./simTerrain";
 import type { Document, Feature, PartStudio, Tab, Vec3 } from "./types";
 
 // ------------------------------------------------------------------ constants & collections
@@ -65,9 +72,128 @@ const DEFAULT_PRISMATIC_RANGE = 1.0; // m
 
 export type SimCollisionMode = "mesh" | "box" | "auto";
 export type SimUnmatedMode = "auto" | "fixed" | "free";
-export type SimPropShape = "box" | "cylinder" | "sphere" | "ramp" | "table";
+export type SimPropShape = "box" | "cylinder" | "sphere" | "ramp" | "table" | "conveyor" | "bin" | "pallet" | "wall";
 export type SimActuatorMode = "position" | "velocity" | "torque";
 export type SimProgramUnit = "deg" | "mm" | "rad" | "m" | "deg/s" | "mm/s" | "rad/s" | "m/s" | "nm" | "n";
+export type SimDriveKind = "differential" | "skid_steer" | "ackermann" | "mecanum";
+export type SimKeyAction = "velocity" | "position_step" | "toggle";
+export type SimSensorKind =
+  | "accelerometer"
+  | "gyro"
+  | "velocimeter"
+  | "framepos"
+  | "framequat"
+  | "force"
+  | "torque"
+  | "touch"
+  | "rangefinder"
+  | "lidar"
+  | "jointpos"
+  | "jointvel"
+  | "actuatorfrc";
+
+/** Robot-mounted or world-mounted MuJoCo `<camera>` definition. */
+export interface SimCamera {
+  id: string;
+  name: string;
+  /** Target body name, instance name, or `"world"` (default: primary robot root body). */
+  body?: string;
+  /** Local offset in mm on the target body (default `[0, 0, 120]`). */
+  pos_mm: [number, number, number];
+  /** Euler XYZ orientation in degrees (MuJoCo camera looks down local `-Z`, up is `+Y`; default `[90, 0, -90]` looks along `+X` with `+Z` up). */
+  rot_deg?: [number, number, number];
+  /** Vertical field of view in degrees (default `60`). */
+  fovy?: number;
+  /** Optional RGB render resolution `[width, height]` (default `[640, 480]`). */
+  resolution?: [number, number];
+}
+
+/** MuJoCo `<sensor>` definition (IMU, force/torque, touch, rangefinder, 2D LiDAR fan, frame, joint). */
+export interface SimSensor {
+  id: string;
+  name: string;
+  kind: SimSensorKind;
+  /** Target body name, instance name, or `"world"` (default: primary robot root body). */
+  body?: string;
+  /** Target joint/mate name for joint/actuator sensors. */
+  joint?: string;
+  /** Local site offset in mm on target body (default `[0, 0, 0]`). */
+  pos_mm?: [number, number, number];
+  /** Local site Euler XYZ orientation in degrees (for rangefinder/lidar, local `+Z` is the ray axis!). */
+  rot_deg?: [number, number, number];
+  /** For `lidar`: number of rays in the horizontal fan (3..36, default `9`). */
+  rays?: number;
+  /** For `lidar`: total horizontal field-of-view in degrees (10..360, default `120`). */
+  fov_deg?: number;
+}
+
+/** Custom mobile base drive binding on ANY assembly (without rebuilding from stock library parts). */
+export interface SimMobileDriveConfig {
+  kind: SimDriveKind;
+  /** Left-side wheel joint names or mate IDs. */
+  left_wheels: string[];
+  /** Right-side wheel joint names or mate IDs. */
+  right_wheels: string[];
+  /** Optional Ackermann steering hinge joint names or mate IDs. */
+  steer_joints?: string[];
+  /** Maximum wheel angular velocity in rad/s (default 8). */
+  max_speed?: number;
+  /** Turn-rate scale factor 0.1..2.0 (default 0.75) or max steer angle in rad for Ackermann (default 0.5). */
+  turn_rate?: number;
+  /** Invert W/S forward direction (useful when CAD rover faces -Y or -X). */
+  invert_forward?: boolean;
+  /** Invert A/D left-right turn direction. */
+  invert_turn?: boolean;
+}
+
+/** Custom keyboard-to-joint teleoperation binding (arms, grippers, gimbals, lifts, wheels). */
+export interface SimKeyBinding {
+  id: string;
+  /** Joint name or mate ID. */
+  joint: string;
+  /** KeyboardEvent.code (e.g. "KeyI", "ArrowUp", "Space"). */
+  positive_key: string;
+  /** Optional negative/reverse KeyboardEvent.code (e.g. "KeyK", "ArrowDown"). */
+  negative_key?: string;
+  /** "velocity" holds velocity while pressed, "position_step" jogs position target, "toggle" flips between low_value and value. */
+  action: SimKeyAction;
+  /** Target speed (rad/s or m/s), step size per tick (rad or m), or toggle-on value. */
+  value: number;
+  /** Optional toggle-off value (default 0). */
+  low_value?: number;
+  /** Optional UI label (e.g. "Gripper", "Arm Pitch"). */
+  label?: string;
+}
+
+/** Anchor point on a robot body (or `"world"`) for a MuJoCo cable/tendon. */
+export interface SimCableAnchor {
+  /** Target body/instance name, or `"world"` (default `"world"`). */
+  body?: string;
+  /** Local anchor position in mm on target body. */
+  pos_mm: [number, number, number];
+}
+
+/** MuJoCo flexible cable, tether, hose, or spatial tendon (`<tendon><spatial>` or articulated capsule chain). */
+export interface SimCable {
+  id: string;
+  name: string;
+  /** `"tendon"` (fast spatial tendon with slack & elasticity, default) or `"chain"` (physically sagging/colliding capsule chain). */
+  mode?: "tendon" | "chain";
+  /** Ordered anchor points (at least 2). */
+  anchors: SimCableAnchor[];
+  /** Cable outer diameter in mm (default `8`). */
+  diameter_mm?: number;
+  /** Slack multiplier applied to straight-line anchor distance (e.g. `1.15` = 15% slack, default `1.05`). */
+  slack_ratio?: number;
+  /** Elastic stiffness N/m (default `80`). */
+  stiffness?: number;
+  /** Damping N·s/m (default `2`). */
+  damping?: number;
+  /** For `mode: "chain"`: number of physical capsule segments (4..20, default `8`). */
+  segments?: number;
+  /** Hex colour (default `"#1f2937"`). */
+  color?: string;
+}
 
 export interface SimConfig {
   /** ID of the linked Assembly tab. */
@@ -94,6 +220,18 @@ export interface SimConfig {
   unmated_mode?: SimUnmatedMode;
   /** Default simulation duration in seconds (default `4.0`). */
   duration: number;
+  /** Optional custom mobile drive configuration for keyboard & velocity teleop on any assembly. */
+  drive_config?: SimMobileDriveConfig | null;
+  /** Optional custom keyboard-to-joint teleoperation bindings. */
+  keybindings?: SimKeyBinding[];
+  /** Optional interactive MuJoCo heightfield terrain (Mars, Lunar, Hills, Ramps, or imported STL/OBJ/DEM). */
+  terrain?: SimTerrainConfig | null;
+  /** Optional robot-mounted or world cameras (`<camera>` in MJCF + POV switch in Viewport). */
+  cameras?: SimCamera[];
+  /** Optional MuJoCo sensors (`<sensor>` in MJCF + live `sensordata` readout). */
+  sensors?: SimSensor[];
+  /** Optional flexible cables, hoses, and spatial tendons (`<tendon>` or articulated capsule chains). */
+  cables?: SimCable[];
   /**
    * True leaves joints without a program unpowered, so they turn freely when pushed. By default every joint gets a
    * servo that holds its assembly value, which is right for a robot and wrong for a pull-along toy.
@@ -150,6 +288,8 @@ export interface SimProp {
   friction?: [number, number, number];
   /** Hex colour string, e.g. `"#e07a5f"`. */
   color?: string;
+  /** For `shape: "conveyor"`: belt surface velocity along local +X in m/s (default `0.35`). */
+  belt_speed?: number;
 }
 
 export interface SimProgramKeyframe {
@@ -264,6 +404,8 @@ export interface SimRunOutput {
   prop_displacements: SimPropDisplacement[];
   stability: SimStability;
   final_joints: Record<string, number>;
+  /** Final named MuJoCo sensor readings (`sensordata`) at end of run. */
+  final_sensors?: Record<string, number[]>;
   telemetry: SimTelemetry;
   frames?: SimFrame[];
 }
@@ -345,6 +487,152 @@ function vec3Or(v: unknown, fallback: [number, number, number]): [number, number
   return [...fallback];
 }
 
+function normalizeDriveConfig(raw: unknown): SimMobileDriveConfig | null | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== "object") return undefined;
+  const o = raw as Record<string, unknown>;
+  const kind: SimDriveKind =
+    o.kind === "differential" || o.kind === "skid_steer" || o.kind === "ackermann" || o.kind === "mecanum"
+      ? o.kind
+      : "skid_steer";
+  const strList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((s) => s.trim()) : []);
+  const left_wheels = strList(o.left_wheels);
+  const right_wheels = strList(o.right_wheels);
+  if (!left_wheels.length && !right_wheels.length) return null;
+  const steer_joints = strList(o.steer_joints);
+  return {
+    kind,
+    left_wheels,
+    right_wheels,
+    ...(steer_joints.length ? { steer_joints } : {}),
+    max_speed: typeof o.max_speed === "number" && Number.isFinite(o.max_speed) ? clamp(o.max_speed, 0.2, 100) : 8,
+    turn_rate: typeof o.turn_rate === "number" && Number.isFinite(o.turn_rate) ? clamp(o.turn_rate, 0.1, 2.0) : 0.75,
+    invert_forward: Boolean(o.invert_forward),
+    invert_turn: Boolean(o.invert_turn),
+  };
+}
+
+function normalizeKeybindings(raw: unknown): SimKeyBinding[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: SimKeyBinding[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const joint = typeof o.joint === "string" ? o.joint.trim() : "";
+    const positive_key = typeof o.positive_key === "string" ? o.positive_key.trim() : "";
+    if (!joint || !positive_key) continue;
+    const action: SimKeyAction = o.action === "velocity" || o.action === "position_step" || o.action === "toggle" ? o.action : "velocity";
+    const value = typeof o.value === "number" && Number.isFinite(o.value) ? o.value : action === "position_step" ? 0.1 : 3;
+    out.push({
+      id: typeof o.id === "string" && o.id.trim() ? o.id.trim() : `kb_${i + 1}`,
+      joint,
+      positive_key,
+      ...(typeof o.negative_key === "string" && o.negative_key.trim() ? { negative_key: o.negative_key.trim() } : {}),
+      action,
+      value,
+      ...(typeof o.low_value === "number" && Number.isFinite(o.low_value) ? { low_value: o.low_value } : {}),
+      ...(typeof o.label === "string" && o.label.trim() ? { label: o.label.trim() } : {}),
+    });
+  }
+  return out;
+}
+
+const VALID_SENSOR_KINDS = new Set<SimSensorKind>([
+  "accelerometer", "gyro", "velocimeter", "framepos", "framequat",
+  "force", "torque", "touch", "rangefinder", "lidar",
+  "jointpos", "jointvel", "actuatorfrc",
+]);
+
+function normalizeCameras(raw: unknown): SimCamera[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: SimCamera[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const name = typeof o.name === "string" && o.name.trim() ? o.name.trim() : `Camera ${i + 1}`;
+    const id = typeof o.id === "string" && o.id.trim() ? o.id.trim() : `cam_${mjcfName(name, "cam")}_${i + 1}`;
+    const fovy = typeof o.fovy === "number" && Number.isFinite(o.fovy) ? clamp(o.fovy, 10, 150) : 60;
+    const res = Array.isArray(o.resolution) && o.resolution.length >= 2
+      ? ([Math.round(clamp(Number(o.resolution[0]) || 640, 32, 2048)), Math.round(clamp(Number(o.resolution[1]) || 480, 32, 2048))] as [number, number])
+      : undefined;
+    out.push({
+      id,
+      name,
+      ...(typeof o.body === "string" && o.body.trim() ? { body: o.body.trim() } : {}),
+      pos_mm: vec3Or(o.pos_mm, [0, 0, 120]),
+      ...(o.rot_deg ? { rot_deg: vec3Or(o.rot_deg, [90, 0, -90]) } : {}),
+      fovy,
+      ...(res ? { resolution: res } : {}),
+    });
+  }
+  return out;
+}
+
+function normalizeSensors(raw: unknown): SimSensor[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: SimSensor[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const kind = typeof o.kind === "string" && VALID_SENSOR_KINDS.has(o.kind as SimSensorKind) ? (o.kind as SimSensorKind) : "accelerometer";
+    const name = typeof o.name === "string" && o.name.trim() ? o.name.trim() : `${kind}_${i + 1}`;
+    const id = typeof o.id === "string" && o.id.trim() ? o.id.trim() : `sen_${mjcfName(name, "s")}_${i + 1}`;
+    out.push({
+      id,
+      name,
+      kind,
+      ...(typeof o.body === "string" && o.body.trim() ? { body: o.body.trim() } : {}),
+      ...(typeof o.joint === "string" && o.joint.trim() ? { joint: o.joint.trim() } : {}),
+      ...(o.pos_mm ? { pos_mm: vec3Or(o.pos_mm, [0, 0, 0]) } : {}),
+      ...(o.rot_deg ? { rot_deg: vec3Or(o.rot_deg, [0, 0, 0]) } : {}),
+      ...(kind === "lidar" ? {
+        rays: typeof o.rays === "number" && Number.isFinite(o.rays) ? Math.round(clamp(o.rays, 3, 36)) : 9,
+        fov_deg: typeof o.fov_deg === "number" && Number.isFinite(o.fov_deg) ? clamp(o.fov_deg, 10, 360) : 120,
+      } : {}),
+    });
+  }
+  return out;
+}
+
+function normalizeCables(raw: unknown): SimCable[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: SimCable[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const rawAnchors = Array.isArray(o.anchors) ? o.anchors : [];
+    const anchors: SimCableAnchor[] = [];
+    for (const a of rawAnchors) {
+      if (!a || typeof a !== "object") continue;
+      const ao = a as Record<string, unknown>;
+      anchors.push({
+        ...(typeof ao.body === "string" && ao.body.trim() ? { body: ao.body.trim() } : {}),
+        pos_mm: vec3Or(ao.pos_mm, [0, 0, 0]),
+      });
+    }
+    if (anchors.length < 2) continue;
+    const name = typeof o.name === "string" && o.name.trim() ? o.name.trim() : `Cable ${i + 1}`;
+    const id = typeof o.id === "string" && o.id.trim() ? o.id.trim() : `cab_${mjcfName(name, "c")}_${i + 1}`;
+    out.push({
+      id,
+      name,
+      mode: o.mode === "chain" ? "chain" : "tendon",
+      anchors,
+      diameter_mm: typeof o.diameter_mm === "number" && Number.isFinite(o.diameter_mm) ? clamp(o.diameter_mm, 1, 100) : 8,
+      slack_ratio: typeof o.slack_ratio === "number" && Number.isFinite(o.slack_ratio) ? clamp(o.slack_ratio, 0.5, 3.0) : 1.05,
+      stiffness: typeof o.stiffness === "number" && Number.isFinite(o.stiffness) ? clamp(o.stiffness, 0, 50_000) : 80,
+      damping: typeof o.damping === "number" && Number.isFinite(o.damping) ? clamp(o.damping, 0, 500) : 2,
+      ...(o.mode === "chain" ? { segments: typeof o.segments === "number" && Number.isFinite(o.segments) ? Math.round(clamp(o.segments, 4, 20)) : 8 } : {}),
+      color: typeof o.color === "string" && o.color.trim() ? o.color.trim() : "#1f2937",
+    });
+  }
+  return out;
+}
+
 /** Normalize and clamp a partial `SimConfig` over `base` (defaults to `DEFAULT_SIM_CONFIG`). */
 export function normalizeSimConfig(raw?: Partial<SimConfig> | null, base: SimConfig = DEFAULT_SIM_CONFIG): SimConfig {
   const r = raw ?? {};
@@ -359,6 +647,12 @@ export function normalizeSimConfig(raw?: Partial<SimConfig> | null, base: SimCon
       ? r.unmated_mode
       : (base.unmated_mode ?? "auto");
   const ff = vec3Or(r.floor_friction, base.floor_friction);
+  const drive_config = r.drive_config !== undefined ? normalizeDriveConfig(r.drive_config) : base.drive_config;
+  const keybindings = r.keybindings !== undefined ? normalizeKeybindings(r.keybindings) : base.keybindings;
+  const terrain = r.terrain !== undefined ? normalizeTerrainConfig(r.terrain) : base.terrain;
+  const cameras = r.cameras !== undefined ? normalizeCameras(r.cameras) : base.cameras;
+  const sensors = r.sensors !== undefined ? normalizeSensors(r.sensors) : base.sensors;
+  const cables = r.cables !== undefined ? normalizeCables(r.cables) : base.cables;
   return {
     assembly_tab: typeof r.assembly_tab === "string" ? r.assembly_tab : base.assembly_tab,
     gravity: vec3Or(r.gravity, base.gravity),
@@ -372,6 +666,12 @@ export function normalizeSimConfig(raw?: Partial<SimConfig> | null, base: SimCon
     collision_mode: colMode,
     unmated_mode: unmatedMode,
     duration: dur,
+    ...(drive_config !== undefined ? { drive_config } : {}),
+    ...(keybindings !== undefined ? { keybindings } : {}),
+    ...(terrain !== undefined ? { terrain } : {}),
+    ...(cameras !== undefined ? { cameras } : {}),
+    ...(sensors !== undefined ? { sensors } : {}),
+    ...(cables !== undefined ? { cables } : {}),
     // Only written when set, so simulations that never asked for them keep the config they had.
     ...optionalFlag("passive", r.passive ?? base.passive, false),
     ...optionalFlag("self_collision", r.self_collision ?? base.self_collision, true),
@@ -1479,9 +1779,13 @@ const DEFAULT_PROP_COLORS: Record<SimPropShape, string> = {
   sphere: "#e6b450",
   ramp: "#7a9e7e",
   table: "#8d7b68",
+  conveyor: "#3f4b5b",
+  bin: "#2c6e91",
+  pallet: "#b0895a",
+  wall: "#6c7585",
 };
 
-function propGeomSpecs(prop: SimProp): PropGeomSpec[] {
+export function propGeomSpecs(prop: SimProp): PropGeomSpec[] {
   const lx = Math.max(1, Math.abs(prop.size[0]));
   const ly = Math.max(1, Math.abs(prop.size[1]));
   const lz = Math.max(1, Math.abs(prop.size[2]));
@@ -1491,6 +1795,55 @@ function propGeomSpecs(prop: SimProp): PropGeomSpec[] {
   }
   if (prop.shape === "sphere") {
     return [{ suffix: "geom", kind: "sphere", localPosMm: [0, 0, 0], localQuat: [1, 0, 0, 0], sizeMm: [lx, lx, lx] }];
+  }
+  if (prop.shape === "conveyor") {
+    // Factory belt conveyor: top moving belt bed (suffix "belt"), raised side rails, and 4 support legs.
+    const beltThick = Math.min(60, Math.max(20, lz * 0.14));
+    const railH = Math.min(45, Math.max(15, lz * 0.06));
+    const railW = Math.min(25, Math.max(10, ly * 0.05));
+    const legH = Math.max(0, lz - beltThick);
+    const specs: PropGeomSpec[] = [
+      { suffix: "belt", kind: "box", localPosMm: [0, 0, lz - beltThick / 2], localQuat: [1, 0, 0, 0], sizeMm: [lx, Math.max(20, ly - railW * 2), beltThick] },
+      { suffix: "rail_l", kind: "box", localPosMm: [0, ly / 2 - railW / 2, lz + railH / 2 - beltThick * 0.3], localQuat: [1, 0, 0, 0], sizeMm: [lx, railW, railH + beltThick * 0.3] },
+      { suffix: "rail_r", kind: "box", localPosMm: [0, -ly / 2 + railW / 2, lz + railH / 2 - beltThick * 0.3], localQuat: [1, 0, 0, 0], sizeMm: [lx, railW, railH + beltThick * 0.3] },
+    ];
+    if (legH > 10) {
+      const legW = Math.min(45, Math.max(16, ly * 0.08));
+      const ox = Math.max(0, lx / 2 - legW * 1.5);
+      const oy = Math.max(0, ly / 2 - legW * 0.8);
+      for (const [suf, x, y] of [["leg_fl", ox, oy], ["leg_fr", ox, -oy], ["leg_bl", -ox, oy], ["leg_br", -ox, -oy]] as const) {
+        specs.push({ suffix: suf, kind: "box", localPosMm: [x, y, legH / 2], localQuat: [1, 0, 0, 0], sizeMm: [legW, legW, legH] });
+      }
+    }
+    return specs;
+  }
+  if (prop.shape === "bin") {
+    // Open-top hollow industrial tote/bin (floor + 4 walls) so grippers can drop & pick parts inside.
+    const wall = Math.min(20, Math.max(6, Math.min(lx, ly, lz) * 0.08));
+    const sideH = Math.max(1, lz - wall);
+    return [
+      { suffix: "bottom", kind: "box", localPosMm: [0, 0, wall / 2], localQuat: [1, 0, 0, 0], sizeMm: [lx, ly, wall] },
+      { suffix: "wall_px", kind: "box", localPosMm: [lx / 2 - wall / 2, 0, wall + sideH / 2], localQuat: [1, 0, 0, 0], sizeMm: [wall, ly, sideH] },
+      { suffix: "wall_nx", kind: "box", localPosMm: [-lx / 2 + wall / 2, 0, wall + sideH / 2], localQuat: [1, 0, 0, 0], sizeMm: [wall, ly, sideH] },
+      { suffix: "wall_py", kind: "box", localPosMm: [0, ly / 2 - wall / 2, wall + sideH / 2], localQuat: [1, 0, 0, 0], sizeMm: [Math.max(1, lx - wall * 2), wall, sideH] },
+      { suffix: "wall_ny", kind: "box", localPosMm: [0, -ly / 2 + wall / 2, wall + sideH / 2], localQuat: [1, 0, 0, 0], sizeMm: [Math.max(1, lx - wall * 2), wall, sideH] },
+    ];
+  }
+  if (prop.shape === "pallet") {
+    // EUR-style factory pallet: top deck + 3 bottom runners.
+    const deckH = Math.max(12, lz * 0.25);
+    const runH = Math.max(10, lz - deckH);
+    const runW = Math.max(25, ly * 0.12);
+    const oy = Math.max(0, ly / 2 - runW / 2);
+    return [
+      { suffix: "deck", kind: "box", localPosMm: [0, 0, lz - deckH / 2], localQuat: [1, 0, 0, 0], sizeMm: [lx, ly, deckH] },
+      { suffix: "run_l", kind: "box", localPosMm: [0, oy, runH / 2], localQuat: [1, 0, 0, 0], sizeMm: [lx, runW, runH] },
+      { suffix: "run_c", kind: "box", localPosMm: [0, 0, runH / 2], localQuat: [1, 0, 0, 0], sizeMm: [lx, runW, runH] },
+      { suffix: "run_r", kind: "box", localPosMm: [0, -oy, runH / 2], localQuat: [1, 0, 0, 0], sizeMm: [lx, runW, runH] },
+    ];
+  }
+  if (prop.shape === "wall") {
+    return [{ suffix: "wall", kind: "box", localPosMm: [0, 0, lz / 2], localQuat: [1, 0, 0, 0], sizeMm: [lx, ly, lz] }];
   }
   if (prop.shape === "ramp") {
     // Tilted slab whose top surface rises smoothly from (-lx/2, z=0) to (+lx/2, z=lz).
@@ -1548,7 +1901,7 @@ function propGeomSpecs(prop: SimProp): PropGeomSpec[] {
   return [{ suffix: "geom", kind: "box", localPosMm: [0, 0, 0], localQuat: [1, 0, 0, 0], sizeMm: [lx, ly, lz] }];
 }
 
-function propInertial(prop: SimProp): { mass: number; comM: [number, number, number]; diagM2: [number, number, number] } {
+export function propInertial(prop: SimProp): { mass: number; comM: [number, number, number]; diagM2: [number, number, number] } {
   const m = Math.max(SIM_MIN_MASS_KG, prop.mass_kg != null && Number.isFinite(prop.mass_kg) && prop.mass_kg > 0 ? prop.mass_kg : 0.25);
   const lx = Math.max(0.001, Math.abs(prop.size[0]) / 1000);
   const ly = Math.max(0.001, Math.abs(prop.size[1]) / 1000);
@@ -1877,6 +2230,45 @@ export interface SimCompileStats {
   unmatedFixedCount: number;
 }
 
+export interface SimCameraMapEntry {
+  id: string;
+  name: string;
+  mjcfName: string;
+  bodyName: string;
+  posMm: [number, number, number];
+  quat: [number, number, number, number];
+  fovy: number;
+  resolution: [number, number];
+}
+
+export interface SimSensorMapEntry {
+  id: string;
+  name: string;
+  mjcfNames: string[];
+  kind: SimSensorKind;
+  bodyName?: string;
+  jointName?: string;
+}
+
+export interface SimConveyorMapEntry {
+  propId: string;
+  name: string;
+  geomName: string;
+  speedMps: number;
+  dirWorld: [number, number, number];
+}
+
+export interface SimCableMapEntry {
+  id: string;
+  name: string;
+  mjcfName: string;
+  mode: "tendon" | "chain";
+  diameterMm: number;
+  color: string;
+  anchors: { bodyName: string; posMm: [number, number, number] }[];
+  chainBodyNames?: string[];
+}
+
 export interface SimCompileOutput {
   robotXml: string;
   sceneXml: string;
@@ -1890,6 +2282,10 @@ export interface SimCompileOutput {
   bodyMap: SimBodyMapEntry[];
   jointMap: SimJointMapEntry[];
   propMap: SimPropMapEntry[];
+  cameraMap: SimCameraMapEntry[];
+  sensorMap: SimSensorMapEntry[];
+  conveyorMap: SimConveyorMapEntry[];
+  cableMap: SimCableMapEntry[];
   config: SimConfig;
   groundOffsetM: number;
   hasMobileDrive: boolean;
@@ -2223,21 +2619,42 @@ export function compileAssemblyToMjcf(
   const warnings: string[] = [];
   const defaultDensity = options.defaultDensity && options.defaultDensity > 0 ? options.defaultDensity : SIM_DEFAULT_DENSITY_G_CM3;
 
-  // Detect mobile drives from options or assembly collections.
+  // Detect mobile drives from options, assembly collections, custom `drive_config`, or >=2 wheel mates.
   const rawDrives = options.drives ?? (assembly as AssemblyData & { drives?: Record<string, Drive> }).drives;
   const driveList: Drive[] = rawDrives
     ? Array.isArray(rawDrives) ? [...rawDrives] : Object.values(rawDrives)
     : [];
   const liveDrive = driveList.find((d) => d && !d.suppressed);
-  const hasMobileDrive = !!liveDrive;
-
   const baseCfg = normalizeSimConfig(rawConfig);
+  const customDrive = baseCfg.drive_config ?? null;
+  const customWheelKeys = new Set<string>(
+    [...(customDrive?.left_wheels ?? []), ...(customDrive?.right_wheels ?? [])].map((s) => s.trim().toLowerCase()),
+  );
+  const customSteerKeys = new Set<string>(
+    (customDrive?.steer_joints ?? []).map((s) => s.trim().toLowerCase()),
+  );
+  const matchesKeySet = (m: Mate, keys: ReadonlySet<string>): boolean => {
+    if (!keys.size) return false;
+    return (
+      keys.has(m.id.toLowerCase()) ||
+      keys.has(m.name.toLowerCase()) ||
+      keys.has(mjcfName(m.name, "joint").toLowerCase())
+    );
+  };
+  const wheelByMate = new Map((liveDrive?.wheels ?? []).map((w) => [w.mate, w]));
+  const steerByMate = new Map((liveDrive?.wheels ?? []).filter((w) => w.steer_mate).map((w) => [w.steer_mate!, w]));
+  const isWheelMate = (m: Mate): boolean => {
+    if (wheelByMate.has(m.id) || matchesKeySet(m, customWheelKeys)) return true;
+    const isUnlimitedRotary = m.kind === "revolute" && !(m.limits?.some((l) => l.dof === "rz" && l.min != null && l.max != null));
+    return isUnlimitedRotary && /wheel|tire|tyre|roller|drive_wheel|track/i.test(m.name);
+  };
+  const autoWheelMateCount = Object.values(assembly.mates ?? {}).filter((m) => !m.suppressed && isWheelMate(m)).length;
+  const hasMobileDrive = !!liveDrive || !!customDrive || autoWheelMateCount >= 2;
+
   const config: SimConfig = {
     ...baseCfg,
     floating_base: rawConfig.floating_base !== undefined ? Boolean(rawConfig.floating_base) : (baseCfg.floating_base || hasMobileDrive),
   };
-  const wheelByMate = new Map((liveDrive?.wheels ?? []).map((w) => [w.mate, w]));
-  const steerByMate = new Map((liveDrive?.wheels ?? []).filter((w) => w.steer_mate).map((w) => [w.steer_mate!, w]));
 
   // 1. Group live instances into rigid links (rigid groups + fastened-mate fusion + solo instances).
   const { liveInstances, linkOf, linksMap, linkOrder, fastenedMergedCount } = buildRigidLinks(assembly);
@@ -2560,12 +2977,20 @@ export function compileAssemblyToMjcf(
   for (let ci = 0; ci < components.length; ci++) {
     const comp = components[ci];
     const liftMm = ci === 0 ? groundOffsetM * 1000 : 0;
+    const parentEdgeByChild = new Map<string, TreeEdge>();
+    for (const e of comp.edges) parentEdgeByChild.set(e.child, e);
 
     for (const lid of comp.nodes) {
       const link = linksMap.get(lid)!;
       const bName = bodyNameOf.get(lid)!;
       const F = linkFrame.get(lid)!;
       const toLink = invRigid(F);
+      const parentEdge = parentEdgeByChild.get(lid);
+      const isWheelLink =
+        !!parentEdge &&
+        (isWheelMate(parentEdge.joint.mate) ||
+          (parentEdge.joint.mate.kind === "revolute" &&
+            /wheel|tire|tyre|roller/i.test(`${link.name} ${link.instances.map((i) => i.name).join(" ")}`)));
       const localTransforms: Record<string, M16> = {};
       const partInertias: { mass: number; com: [number, number, number]; inertia: readonly number[] }[] = [];
       let primaryRgba: [number, number, number, number] | null = null;
@@ -2575,9 +3000,28 @@ export function compileAssemblyToMjcf(
       const exportVisualGeoms: string[] = [];
       const exportCollisionGeoms: string[] = [];
       const workerCollisionGeoms: string[] = [];
-      let usesCollisionClass = config.collision_mode === "box";
+      let usesCollisionClass = config.collision_mode === "box" || isWheelLink;
       let hadAnyPartGeom = false;
       let colIdx = 0;
+
+      // For wheel links, accumulate exact link-frame radial & axial bounds around the hinge Z axis
+      // so we emit an analytical smooth MuJoCo `<geom type="cylinder"/>` collider (never square boxes!).
+      let wheelMaxR = 0;
+      let wheelMinZ = Infinity;
+      let wheelMaxZ = -Infinity;
+      let wheelSumX = 0;
+      let wheelSumY = 0;
+      let wheelCount = 0;
+      const sampleWheelPt = (xMm: number, yMm: number, zMm: number) => {
+        const xm = xMm / 1000, ym = yMm / 1000, zm = zMm / 1000;
+        const r = Math.hypot(xm, ym);
+        if (r > wheelMaxR) wheelMaxR = r;
+        if (zm < wheelMinZ) wheelMinZ = zm;
+        if (zm > wheelMaxZ) wheelMaxZ = zm;
+        wheelSumX += xm;
+        wheelSumY += ym;
+        wheelCount++;
+      };
 
       for (const inst of link.instances) {
         const localM = mulM(toLink, inst.transform);
@@ -2628,6 +3072,15 @@ export function compileAssemblyToMjcf(
         };
 
         if (pm && triCount > 0) {
+          if (isWheelLink) {
+            const P = pm.positions;
+            const nv = Math.floor(P.length / 3);
+            const stride = Math.max(1, Math.floor(nv / 2000));
+            for (let i = 0; i < nv; i += stride) {
+              const pL = applyM(localM, [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
+              sampleWheelPt(pL[0], pL[1], pL[2]);
+            }
+          }
           // ALWAYS compute exact mass, COM, and 3×3 inertia from the ORIGINAL full-resolution CAD mesh!
           // Cache part-local exact inertia per unique (mesh, density, massOverride) for rigid transforms (O(1) rotation/shift).
           const dKey = meshDedupKey(inst, pm);
@@ -2715,7 +3168,12 @@ export function compileAssemblyToMjcf(
             }
           }
 
-          if (config.collision_mode === "box") {
+          if (isWheelLink) {
+            // Visual stays the detailed CAD wheel mesh; analytical cylinder collider is emitted once below.
+            for (const mn of expMeshNames) {
+              exportVisualGeoms.push(`<geom class="visual" mesh="${attr(mn)}"${gPoseAttr} rgba="${rgbaStr}"/>`);
+            }
+          } else if (config.collision_mode === "box") {
             for (const mn of expMeshNames) {
               exportVisualGeoms.push(`<geom class="visual" mesh="${attr(mn)}"${gPoseAttr} rgba="${rgbaStr}"/>`);
             }
@@ -2744,6 +3202,16 @@ export function compileAssemblyToMjcf(
             }
           }
         } else if (pm?.box) {
+          if (isWheelLink) {
+            for (const x of [pm.box.min[0], pm.box.max[0]]) {
+              for (const y of [pm.box.min[1], pm.box.max[1]]) {
+                for (const z of [pm.box.min[2], pm.box.max[2]]) {
+                  const pL = applyM(localM, [x, y, z]);
+                  sampleWheelPt(pL[0], pL[1], pL[2]);
+                }
+              }
+            }
+          }
           const bi = computeBoxInertia(pm.box, rho, inst.transform, pm.mass_kg);
           partInertias.push({ mass: bi.mass, com: bi.com, inertia: bi.inertia });
           if (bi.clamped) linkClamped = true;
@@ -2751,14 +3219,16 @@ export function compileAssemblyToMjcf(
           if (config.collision_mode === "mesh") {
             warnings.push(`Link "${bName}" has no triangle mesh for mesh collision mode; falling back to box primitives.`);
           }
-          const box = computePartBox();
-          if (box) {
-            const cls = config.collision_mode === "box" ? "collision" : "visual_collision";
-            const gName = config.collision_mode === "box" ? `${bName}_col_${colIdx}` : `${bName}_geom_${colIdx}`;
-            const line = `<geom name="${attr(gName)}" class="${cls}" type="box"${poseAttrs(box.posM, box.quat)} size="${vecStr(box.halfSizeM)}" rgba="${rgbaStr}"/>`;
-            exportCollisionGeoms.push(line);
-            workerCollisionGeoms.push(line);
-            colIdx++;
+          if (!isWheelLink) {
+            const box = computePartBox();
+            if (box) {
+              const cls = config.collision_mode === "box" ? "collision" : "visual_collision";
+              const gName = config.collision_mode === "box" ? `${bName}_col_${colIdx}` : `${bName}_geom_${colIdx}`;
+              const line = `<geom name="${attr(gName)}" class="${cls}" type="box"${poseAttrs(box.posM, box.quat)} size="${vecStr(box.halfSizeM)}" rgba="${rgbaStr}"/>`;
+              exportCollisionGeoms.push(line);
+              workerCollisionGeoms.push(line);
+              colIdx++;
+            }
           }
         } else {
           warnings.push(`Instance "${inst.name}" in link "${bName}" has no mesh or bounding box; placeholder mass/box used.`);
@@ -2771,6 +3241,19 @@ export function compileAssemblyToMjcf(
       if (linkClamped) clampedLinks.push(bName);
 
       const rgbaFallback = vecStr(primaryRgba ?? [0.68, 0.72, 0.78, 1]);
+      // Emit smooth analytical cylinder collider for wheels (aligned to hinge Z axis [0, 0, 1])
+      // with high rubber-like rolling traction so wheels never turn into square blocks!
+      if (isWheelLink && wheelCount > 0 && wheelMaxR > 0.004 && Number.isFinite(wheelMinZ)) {
+        const cx = wheelSumX / wheelCount;
+        const cy = wheelSumY / wheelCount;
+        const cz = (wheelMinZ + wheelMaxZ) * 0.5;
+        const halfW = Math.max(0.002, (wheelMaxZ - wheelMinZ) * 0.5);
+        // When bbox corners were sampled (no mesh), max corner hypot is sqrt(2)*R -> use radius = maxR / sqrt(2) only if pure box.
+        const posM: [number, number, number] = [Math.abs(cx) < wheelMaxR * 0.25 ? cx : 0, Math.abs(cy) < wheelMaxR * 0.25 ? cy : 0, cz];
+        const cylLine = `<geom name="${attr(bName)}_wheel_col" class="collision" type="cylinder"${poseAttrs(posM, [1, 0, 0, 0])} size="${fmt(wheelMaxR)} ${fmt(halfW)}" friction="1.2 0.01 0.002" rgba="${rgbaFallback}"/>`;
+        exportCollisionGeoms.push(cylLine);
+        workerCollisionGeoms.push(cylLine);
+      }
       // Keep clean `${bName}_geom` name when a link has exactly 1 collision geom (matches existing conventions & tests).
       if (exportCollisionGeoms.length === 1 && !usesCollisionClass) {
         exportCollisionGeoms[0] = exportCollisionGeoms[0].replace(`name="${attr(bName)}_geom_0"`, `name="${attr(bName)}_geom"`);
@@ -2876,13 +3359,19 @@ export function compileAssemblyToMjcf(
         let hi = finite(e.joint.limitMax) ? e.joint.limitMax / 1000 : DEFAULT_PRISMATIC_RANGE;
         if (lo > hi) [lo, hi] = [hi, lo];
         range = [lo, hi];
-      } else if (wheelByMate.has(m.id) || steerByMate.has(m.id)) {
+      } else if (wheelByMate.has(m.id) || steerByMate.has(m.id) || matchesKeySet(m, customWheelKeys) || matchesKeySet(m, customSteerKeys)) {
         kind = "continuous";
         const w = wheelByMate.get(m.id);
-        if (w) {
+        if (w || matchesKeySet(m, customWheelKeys)) {
           isWheel = true;
-          if (w.motor?.stall_torque) effort = w.motor.stall_torque;
-          if (w.motor?.no_load_rpm) velocity = (w.motor.no_load_rpm * 2 * Math.PI) / 60;
+          if (w?.motor?.stall_torque) effort = w.motor.stall_torque;
+          if (w?.motor?.no_load_rpm) velocity = (w.motor.no_load_rpm * 2 * Math.PI) / 60;
+          if (customDrive?.max_speed) velocity = Math.max(velocity, customDrive.max_speed);
+        } else if (matchesKeySet(m, customSteerKeys)) {
+          kind = "revolute";
+          const lo = finite(e.joint.limitMin) ? (e.joint.limitMin * Math.PI) / 180 : -0.7;
+          const hi = finite(e.joint.limitMax) ? (e.joint.limitMax * Math.PI) / 180 : 0.7;
+          range = lo <= hi ? [lo, hi] : [hi, lo];
         }
       } else {
         if (m.kind === "cylindrical") {
@@ -2896,7 +3385,7 @@ export function compileAssemblyToMjcf(
           range = [lo, hi];
         } else {
           kind = "continuous";
-          if (config.floating_base && /wheel|drive|tire|tyre|track/i.test(m.name)) {
+          if (config.floating_base && /wheel|drive|tire|tyre|roller|track/i.test(m.name)) {
             isWheel = true;
           }
         }
@@ -3035,7 +3524,258 @@ export function compileAssemblyToMjcf(
     }
   }
 
-  // 8. Emit robot XML body tree in depth-first order (tracking exact MuJoCo qpos order!).
+  // 8. Resolve user-configured cameras & sensors onto target bodies/world before emitting body trees.
+  const primaryRootName = primaryRoot ? bodyNameOf.get(primaryRoot) : undefined;
+  const bodyExtraLines = new Map<string, string[]>(); // bodyName (or "world") -> <camera>/<site> lines
+  const pushBodyExtra = (targetBody: string, line: string) => {
+    const list = bodyExtraLines.get(targetBody) ?? [];
+    list.push(line);
+    bodyExtraLines.set(targetBody, list);
+  };
+  const resolveTargetBodyName = (ref: string | undefined): string => {
+    if (!ref || !ref.trim()) return primaryRootName ?? "world";
+    const t = ref.trim();
+    if (t.toLowerCase() === "world") return "world";
+    const tl = t.toLowerCase();
+    for (const b of bodyMap) {
+      if (b.bodyName === t || b.bodyName.toLowerCase() === tl) return b.bodyName;
+      for (const iid of b.instanceIds) {
+        const inst = assembly.instances[iid];
+        if (iid === t || inst?.name.toLowerCase() === tl) return b.bodyName;
+      }
+    }
+    return primaryRootName ?? "world";
+  };
+
+  const cameraMap: SimCameraMapEntry[] = [];
+  const nameCam = uniqueNamer();
+  for (const cam of config.cameras ?? []) {
+    const camMjcf = nameCam(mjcfName(cam.name, "cam"));
+    const targetBody = resolveTargetBodyName(cam.body);
+    const posM: [number, number, number] = [cam.pos_mm[0] / 1000, cam.pos_mm[1] / 1000, cam.pos_mm[2] / 1000];
+    // Default [90, 0, -90] points MuJoCo's camera (-Z view, +Y up) straight along body +X with +Z up.
+    const quat = eulerXyzDegToQuat(cam.rot_deg ?? [90, 0, -90]);
+    const fovy = cam.fovy ?? 60;
+    const resolution: [number, number] = cam.resolution ?? [640, 480];
+    pushBodyExtra(
+      targetBody,
+      `<camera name="${attr(camMjcf)}" pos="${vecStr(posM)}" quat="${vecStr(quat)}" fovy="${fmt(fovy)}"/>`,
+    );
+    cameraMap.push({
+      id: cam.id,
+      name: cam.name,
+      mjcfName: camMjcf,
+      bodyName: targetBody,
+      posMm: [...cam.pos_mm],
+      quat,
+      fovy,
+      resolution,
+    });
+  }
+
+  const sensorMap: SimSensorMapEntry[] = [];
+  const customSensorLines: string[] = [];
+  const nameSensor = uniqueNamer();
+  const nameSite = uniqueNamer();
+  for (const sen of config.sensors ?? []) {
+    const sMjcf = nameSensor(mjcfName(sen.name, "sensor"));
+    const targetBody = resolveTargetBodyName(sen.body);
+    const posMm: [number, number, number] = sen.pos_mm ?? [0, 0, 0];
+    const posM: [number, number, number] = [posMm[0] / 1000, posMm[1] / 1000, posMm[2] / 1000];
+
+    if (sen.kind === "framepos" || sen.kind === "framequat") {
+      if (targetBody !== "world") {
+        customSensorLines.push(`    <${sen.kind} name="${attr(sMjcf)}" objtype="body" objname="${attr(targetBody)}"/>`);
+        sensorMap.push({ id: sen.id, name: sen.name, mjcfNames: [sMjcf], kind: sen.kind, bodyName: targetBody });
+      }
+    } else if (sen.kind === "jointpos" || sen.kind === "jointvel" || sen.kind === "actuatorfrc") {
+      const targetJ = compiledJoints.find(
+        (j) =>
+          j.mateId === sen.joint ||
+          j.jointName === sen.joint ||
+          j.mateName.toLowerCase() === (sen.joint ?? "").toLowerCase(),
+      );
+      if (targetJ && targetJ.kind !== "fixed") {
+        if (sen.kind === "actuatorfrc") {
+          if (targetJ.actuatorName) {
+            customSensorLines.push(`    <actuatorfrc name="${attr(sMjcf)}" actuator="${attr(targetJ.actuatorName)}"/>`);
+            sensorMap.push({ id: sen.id, name: sen.name, mjcfNames: [sMjcf], kind: sen.kind, jointName: targetJ.jointName });
+          }
+        } else {
+          customSensorLines.push(`    <${sen.kind} name="${attr(sMjcf)}" joint="${attr(targetJ.jointName)}"/>`);
+          sensorMap.push({ id: sen.id, name: sen.name, mjcfNames: [sMjcf], kind: sen.kind, jointName: targetJ.jointName });
+        }
+      }
+    } else if (sen.kind === "lidar") {
+      const rays = Math.round(clamp(sen.rays ?? 9, 3, 36));
+      const fovDeg = clamp(sen.fov_deg ?? 120, 10, 360);
+      const baseRot = sen.rot_deg ?? [0, 0, 0];
+      const rayNames: string[] = [];
+      for (let ri = 0; ri < rays; ri++) {
+        const frac = rays > 1 ? ri / (rays - 1) - 0.5 : 0;
+        const yawDeg = baseRot[2] + frac * fovDeg;
+        // MuJoCo rangefinder shoots along site +Z. Rotate local +Z into the horizontal XY plane along +X rotated by yawDeg.
+        const yawRad = (yawDeg * Math.PI) / 180;
+        const pitchRad = ((baseRot[1] || 0) * Math.PI) / 180;
+        const dx = Math.cos(pitchRad) * Math.cos(yawRad);
+        const dy = Math.cos(pitchRad) * Math.sin(yawRad);
+        const dz = -Math.sin(pitchRad);
+        // Build orthonormal site frame with zaxis = (dx, dy, dz) -> quat from [0,0,1] to d.
+        const siteName = nameSite(`${sMjcf}_r${ri}_site`);
+        const rName = nameSensor(`${sMjcf}_r${ri}`);
+        // Use zaxis attribute (natively supported by MuJoCo <site zaxis="x y z"/>!)
+        pushBodyExtra(
+          targetBody,
+          `<site name="${attr(siteName)}" pos="${vecStr(posM)}" zaxis="${fmt(dx)} ${fmt(dy)} ${fmt(dz)}" size="0.004" rgba="0.1 0.9 0.4 0.5"/>`,
+        );
+        customSensorLines.push(`    <rangefinder name="${attr(rName)}" site="${attr(siteName)}"/>`);
+        rayNames.push(rName);
+      }
+      sensorMap.push({ id: sen.id, name: sen.name, mjcfNames: rayNames, kind: "lidar", bodyName: targetBody });
+    } else {
+      // Site-attached sensors: accelerometer, gyro, velocimeter, force, torque, touch, rangefinder
+      const siteName = nameSite(`${sMjcf}_site`);
+      const rot = sen.rot_deg ?? (sen.kind === "rangefinder" ? [0, 90, 0] : [0, 0, 0]);
+      const quat = eulerXyzDegToQuat(rot);
+      const sizeAttr = sen.kind === "touch" ? `type="sphere" size="0.015"` : `size="0.005"`;
+      pushBodyExtra(
+        targetBody,
+        `<site name="${attr(siteName)}" pos="${vecStr(posM)}" quat="${vecStr(quat)}" ${sizeAttr} rgba="0.2 0.7 1 0.6"/>`,
+      );
+      customSensorLines.push(`    <${sen.kind} name="${attr(sMjcf)}" site="${attr(siteName)}"/>`);
+      sensorMap.push({ id: sen.id, name: sen.name, mjcfNames: [sMjcf], kind: sen.kind, bodyName: targetBody });
+    }
+  }
+
+  // Flexible cables, hoses, and spatial tendons (<tendon><spatial> or articulated capsule chains).
+  const tendonLines: string[] = [];
+  const cableEqualityLines: string[] = [];
+  const cableMap: SimCableMapEntry[] = [];
+  const chainQposInit: number[] = [];
+  const nameCable = uniqueNamer();
+
+  const worldAnchorPosM = (bodyName: string, posMm: [number, number, number]): [number, number, number] => {
+    if (bodyName === "world") return [posMm[0] / 1000, posMm[1] / 1000, posMm[2] / 1000];
+    const b = bodyMap.find((x) => x.bodyName === bodyName);
+    if (!b) return [posMm[0] / 1000, posMm[1] / 1000, posMm[2] / 1000];
+    const wMm = applyM(b.initialFrame, posMm);
+    return [wMm[0] / 1000, wMm[1] / 1000, wMm[2] / 1000 + groundOffsetM];
+  };
+
+  for (const cab of config.cables ?? []) {
+    if (cab.anchors.length < 2) continue;
+    const cMjcf = nameCable(mjcfName(cab.name, "cable"));
+    const mode = cab.mode === "chain" ? "chain" : "tendon";
+    const diaMm = cab.diameter_mm ?? 8;
+    const radM = Math.max(0.001, diaMm / 2000);
+    const rgba = colorToRgba(cab.color, [0.12, 0.16, 0.22, 1]);
+    const resolvedAnchors = cab.anchors.map((a) => ({
+      bodyName: a.body ? resolveTargetBodyName(a.body) : "world",
+      posMm: [...a.pos_mm] as [number, number, number],
+    }));
+
+    if (mode === "tendon") {
+      const siteNames: string[] = [];
+      let totalSpanM = 0;
+      let prevW: [number, number, number] | null = null;
+      for (let ai = 0; ai < resolvedAnchors.length; ai++) {
+        const ra = resolvedAnchors[ai];
+        const sName = nameSite(`${cMjcf}_a${ai}`);
+        const posM: [number, number, number] = [ra.posMm[0] / 1000, ra.posMm[1] / 1000, ra.posMm[2] / 1000];
+        pushBodyExtra(
+          ra.bodyName,
+          `<site name="${attr(sName)}" pos="${vecStr(posM)}" size="${fmt(Math.max(0.003, radM))}" rgba="${vecStr(rgba)}"/>`,
+        );
+        siteNames.push(sName);
+        const w = worldAnchorPosM(ra.bodyName, ra.posMm);
+        if (prevW) totalSpanM += Math.hypot(w[0] - prevW[0], w[1] - prevW[1], w[2] - prevW[2]);
+        prevW = w;
+      }
+      const slackRatio = cab.slack_ratio ?? 1.05;
+      const restLenM = Math.max(0.01, totalSpanM * slackRatio);
+      const stiff = cab.stiffness ?? 80;
+      const damp = cab.damping ?? 2;
+      tendonLines.push(
+        `    <spatial name="${attr(cMjcf)}" width="${fmt(radM)}" stiffness="${fmt(stiff)}" damping="${fmt(damp)}" springlength="0 ${fmt(restLenM)}" rgba="${vecStr(rgba)}">`,
+        ...siteNames.map((sn) => `      <site site="${attr(sn)}"/>`),
+        `    </spatial>`,
+      );
+      customSensorLines.push(`    <tendonpos name="${attr(cMjcf)}_len" tendon="${attr(cMjcf)}"/>`);
+      cableMap.push({
+        id: cab.id,
+        name: cab.name,
+        mjcfName: cMjcf,
+        mode: "tendon",
+        diameterMm: diaMm,
+        color: cab.color ?? "#1f2937",
+        anchors: resolvedAnchors,
+      });
+    } else {
+      // Articulated N-segment physical capsule chain: sags under gravity, bends, and collides!
+      const nSeg = Math.round(clamp(cab.segments ?? 8, 4, 20));
+      const a0 = resolvedAnchors[0];
+      const a1 = resolvedAnchors[resolvedAnchors.length - 1];
+      const p0W = worldAnchorPosM(a0.bodyName, a0.posMm);
+      const p1W = worldAnchorPosM(a1.bodyName, a1.posMm);
+      const dx = p1W[0] - p0W[0];
+      const dy = p1W[1] - p0W[1];
+      const dz = p1W[2] - p0W[2];
+      const straightDist = Math.max(0.02, Math.hypot(dx, dy, dz));
+      const totalLen = straightDist * Math.max(1.0, cab.slack_ratio ?? 1.15);
+      const segLen = totalLen / nSeg;
+      const ux = dx / straightDist, uy = dy / straightDist, uz = dz / straightDist;
+      const segMass = Math.max(0.005, Math.PI * radM * radM * segLen * 1600);
+      const jDamp = Math.max(0.002, (cab.damping ?? 2) * 0.01);
+      const chainBodyNames: string[] = [];
+
+      // Build nested ball-joint capsule chain starting at a0's local frame on a0.bodyName!
+      const a0LocalM: [number, number, number] = [a0.posMm[0] / 1000, a0.posMm[1] / 1000, a0.posMm[2] / 1000];
+      const chainLines: string[] = [];
+      for (let s = 0; s < nSeg; s++) {
+        const bName = `${cMjcf}_seg${s}`;
+        chainBodyNames.push(bName);
+        const pad = "  ".repeat(s);
+        const pos = s === 0 ? a0LocalM : [ux * segLen, uy * segLen, uz * segLen] as [number, number, number];
+        chainLines.push(`${pad}<body name="${attr(bName)}" pos="${vecStr(pos)}">`);
+        chainLines.push(`${pad}  <joint name="${attr(bName)}_ball" type="ball" damping="${fmt(jDamp)}"/>`);
+        // Ball joint adds a unit quaternion [1, 0, 0, 0] to qpos (inserted inside body tree)
+        chainQposInit.push(1, 0, 0, 0);
+        const ix = Math.max(SIM_MIN_INERTIA_KG_M2, (segMass * segLen * segLen) / 12);
+        chainLines.push(`${pad}  <inertial pos="${vecStr([ux * segLen * 0.5, uy * segLen * 0.5, uz * segLen * 0.5])}" mass="${fmt(segMass)}" diaginertia="${fmt(ix)} ${fmt(ix)} ${fmt(ix)}"/>`);
+        chainLines.push(`${pad}  <geom name="${attr(bName)}_cap" type="capsule" fromto="0 0 0 ${vecStr([ux * segLen, uy * segLen, uz * segLen])}" size="${fmt(radM)}" rgba="${vecStr(rgba)}" contype="1" conaffinity="1"/>`);
+      }
+      for (let s = nSeg - 1; s >= 0; s--) {
+        chainLines.push(`${"  ".repeat(s)}</body>`);
+      }
+      // Attach chain onto anchor 0's body (or world)
+      for (const cl of chainLines) pushBodyExtra(a0.bodyName, cl);
+
+      // Connect the chain's tip to anchor 1's body via MuJoCo <equality><connect/>!
+      const tipBody = chainBodyNames[chainBodyNames.length - 1];
+      const anchorOnTip: [number, number, number] = [ux * segLen, uy * segLen, uz * segLen];
+      if (a1.bodyName === "world") {
+        cableEqualityLines.push(
+          `    <connect name="${attr(cMjcf)}_end" body1="${attr(tipBody)}" anchor="${vecStr(anchorOnTip)}"/>`,
+        );
+      } else {
+        cableEqualityLines.push(
+          `    <connect name="${attr(cMjcf)}_end" body1="${attr(tipBody)}" body2="${attr(a1.bodyName)}" anchor="${vecStr(anchorOnTip)}"/>`,
+        );
+      }
+      cableMap.push({
+        id: cab.id,
+        name: cab.name,
+        mjcfName: cMjcf,
+        mode: "chain",
+        diameterMm: diaMm,
+        color: cab.color ?? "#1f2937",
+        anchors: resolvedAnchors,
+        chainBodyNames,
+      });
+    }
+  }
+
+  // Emit robot XML body tree in depth-first order (tracking exact MuJoCo qpos order!).
   const robotQposInit: number[] = [];
   const contactExcludeLines: string[] = [];
 
@@ -3075,6 +3815,7 @@ export function compileAssemblyToMjcf(
     }
     out.push(`${pad}  <inertial pos="${vecStr(cl.comM)}" mass="${fmt(cl.mass)}" fullinertia="${vecStr(cl.fullinertia)}"/>`);
     for (const gl of forWorker ? cl.workerGeomLines : cl.geomLines) out.push(`${pad}  ${gl}`);
+    for (const extra of bodyExtraLines.get(cl.bodyName) ?? []) out.push(`${pad}  ${extra}`);
     for (const line of siteLines.get(linkId) ?? []) out.push(`${pad}  ${line}`);
     for (const childEdge of childEdgesByParent.get(linkId) ?? []) {
       out.push(...emitBodyTree(childEdge.edge.child, depth + 1, childEdge, false, 0, forWorker));
@@ -3091,9 +3832,10 @@ export function compileAssemblyToMjcf(
     workerRobotBodyLines.push(...emitBodyTree(comp.root, 2, null, comp.floating, ci === 0 ? groundOffsetM : 0, true));
   }
 
-  // 9. Build scene props XML & propMap (and track dynamic prop qpos!).
+  // 9. Build scene props XML & propMap (and track dynamic prop qpos & active conveyors!).
   const propBodyLines: string[] = [];
   const propMap: SimPropMapEntry[] = [];
+  const conveyorMap: SimConveyorMapEntry[] = [];
   const propFreeQpos: number[] = [];
   const namePropBody = uniqueNamer();
 
@@ -3127,8 +3869,11 @@ export function compileAssemblyToMjcf(
       } else {
         sizeStr = vecStr([spec.sizeMm[0] / 2000, spec.sizeMm[1] / 2000, spec.sizeMm[2] / 2000]);
       }
+      const isBelt = prop.shape === "conveyor" && spec.suffix === "belt";
+      const beltFric = isBelt ? [0.06, 0.005, 0.0001] : fric;
+      const prioAttr = isBelt ? ` priority="1"` : "";
       propBodyLines.push(
-        `      <geom name="${attr(gName)}" class="prop" type="${spec.kind}"${posAttr}${quatAttr} size="${sizeStr}" friction="${vecStr(fric)}" rgba="${vecStr(rgba)}"/>`,
+        `      <geom name="${attr(gName)}" class="prop" type="${spec.kind}"${posAttr}${quatAttr} size="${sizeStr}"${prioAttr} friction="${vecStr(beltFric)}" rgba="${vecStr(rgba)}"/>`,
       );
     }
     propBodyLines.push(`    </body>`);
@@ -3142,6 +3887,21 @@ export function compileAssemblyToMjcf(
       dynamic: prop.dynamic,
       start_mm: [...prop.pos],
     });
+    if (prop.shape === "conveyor") {
+      const speedMps = typeof prop.belt_speed === "number" && Number.isFinite(prop.belt_speed) ? prop.belt_speed : 0.35;
+      // Rotate local +X by prop's world orientation quaternion.
+      const [qw, qx, qy, qz] = quat;
+      const dx = 1 - 2 * (qy * qy + qz * qz);
+      const dy = 2 * (qx * qy + qw * qz);
+      const dz = 2 * (qx * qz - qw * qy);
+      conveyorMap.push({
+        propId: prop.id,
+        name: prop.name,
+        geomName: `${bodyName}_belt`,
+        speedMps,
+        dirWorld: [dx, dy, dz],
+      });
+    }
 
     bodyMap.push({
       bodyName,
@@ -3157,10 +3917,14 @@ export function compileAssemblyToMjcf(
     });
   }
 
-  // 10. Equalities, sensors, keyframes, and custom drive metadata.
-  const equalityLines = loopLines.concat(compiledJoints
-    .filter((j) => j.mimic)
-    .map((j) => `    <joint joint1="${attr(j.jointName)}" joint2="${attr(j.mimic!.leaderJoint)}" polycoef="${fmt(j.mimic!.offset)} ${fmt(j.mimic!.multiplier)} 0 0 0"/>`));
+  // 10. Equalities, tendons, sensors, keyframes, and custom drive metadata.
+  const equalityLines = [
+    ...loopLines,
+    ...compiledJoints
+      .filter((j) => j.mimic)
+      .map((j) => `    <joint joint1="${attr(j.jointName)}" joint2="${attr(j.mimic!.leaderJoint)}" polycoef="${fmt(j.mimic!.offset)} ${fmt(j.mimic!.multiplier)} 0 0 0"/>`),
+    ...cableEqualityLines,
+  ];
 
   const sensorLines: string[] = [];
   for (const j of compiledJoints) {
@@ -3171,14 +3935,16 @@ export function compileAssemblyToMjcf(
       sensorLines.push(`    <actuatorfrc name="${attr(j.actuatorName)}_frc" actuator="${attr(j.actuatorName)}"/>`);
     }
   }
-  const primaryRootName = primaryRoot ? bodyNameOf.get(primaryRoot) : undefined;
   if (primaryRootName) {
     sensorLines.push(`    <subtreecom name="${attr(primaryRootName)}_com" body="${attr(primaryRootName)}"/>`);
     sensorLines.push(`    <framequat name="${attr(primaryRootName)}_quat" objtype="body" objname="${attr(primaryRootName)}"/>`);
   }
+  sensorLines.push(...customSensorLines);
+  const worldExtraLines = (bodyExtraLines.get("world") ?? []).map((l) => `    ${l}`);
 
-  const robotHasKeyframe = robotQposInit.length > 0 && propFreeQpos.length === 0;
-  const fullQposInit = [...robotQposInit, ...propFreeQpos];
+  const robotHasKeyframe = robotQposInit.length > 0 && propFreeQpos.length === 0 && chainQposInit.length === 0;
+  // Note: chain cables insert ball joints into bodies whose tree order may vary; omit keyframe qpos when chain cables exist so MuJoCo never mismatches nq!
+  const fullQposInit = chainQposInit.length === 0 ? [...robotQposInit, ...propFreeQpos] : [];
   const keyframeBlock = (qpos: number[]) =>
     qpos.length
       ? [
@@ -3227,10 +3993,12 @@ export function compileAssemblyToMjcf(
     ...defaultBlock,
     ...(assetXmlLines.length ? ["  <asset>", ...assetXmlLines, "  </asset>"] : []),
     "  <worldbody>",
+    ...worldExtraLines,
     ...robotBodyLines,
     "  </worldbody>",
     ...(contactExcludeLines.length ? ["  <contact>", ...contactExcludeLines, "  </contact>"] : []),
     ...(equalityLines.length ? ["  <equality>", ...equalityLines, "  </equality>"] : []),
+    ...(tendonLines.length ? ["  <tendon>", ...tendonLines, "  </tendon>"] : []),
     ...(actuatorLines.length ? ["  <actuator>", ...actuatorLines, "  </actuator>"] : []),
     ...(sensorLines.length ? ["  <sensor>", ...sensorLines, "  </sensor>"] : []),
     ...(robotHasKeyframe ? keyframeBlock(robotQposInit) : []),
@@ -3239,19 +4007,46 @@ export function compileAssemblyToMjcf(
     "",
   ].join("\n");
 
-  const floorGeomLine = config.floor
-    ? `    <geom name="floor" type="plane" size="0 0 0.05" friction="${vecStr(config.floor_friction)}" material="groundplane" group="1"/>`
-    : null;
-  const workerFloorGeomLine = config.floor
-    ? `    <geom name="floor" type="plane" size="0 0 0.05" friction="${vecStr(config.floor_friction)}" rgba="0.2 0.22 0.25 1" group="1"/>`
-    : null;
+  // Optional interactive MuJoCo heightfield terrain (Mars, Lunar, Hills, Ramps, or imported STL/OBJ/DEM).
+  let terrainAssetLine: string | null = null;
+  let terrainGeomLine: string | null = null;
+  if (config.terrain) {
+    const tCfg = config.terrain;
+    const grid = generateTerrainGrid(tCfg);
+    const hfieldBytes = writeMuJoCoHfield(grid.nrow, grid.ncol, grid.data);
+    meshFiles["terrain.hfield"] = hfieldBytes;
+    workerMeshFiles["terrain.hfield"] = hfieldBytes;
+    const rx = Math.max(0.25, tCfg.size_x_mm / 2000);
+    const ry = Math.max(0.25, tCfg.size_y_mm / 2000);
+    const zTop = Math.max(0.01, tCfg.max_height_mm / 1000);
+    const zBase = Math.max(0.1, zTop * 0.25);
+    const meta = presetMetaOf(tCfg.preset);
+    const fric = tCfg.friction ?? meta.defaultFriction;
+    const rgba = colorToRgba(tCfg.color ?? meta.defaultColor, [0.72, 0.36, 0.23, 1]);
+    // MuJoCo 4.x resolves <hfield file="..."> relative to meshdir="meshes".
+    terrainAssetLine = `    <hfield name="sim_terrain" file="terrain.hfield" size="${fmt(rx)} ${fmt(ry)} ${fmt(zTop)} ${fmt(zBase)}"/>`;
+    terrainGeomLine = `    <geom name="sim_terrain_geom" type="hfield" hfield="sim_terrain" pos="0 0 ${fmt(-grid.centerZMm / 1000)}" friction="${vecStr(fric)}" rgba="${vecStr(rgba)}" group="1"/>`;
+  }
+
+  const floorGeomLine = terrainGeomLine
+    ? terrainGeomLine
+    : config.floor
+      ? `    <geom name="floor" type="plane" size="0 0 0.05" friction="${vecStr(config.floor_friction)}" material="groundplane" group="1"/>`
+      : null;
+  const workerFloorGeomLine = terrainGeomLine
+    ? terrainGeomLine
+    : config.floor
+      ? `    <geom name="floor" type="plane" size="0 0 0.05" friction="${vecStr(config.floor_friction)}" rgba="0.2 0.22 0.25 1" group="1"/>`
+      : null;
   const sceneVisualAssetLines = [
     `    <texture name="skybox" type="skybox" builtin="gradient" rgb1="0.35 0.4 0.48" rgb2="0.08 0.09 0.11" width="512" height="3072"/>`,
     `    <texture name="groundplane" type="2d" builtin="checker" mark="edge" rgb1="0.2 0.22 0.25" rgb2="0.16 0.18 0.21" markrgb="0.5 0.5 0.5" width="300" height="300"/>`,
     `    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.1"/>`,
+    ...(terrainAssetLine ? [terrainAssetLine] : []),
   ];
+  const runnableAssetLines = [...workerAssetXmlLines, ...(terrainAssetLine ? [terrainAssetLine] : [])];
 
-  // scene.xml (includes robot.xml + lighting + floor + props)
+  // scene.xml (includes robot.xml + lighting + floor/terrain + props)
   const sceneXml = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     xmlComment("Generated by Thrivima Physics Simulation scene. Run with: python -m mujoco.viewer --mjcf scene.xml"),
@@ -3283,14 +4078,16 @@ export function compileAssemblyToMjcf(
     `  <compiler angle="radian" meshdir="meshes" inertiafromgeom="false" autolimits="true"/>`,
     optionLine,
     ...defaultBlock,
-    ...(workerAssetXmlLines.length ? ["  <asset>", ...workerAssetXmlLines, "  </asset>"] : []),
+    ...(runnableAssetLines.length ? ["  <asset>", ...runnableAssetLines, "  </asset>"] : []),
     "  <worldbody>",
     ...(workerFloorGeomLine ? [workerFloorGeomLine] : []),
+    ...worldExtraLines,
     ...workerRobotBodyLines,
     ...propBodyLines,
     "  </worldbody>",
     ...(contactExcludeLines.length ? ["  <contact>", ...contactExcludeLines, "  </contact>"] : []),
     ...(equalityLines.length ? ["  <equality>", ...equalityLines, "  </equality>"] : []),
+    ...(tendonLines.length ? ["  <tendon>", ...tendonLines, "  </tendon>"] : []),
     ...(actuatorLines.length ? ["  <actuator>", ...actuatorLines, "  </actuator>"] : []),
     ...(sensorLines.length ? ["  <sensor>", ...sensorLines, "  </sensor>"] : []),
     ...keyframeBlock(fullQposInit),
@@ -3369,6 +4166,10 @@ export function compileAssemblyToMjcf(
     bodyMap,
     jointMap,
     propMap,
+    cameraMap,
+    sensorMap,
+    conveyorMap,
+    cableMap,
     config,
     groundOffsetM,
     hasMobileDrive,

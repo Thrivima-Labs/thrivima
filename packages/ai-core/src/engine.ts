@@ -10,6 +10,7 @@
 import { formTools } from "./formTools"; // R7-E
 import { mateTools } from "./mateTools";
 import { threadTools } from "./threadTools"; // R8-B
+import { cableTools } from "./cableTools";
 import { buildTreeOutline, treeEfficiencyTools } from "./treeTools";
 import { featureFolders, folderOf } from "./featureFolders";
 import { closestRegionId } from "./regionMatch";
@@ -1199,6 +1200,7 @@ export function createEngine(host: EngineHost, opts: EngineOptions = {}): Engine
   ];
   tools.push(...formTools(catalogTools, host)); // R7-E: add_emboss, spring_properties, whole-sketch ribs
   tools.push(...threadTools(host, commit)); // R8-B: set_thread_representation, get_thread_info
+  tools.push(...cableTools(host, commit)); // 3D wire, cable, harness & hose routing
   // R7-G: calibrate_canvas, view_canvas, trace_canvas (media.ts).
   const media: ToolDef[] = mediaTools(host);
   const all = [...tools, ...catalogTools, ...direct, ...r7c, ...media].filter((t) => !opts.omit?.includes(t.name));

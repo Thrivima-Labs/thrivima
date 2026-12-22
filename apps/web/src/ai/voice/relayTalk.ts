@@ -64,6 +64,7 @@ export class RelayTalk {
     this.setStatus("connecting");
     this.voice = this.open({
       onPartial: (text) => {
+        if (this.status === "working" && !this.held) return;
         this.events.onLive?.({ user: [...(this.heard ?? []), text].join(" "), typed: false, reply: "", steps: [] });
       },
       onTranscript: (text) => (this.heard ? void this.heard.push(text) : this.ask(text, false)),
@@ -111,6 +112,12 @@ export class RelayTalk {
       if (this.heard === heard) this.heard = null;
       this.ask(heard.join(" "), false);
     });
+  }
+
+  /** Stops the current spoken reply immediately without ending the session. */
+  interrupt(): void {
+    if (this.ended) return;
+    this.voice?.interrupt();
   }
 
   /** A typed message in the same conversation: it goes to the Assistant and the reply is spoken. */

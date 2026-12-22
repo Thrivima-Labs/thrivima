@@ -39,10 +39,17 @@ import {
   SIM_MAX_TELEMETRY_SAMPLES,
   SIM_SCENE_THEMES,
   type SimActuatorMode,
+  type SimCable,
+  type SimCableAnchor,
+  type SimCamera,
   type SimCollisionMode,
   type SimCompileOutput,
   type SimConfig,
+  type SimDriveKind,
+  type SimKeyAction,
+  type SimKeyBinding,
   type SimLinkFeedback,
+  type SimMobileDriveConfig,
   type SimPartMesh,
   type SimProgram,
   type SimProgramKeyframe,
@@ -52,14 +59,48 @@ import {
   type SimPropShape,
   type SimRunOutput,
   type SimRunSummary,
+  type SimSensor,
+  type SimSensorKind,
   type SimUnmatedMode,
 } from "./sim";
+import {
+  normalizeTerrainConfig,
+  presetMetaOf,
+  TERRAIN_PRESETS,
+  type SimTerrainPreset,
+} from "./simTerrain";
+import { encodeU8Base64 } from "./simTerrain";
+import { compileAssemblyToUsd } from "./usdExport";
+import { generateRlBundle } from "./rlExport";
 import { freeJoint, guessForward, guessSpinJoint, pushReport, sceneryFor, type ModelExtent } from "./simScene";
 import type { Document, Op, RegenView, Tab } from "./types";
 
 // ------------------------------------------------------------------ host runner contract
 
 export type { SimRunOutput } from "./sim";
+
+export interface SimSessionObs {
+  session_id: string;
+  time: number;
+  steps_taken: number;
+  diverged: boolean;
+  diagnostic?: string;
+  qpos: number[];
+  qvel: number[];
+  ctrl: number[];
+  sensors: Record<string, number[]>;
+  body_poses: Record<string, [number, number, number, number, number, number, number]>;
+  contact_count: number;
+  contacts: { geom_a: string; geom_b: string; force_n: number }[];
+}
+
+export interface SimSessionRandomize {
+  mass_scale?: [number, number];
+  friction_scale?: [number, number];
+  gravity_jitter?: number;
+  qpos_noise?: number;
+  seed?: number;
+}
 
 export interface SimRunner {
   run(
@@ -72,6 +113,23 @@ export interface SimRunner {
     time?: number;
     view?: string;
   }): Promise<{ pngBase64: string; width: number; height: number } | null>;
+  startSession?(input: SimCompileOutput): Promise<{
+    session_id: string;
+    actuators: { index: number; name: string; ctrlrange: [number, number] | null }[];
+    sensors: string[];
+    obs: SimSessionObs;
+  }>;
+  stepSession?(input: {
+    session_id: string;
+    ctrl?: number[];
+    actions?: Record<string, number>;
+    steps?: number;
+  }): Promise<SimSessionObs>;
+  resetSession?(input: {
+    session_id: string;
+    randomize?: SimSessionRandomize;
+  }): Promise<SimSessionObs>;
+  closeSession?(session_id: string): Promise<{ ok: true }>;
 }
 
 export interface SimToolContext extends AsmToolContext {
@@ -86,13 +144,27 @@ export interface SimToolContext extends AsmToolContext {
 export const SIM_TOOL_NAMES = [
   "create_sim",
   "configure_sim",
+  "configure_mobile_drive",
+  "set_sim_keybindings",
+  "set_sim_terrain",
+  "add_sim_camera",
+  "add_sim_sensor",
+  "remove_sim_sensor",
+  "add_sim_cable",
+  "remove_sim_cable",
   "add_sim_prop",
   "remove_sim_prop",
+  "create_factory_cell",
   "set_sim_program",
   "run_physics_sim",
+  "sim_session_start",
+  "sim_step",
+  "sim_reset",
   "read_sim_results",
   "apply_sim_pose",
   "export_mjcf",
+  "export_usd",
+  "export_rl_bundle",
   "capture_sim_view",
   "get_sim_cad_links",
   "sim_tune_cad_variable",
@@ -118,7 +190,7 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
 
-const PROP_SHAPES: readonly SimPropShape[] = ["box", "cylinder", "sphere", "ramp", "table"];
+const PROP_SHAPES: readonly SimPropShape[] = ["box", "cylinder", "sphere", "ramp", "table", "conveyor", "bin", "pallet", "wall"];
 const ACTUATOR_MODES: readonly SimActuatorMode[] = ["position", "velocity", "torque"];
 const PROGRAM_UNITS: readonly SimProgramUnit[] = ["deg", "mm", "rad", "m", "deg/s", "mm/s", "rad/s", "m/s", "nm", "n"];
 const COLLISION_MODES: readonly SimCollisionMode[] = ["auto", "mesh", "box"];
@@ -166,15 +238,16 @@ function resolveJointMate(d: AssemblyData, key: string): { mate?: Mate; error?: 
   };
 }
 
-/** Gather meshes, boxes, materials, densities, and drives for an assembly tab and compile it to MJCF. */
-async function compileAssemblyForSim(
+/** Gather part meshes, solver pose, and drives for an assembly tab. */
+async function gatherSimInputs(
   ctx: SimToolContext,
   asmTab: Tab,
   asmData: AssemblyData,
-  config: SimConfig,
-  props: readonly SimProp[],
-  programs: readonly SimProgram[],
-): Promise<SimCompileOutput> {
+): Promise<{
+  partMeshes: Map<string, SimPartMesh>;
+  solve: import("./assembly").AssemblySolve | null;
+  drives: Record<string, Drive> | undefined;
+}> {
   const doc = ctx.host.doc();
   const bomProps: Record<string, Record<string, unknown>> = {};
   for (const t of Object.values(doc.tabs)) {
@@ -217,7 +290,19 @@ async function compileAssemblyForSim(
   const solveRes = ctx.host.assembly ? ctx.solve(asmData) : { error: "no solver" };
   const solve = "error" in solveRes ? null : solveRes;
   const drives = collectionsOf(asmTab).drives as Record<string, Drive> | undefined;
+  return { partMeshes, solve, drives };
+}
 
+/** Gather meshes, boxes, materials, densities, and drives for an assembly tab and compile it to MJCF. */
+async function compileAssemblyForSim(
+  ctx: SimToolContext,
+  asmTab: Tab,
+  asmData: AssemblyData,
+  config: SimConfig,
+  props: readonly SimProp[],
+  programs: readonly SimProgram[],
+): Promise<SimCompileOutput> {
+  const { partMeshes, solve, drives } = await gatherSimInputs(ctx, asmTab, asmData);
   return compileAssemblyToMjcf(asmData, partMeshes, config, props, programs, {
     robotName: asmTab.name,
     solve,
@@ -484,14 +569,15 @@ export function simTools(ctx: SimToolContext): ToolDef[] {
       parameters: obj({
         tab: SIM_TAB,
         name: str('Prop name, e.g. "Payload Cube", "Workbench", "Ramp 1" (replaces an existing prop with the same name)'),
-        shape: { type: "string", enum: [...PROP_SHAPES], description: "Prop shape: box, cylinder, sphere, ramp, or table" },
-        size: vec3("Full dimensions in mm: [lx, ly, lz] for box/ramp/table; [diameter, diameter, height] for cylinder; [diameter, diameter, diameter] for sphere"),
+        shape: { type: "string", enum: [...PROP_SHAPES], description: "Prop shape: box, cylinder, sphere, ramp, table, conveyor, bin, pallet, or wall" },
+        size: vec3("Full dimensions in mm: [lx, ly, lz] for box/ramp/table/conveyor/bin/pallet/wall; [diameter, diameter, height] for cylinder; [diameter, diameter, diameter] for sphere"),
         pos: vec3("World position [x, y, z] in mm (Z-up)"),
         rot_deg: vec3("Euler XYZ rotation in degrees (default [0, 0, 0])"),
         dynamic: { type: "boolean", description: "True adds a freejoint so the prop moves under gravity and contact (default false)" },
         mass_kg: { type: "number", exclusiveMinimum: 0, description: "Mass in kg for dynamic props (default 0.25)" },
         friction: vec3("MuJoCo friction [sliding, torsional, rolling] (default [0.9, 0.005, 0.0001])"),
         color: str('Hex colour string, e.g. "#e07a5f"'),
+        belt_speed: num("For shape 'conveyor': belt velocity in m/s along local +X (default 0.35)"),
       }, ["shape", "size", "pos"]),
       mutates: true,
       async run(args) {
@@ -523,6 +609,7 @@ export function simTools(ctx: SimToolContext): ToolDef[] {
           ...(typeof args.mass_kg === "number" ? { mass_kg: args.mass_kg } : dynamic ? { mass_kg: 0.25 } : {}),
           ...(Array.isArray(args.friction) ? { friction: args.friction as [number, number, number] } : {}),
           ...(typeof args.color === "string" && args.color.trim() ? { color: args.color.trim() } : {}),
+          ...(typeof args.belt_speed === "number" && Number.isFinite(args.belt_speed) ? { belt_speed: args.belt_speed } : {}),
         };
         return ctx.commit(
           entry(tab.id, SIM_COLLECTIONS.props, id, prop),
@@ -1747,7 +1834,691 @@ export function simTools(ctx: SimToolContext): ToolDef[] {
       },
     },
 
-    // 14. build_play_scene
+    // 14. configure_mobile_drive — attach WASD/Arrow keyboard & velocity drive to ANY custom robot assembly
+    {
+      name: "configure_mobile_drive",
+      mutates: true,
+      description:
+        "Configure keyboard (W/A/S/D & Arrow keys) and velocity driving for ANY custom wheeled robot/rover/UGV assembly in a Simulation tab — no stock mobile base required. Automatically sets wheel joints to velocity actuators, emits smooth round analytical cylinder wheel colliders, and enables floating_base.",
+      parameters: obj(
+        {
+          tab: SIM_TAB,
+          kind: { type: "string", enum: ["differential", "skid_steer", "ackermann", "mecanum"], description: "Drive kinematics (default skid_steer)" },
+          left_wheels: { type: "array", items: str("Left wheel joint/mate name or id"), description: "Left-side wheel joint names or mate IDs" },
+          right_wheels: { type: "array", items: str("Right wheel joint/mate name or id"), description: "Right-side wheel joint names or mate IDs" },
+          steer_joints: { type: "array", items: str("Steering hinge joint/mate name or id"), description: "Optional Ackermann steering hinge joint names or mate IDs" },
+          max_speed: num("Max wheel angular speed in rad/s (default 8)"),
+          turn_rate: num("Turn scale (0.1..2.0, default 0.75) or Ackermann max steer rad (default 0.5)"),
+          invert_forward: { type: "boolean", description: "Invert W/S forward sign (e.g. if rover faces -Y)" },
+          invert_turn: { type: "boolean", description: "Invert A/D turn sign" },
+          clear: { type: "boolean", description: "Set true to clear custom drive_config" },
+        },
+        [],
+      ),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { asmData, config, error } = await linkedAssembly(simTab);
+        if (error || !asmData) return { ok: false, error };
+
+        if (args.clear === true) {
+          const next = normalizeSimConfig({ ...config, drive_config: null });
+          return ctx.commit(entry(simTab.id, SIM_COLLECTIONS.config, "main", next), `Cleared custom mobile drive on ${simTab.name}`, {
+            tab: { id: simTab.id, name: simTab.name },
+            config: next,
+          });
+        }
+
+        const resolveList = (raw: unknown): { ids: string[]; names: string[]; error?: string } => {
+          if (!Array.isArray(raw)) return { ids: [], names: [] };
+          const ids: string[] = [];
+          const names: string[] = [];
+          for (const item of raw) {
+            if (typeof item !== "string" || !item.trim()) continue;
+            const r = resolveJointMate(asmData, item);
+            if (!r.mate) return { ids: [], names: [], error: r.error };
+            ids.push(r.mate.id);
+            names.push(r.mate.name);
+          }
+          return { ids, names };
+        };
+
+        const left = resolveList(args.left_wheels);
+        if (left.error) return { ok: false, error: `left_wheels: ${left.error}` };
+        const right = resolveList(args.right_wheels);
+        if (right.error) return { ok: false, error: `right_wheels: ${right.error}` };
+        const steer = resolveList(args.steer_joints);
+        if (steer.error) return { ok: false, error: `steer_joints: ${steer.error}` };
+        if (!left.ids.length && !right.ids.length) {
+          return { ok: false, error: "Provide at least one wheel joint in left_wheels or right_wheels." };
+        }
+
+        const driveConfig: SimMobileDriveConfig = {
+          kind: (typeof args.kind === "string" ? args.kind : "skid_steer") as SimDriveKind,
+          left_wheels: left.names,
+          right_wheels: right.names,
+          ...(steer.names.length ? { steer_joints: steer.names } : {}),
+          ...(typeof args.max_speed === "number" ? { max_speed: args.max_speed } : {}),
+          ...(typeof args.turn_rate === "number" ? { turn_rate: args.turn_rate } : {}),
+          ...(typeof args.invert_forward === "boolean" ? { invert_forward: args.invert_forward } : {}),
+          ...(typeof args.invert_turn === "boolean" ? { invert_turn: args.invert_turn } : {}),
+        };
+        const next = normalizeSimConfig({ ...config, floating_base: true, drive_config: driveConfig });
+        return ctx.commit(
+          entry(simTab.id, SIM_COLLECTIONS.config, "main", next),
+          `Configured ${driveConfig.kind} keyboard drive on ${simTab.name}`,
+          {
+            tab: { id: simTab.id, name: simTab.name },
+            drive_config: next.drive_config,
+            floating_base: next.floating_base,
+            controls: "Click the Simulation viewport and use W/A/S/D or Arrow keys (Shift = boost, Alt = slow, P = play/pause, R = reset).",
+          },
+        );
+      },
+    },
+
+    // 15. set_sim_keybindings — bind custom keyboard keys to any joint (arms, grippers, masts, gimbals)
+    {
+      name: "set_sim_keybindings",
+      mutates: true,
+      description:
+        "Configure custom keyboard-to-joint teleoperation bindings on a Simulation tab (for robotic arms, grippers, pan/tilt cameras, lifts, or custom joints). Keys use standard KeyboardEvent.code values such as KeyI, KeyK, KeyJ, KeyL, KeyU, KeyO, Space, ArrowUp, ArrowDown.",
+      parameters: obj(
+        {
+          tab: SIM_TAB,
+          bindings: {
+            type: "array",
+            description: "Keybindings list (replaces existing bindings unless merge: true)",
+            items: obj(
+              {
+                id: str("Optional binding id"),
+                joint: str("Joint/mate name or id"),
+                positive_key: str("KeyboardEvent.code to drive positive (e.g. KeyI, Space)"),
+                negative_key: str("Optional KeyboardEvent.code to drive negative (e.g. KeyK)"),
+                action: { type: "string", enum: ["velocity", "position_step", "toggle"], description: "velocity (hold), position_step (jog), or toggle (flip between low_value and value)" },
+                value: num("Speed (rad/s or m/s), step size per tick (rad or m), or toggle-on value"),
+                low_value: num("Optional toggle-off value (default 0)"),
+                label: str("Optional friendly label (e.g. Gripper, Arm Lift)"),
+              },
+              ["joint", "positive_key", "action", "value"],
+            ),
+          },
+          merge: { type: "boolean", description: "If true, merge into existing bindings by id/joint instead of replacing" },
+        },
+        ["bindings"],
+      ),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { asmData, config, error } = await linkedAssembly(simTab);
+        if (error || !asmData) return { ok: false, error };
+
+        const incoming = Array.isArray(args.bindings) ? (args.bindings as Record<string, unknown>[]) : [];
+        const validated: SimKeyBinding[] = [];
+        for (let i = 0; i < incoming.length; i++) {
+          const b = incoming[i];
+          const res = resolveJointMate(asmData, String(b.joint ?? ""));
+          if (!res.mate) return { ok: false, error: `bindings[${i}]: ${res.error}` };
+          validated.push({
+            id: typeof b.id === "string" && b.id.trim() ? b.id.trim() : `kb_${mjcfName(res.mate.name, "j")}_${i + 1}`,
+            joint: res.mate.name,
+            positive_key: String(b.positive_key).trim(),
+            ...(typeof b.negative_key === "string" && b.negative_key.trim() ? { negative_key: b.negative_key.trim() } : {}),
+            action: (b.action === "velocity" || b.action === "position_step" || b.action === "toggle" ? b.action : "position_step") as SimKeyAction,
+            value: Number(b.value),
+            ...(typeof b.low_value === "number" ? { low_value: b.low_value } : {}),
+            ...(typeof b.label === "string" && b.label.trim() ? { label: b.label.trim() } : {}),
+          });
+        }
+        const merged = args.merge === true
+          ? [
+              ...(config.keybindings ?? []).filter((ex) => !validated.some((v) => v.id === ex.id || v.joint === ex.joint)),
+              ...validated,
+            ]
+          : validated;
+        const next = normalizeSimConfig({ ...config, keybindings: merged });
+        return ctx.commit(
+          entry(simTab.id, SIM_COLLECTIONS.config, "main", next),
+          `Updated ${merged.length} keyboard binding${merged.length === 1 ? "" : "s"} on ${simTab.name}`,
+          { tab: { id: simTab.id, name: simTab.name }, keybindings: next.keybindings ?? [] },
+        );
+      },
+    },
+
+    // 16. set_sim_terrain — configure interactive MuJoCo heightfield terrain (Mars, Lunar, Hills, Ramps, custom DEM)
+    {
+      name: "set_sim_terrain",
+      mutates: true,
+      description:
+        "Attach an interactive MuJoCo <hfield> terrain to a Simulation tab so wheels, legs, and robots physically interact with craters, dunes, slopes, rocks, or custom heightmaps. Supports presets ('mars', 'lunar', 'hills', 'bumpy_track', 'ramps') and custom base64 heightmaps. Optionally applies planetary gravity (Mars -3.721 m/s², Moon -1.62 m/s²). Pass clear: true to return to a flat floor.",
+      parameters: obj({
+        tab: SIM_TAB,
+        preset: {
+          type: "string",
+          enum: ["mars", "lunar", "hills", "bumpy_track", "ramps", "custom"],
+          description: "Terrain preset ('mars', 'lunar', 'hills', 'bumpy_track', 'ramps', or 'custom')",
+        },
+        size_x_mm: num("Terrain X span in mm (default 20000 = 20 m)"),
+        size_y_mm: num("Terrain Y span in mm (default 20000 = 20 m)"),
+        max_height_mm: num("Maximum vertical relief in mm (default depends on preset, e.g. 650 for Mars)"),
+        grid: num("Heightfield grid resolution per side 16..128 (default 64)"),
+        seed: num("Deterministic procedural seed (default 42)"),
+        friction: vec3("Contact friction [sliding, torsional, rolling]"),
+        color: str("Hex colour string, e.g. '#b85d3b'"),
+        apply_gravity: { type: "boolean", description: "Apply the preset's planetary gravity (default true; e.g. Mars -3.721 m/s², Moon -1.62 m/s²)" },
+        heights_u8_b64: str("For preset 'custom': base64-encoded Uint8Array (grid*grid, row-major 0..255)"),
+        source_name: str("Optional source filename label for custom terrain"),
+        clear: { type: "boolean", description: "Remove terrain and return to flat floor" },
+      }),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { config } = readSimTab(simTab);
+
+        if (args.clear === true) {
+          const next = normalizeSimConfig({ ...config, terrain: null, floor: true });
+          return ctx.commit(entry(simTab.id, SIM_COLLECTIONS.config, "main", next), `Cleared terrain on ${simTab.name}`, {
+            tab: { id: simTab.id, name: simTab.name },
+            terrain: null,
+            gravity: next.gravity,
+          });
+        }
+
+        const preset = (typeof args.preset === "string" ? args.preset : "mars") as SimTerrainPreset;
+        const meta = presetMetaOf(preset);
+        const terrain = normalizeTerrainConfig({
+          preset,
+          size_x_mm: args.size_x_mm ?? 20_000,
+          size_y_mm: args.size_y_mm ?? 20_000,
+          max_height_mm: args.max_height_mm ?? meta.defaultMaxHeightMm,
+          grid: args.grid ?? 64,
+          seed: args.seed ?? 42,
+          friction: args.friction ?? meta.defaultFriction,
+          color: args.color ?? meta.defaultColor,
+          heights_u8_b64: args.heights_u8_b64,
+          source_name: args.source_name,
+        });
+        const applyGravity = args.apply_gravity !== false && preset !== "custom";
+        const gravity: [number, number, number] = applyGravity ? [0, 0, meta.defaultGravityZ] : config.gravity;
+        const next = normalizeSimConfig({ ...config, terrain, gravity, floor: true });
+        return ctx.commit(
+          entry(simTab.id, SIM_COLLECTIONS.config, "main", next),
+          `Set ${meta.label} terrain on ${simTab.name}`,
+          {
+            tab: { id: simTab.id, name: simTab.name },
+            terrain: next.terrain,
+            gravity: next.gravity,
+            available_presets: TERRAIN_PRESETS.map((p) => p.preset),
+          },
+        );
+      },
+    },
+
+    // 17. add_sim_camera — attach a MuJoCo <camera> to a robot link or world
+    {
+      name: "add_sim_camera",
+      mutates: true,
+      description:
+        "Add or update a MuJoCo <camera> mounted on a robot body (e.g. rover mast, wrist, chassis) or in the world. Cameras are compiled into MJCF and OpenUSD and can be selected live as POV views in the Simulation viewport.",
+      parameters: obj(
+        {
+          tab: SIM_TAB,
+          id: str("Optional camera id to update"),
+          name: str("Camera name (e.g. 'Front Mast Cam', 'Wrist RGB')"),
+          body: str("Body or instance name to mount onto, or 'world' (default: primary robot root body)"),
+          pos_mm: vec3("Local position [x, y, z] in mm on the target body (default [0, 0, 120])"),
+          rot_deg: vec3("Euler XYZ orientation in degrees (default [90, 0, -90] looks along +X with +Z up)"),
+          fovy: num("Vertical field of view in degrees (default 60)"),
+          resolution: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "Optional [width, height] pixels (default [640, 480])" },
+        },
+        ["name"],
+      ),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { config } = readSimTab(simTab);
+        const name = String(args.name).trim();
+        const id = typeof args.id === "string" && args.id.trim() ? args.id.trim() : `cam_${mjcfName(name, "cam")}`;
+        const cam: SimCamera = {
+          id,
+          name,
+          ...(typeof args.body === "string" && args.body.trim() ? { body: args.body.trim() } : {}),
+          pos_mm: Array.isArray(args.pos_mm) && args.pos_mm.length === 3 ? (args.pos_mm as [number, number, number]) : [0, 0, 120],
+          ...(Array.isArray(args.rot_deg) && args.rot_deg.length === 3 ? { rot_deg: args.rot_deg as [number, number, number] } : {}),
+          ...(typeof args.fovy === "number" ? { fovy: args.fovy } : {}),
+          ...(Array.isArray(args.resolution) && args.resolution.length === 2 ? { resolution: args.resolution as [number, number] } : {}),
+        };
+        const list = [...(config.cameras ?? []).filter((c) => c.id !== id && c.name.toLowerCase() !== name.toLowerCase()), cam];
+        const next = normalizeSimConfig({ ...config, cameras: list });
+        return ctx.commit(entry(simTab.id, SIM_COLLECTIONS.config, "main", next), `Added camera ${name} on ${simTab.name}`, {
+          tab: { id: simTab.id, name: simTab.name },
+          camera: next.cameras?.find((c) => c.id === id) ?? cam,
+          cameras: next.cameras ?? [],
+        });
+      },
+    },
+
+    // 18. add_sim_sensor — attach MuJoCo <sensor> (IMU, force/torque, touch, rangefinder, 2D LiDAR fan, frame, joint)
+    {
+      name: "add_sim_sensor",
+      mutates: true,
+      description:
+        "Add or update a MuJoCo <sensor> on a robot body or joint: accelerometer, gyro, velocimeter, framepos, framequat, force, torque, touch, rangefinder (laser distance), lidar (2D multi-ray fan), jointpos, jointvel, or actuatorfrc. Sensor data streams live in SimStudio and returns in run_physics_sim / sim_step.",
+      parameters: obj(
+        {
+          tab: SIM_TAB,
+          id: str("Optional sensor id to update"),
+          name: str("Sensor name (e.g. 'Chassis IMU', 'Front LiDAR', 'Gripper Touch')"),
+          kind: {
+            type: "string",
+            enum: [
+              "accelerometer", "gyro", "velocimeter", "framepos", "framequat",
+              "force", "torque", "touch", "rangefinder", "lidar",
+              "jointpos", "jointvel", "actuatorfrc",
+            ],
+            description: "MuJoCo sensor type",
+          },
+          body: str("Body or instance name to attach the sensor site onto (default: primary robot root body)"),
+          joint: str("Joint/mate name for jointpos, jointvel, or actuatorfrc sensors"),
+          pos_mm: vec3("Local site position [x, y, z] in mm on the target body"),
+          rot_deg: vec3("Local site Euler XYZ orientation in degrees"),
+          rays: num("For lidar: number of rays in the 2D fan (3..36, default 9)"),
+          fov_deg: num("For lidar: horizontal field of view in degrees (10..360, default 120)"),
+        },
+        ["name", "kind"],
+      ),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { config } = readSimTab(simTab);
+        const name = String(args.name).trim();
+        const kind = String(args.kind) as SimSensorKind;
+        const id = typeof args.id === "string" && args.id.trim() ? args.id.trim() : `sen_${mjcfName(name, "s")}`;
+        const sen: SimSensor = {
+          id,
+          name,
+          kind,
+          ...(typeof args.body === "string" && args.body.trim() ? { body: args.body.trim() } : {}),
+          ...(typeof args.joint === "string" && args.joint.trim() ? { joint: args.joint.trim() } : {}),
+          ...(Array.isArray(args.pos_mm) && args.pos_mm.length === 3 ? { pos_mm: args.pos_mm as [number, number, number] } : {}),
+          ...(Array.isArray(args.rot_deg) && args.rot_deg.length === 3 ? { rot_deg: args.rot_deg as [number, number, number] } : {}),
+          ...(typeof args.rays === "number" ? { rays: args.rays } : {}),
+          ...(typeof args.fov_deg === "number" ? { fov_deg: args.fov_deg } : {}),
+        };
+        const list = [...(config.sensors ?? []).filter((s) => s.id !== id && s.name.toLowerCase() !== name.toLowerCase()), sen];
+        const next = normalizeSimConfig({ ...config, sensors: list });
+        return ctx.commit(entry(simTab.id, SIM_COLLECTIONS.config, "main", next), `Added ${kind} sensor ${name} on ${simTab.name}`, {
+          tab: { id: simTab.id, name: simTab.name },
+          sensor: next.sensors?.find((s) => s.id === id) ?? sen,
+          sensors: next.sensors ?? [],
+        });
+      },
+    },
+
+    // 19. remove_sim_sensor — remove a configured sensor or camera by id or name
+    {
+      name: "remove_sim_sensor",
+      mutates: true,
+      description: "Remove a configured sensor or camera from a Simulation tab by id or name.",
+      parameters: obj(
+        {
+          tab: SIM_TAB,
+          target: str("Sensor or camera id or name to remove"),
+          kind: { type: "string", enum: ["sensor", "camera", "any"], description: "Restrict removal to 'sensor', 'camera', or 'any' (default)" },
+        },
+        ["target"],
+      ),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { config } = readSimTab(simTab);
+        const key = String(args.target).trim().toLowerCase();
+        const k = args.kind ?? "any";
+        const prevS = config.sensors ?? [];
+        const prevC = config.cameras ?? [];
+        const sensors = k === "camera" ? prevS : prevS.filter((s) => s.id.toLowerCase() !== key && s.name.toLowerCase() !== key);
+        const cameras = k === "sensor" ? prevC : prevC.filter((c) => c.id.toLowerCase() !== key && c.name.toLowerCase() !== key);
+        if (sensors.length === prevS.length && cameras.length === prevC.length) {
+          return { ok: false, error: `No sensor or camera matching ${show(args.target)} on ${simTab.name}.` };
+        }
+        const next = normalizeSimConfig({ ...config, sensors, cameras });
+        return ctx.commit(entry(simTab.id, SIM_COLLECTIONS.config, "main", next), `Removed ${args.target} from ${simTab.name}`, {
+          tab: { id: simTab.id, name: simTab.name },
+          sensors: next.sensors ?? [],
+          cameras: next.cameras ?? [],
+        });
+      },
+    },
+
+    // 20. export_usd — export OpenUSD (.usda / .usdz) with UsdPhysics & ArticulationRoot for NVIDIA Isaac Sim / Isaac Lab
+    {
+      name: "export_usd",
+      mutates: false,
+      description:
+        "Compile a Simulation tab (robot articulation, rigid bodies, mass/inertia, joints, drives, cameras, scene props, and heightfield terrain) into standards-compliant OpenUSD (.usda or 64-byte-aligned .usdz) ready for NVIDIA Isaac Sim, Isaac Lab, and Omniverse.",
+      parameters: obj({
+        tab: SIM_TAB,
+        format: { type: "string", enum: ["usda", "usdz"], description: "Return format: 'usda' (ASCII text, default) or 'usdz' (base64 64-byte-aligned package)" },
+        include_content: { type: "boolean", description: "Include full .usda text or base64 .usdz payload in response (default true)" },
+      }),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { asmTab, asmData, config, error } = await linkedAssembly(simTab);
+        if (error || !asmTab || !asmData) return { ok: false, error };
+        const { props, programs } = readSimTab(simTab);
+
+        const { partMeshes, solve, drives } = await gatherSimInputs(ctx, asmTab, asmData);
+        const usd = compileAssemblyToUsd(asmData, partMeshes, config, props, programs, {
+          robotName: asmTab.name,
+          solve: solve ?? undefined,
+          drives,
+        });
+        const format = args.format === "usdz" ? "usdz" : "usda";
+        const includeContent = args.include_content !== false;
+        return {
+          ok: true,
+          tab: { id: simTab.id, name: simTab.name },
+          format,
+          filename: `${usd.stem}.${format}`,
+          stats: usd.stats,
+          ...(includeContent && format === "usda" ? { usda: usd.usda } : {}),
+          ...(includeContent && format === "usdz" ? { usdz_base64: encodeU8Base64(usd.usdz) } : {}),
+        };
+      },
+    },
+
+    // 21. create_factory_cell — 1-call industrial pick-and-place workcell preset (conveyor, bin, pallet, workpieces)
+    {
+      name: "create_factory_cell",
+      mutates: true,
+      description:
+        "Populate a Simulation tab with a ready-to-run industrial factory cell: motorized infeed conveyor belt (with real tangential belt physics), hollow outfeed parts bin, EUR pallet, worktable, and dynamic workpieces.",
+      parameters: obj({
+        tab: SIM_TAB,
+        belt_speed: num("Conveyor belt speed in m/s along +X (default 0.35)"),
+        workpiece_count: num("Number of dynamic workpiece boxes placed on the conveyor (1..6, default 3)"),
+        clear_existing_props: { type: "boolean", description: "Remove existing props first (default false)" },
+      }),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { props: existingProps } = readSimTab(simTab);
+        const beltSpeed = typeof args.belt_speed === "number" && Number.isFinite(args.belt_speed) ? args.belt_speed : 0.35;
+        const wpCount = Math.max(1, Math.min(6, Math.round(typeof args.workpiece_count === "number" ? args.workpiece_count : 3)));
+        const ops: Op[] = [];
+        if (args.clear_existing_props === true) {
+          for (const p of existingProps) {
+            ops.push(entry(simTab.id, SIM_COLLECTIONS.props, p.id, null));
+          }
+        }
+        const factoryProps: SimProp[] = [
+          { id: "fc_conveyor", name: "Infeed Conveyor", shape: "conveyor", size: [1600, 420, 650], pos: [-300, 520, 0], dynamic: false, belt_speed: beltSpeed, color: "#3f4b5b" },
+          { id: "fc_bin", name: "Outfeed Bin", shape: "bin", size: [420, 340, 220], pos: [520, -420, 0], dynamic: false, color: "#2c6e91" },
+          { id: "fc_pallet", name: "Staging Pallet", shape: "pallet", size: [800, 600, 140], pos: [-650, -520, 0], dynamic: false, color: "#b0895a" },
+          { id: "fc_wall_back", name: "Cell Guard Wall", shape: "wall", size: [2600, 60, 1400], pos: [0, 950, 0], dynamic: false, color: "#5c6675" },
+        ];
+        for (let i = 0; i < wpCount; i++) {
+          factoryProps.push({
+            id: `fc_part_${i + 1}`,
+            name: `Workpiece ${i + 1}`,
+            shape: "box",
+            size: [80, 80, 80],
+            pos: [-850 + i * 260, 520, 650 + 42],
+            dynamic: true,
+            mass_kg: 0.35,
+            color: i % 2 === 0 ? "#e07a5f" : "#e6b450",
+          });
+        }
+        for (const p of factoryProps) {
+          ops.push(entry(simTab.id, SIM_COLLECTIONS.props, p.id, p));
+        }
+        return ctx.commit(batch(ops), `Created factory cell on ${simTab.name}`, {
+          tab: { id: simTab.id, name: simTab.name },
+          props_added: factoryProps.map((p) => ({ id: p.id, name: p.name, shape: p.shape, dynamic: p.dynamic })),
+          belt_speed_mps: beltSpeed,
+        });
+      },
+    },
+
+    // 22. export_rl_bundle — generate Gymnasium + Stable-Baselines3 PPO + JAX MJX RL experiment files
+    {
+      name: "export_rl_bundle",
+      mutates: false,
+      description:
+        "Generate a complete Reinforcement Learning (RL) experiment bundle for a Simulation tab: Gymnasium Env (`env.py` with domain randomization), Stable-Baselines3 PPO trainer (`train_ppo.py`), GPU-parallel MuJoCo MJX/JAX starter (`train_mjx.py`), `README.md`, and MJCF model.",
+      parameters: obj({
+        tab: SIM_TAB,
+        task_hint: { type: "string", enum: ["locomotion", "manipulation"], description: "Reward template focus ('locomotion' or 'manipulation'; auto-detected if omitted)" },
+        include_files: { type: "boolean", description: "Include generated Python/Markdown file contents in response (default true)" },
+      }),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { asmTab, asmData, config, error } = await linkedAssembly(simTab);
+        if (error || !asmTab || !asmData) return { ok: false, error };
+        const { props, programs } = readSimTab(simTab);
+        const compiled = await compileAssemblyForSim(ctx, asmTab, asmData, config, props, programs);
+        const bundle = generateRlBundle(compiled, {
+          robotName: asmTab.name,
+          taskHint: typeof args.task_hint === "string" ? args.task_hint : undefined,
+        });
+        return {
+          ok: true,
+          tab: { id: simTab.id, name: simTab.name },
+          stem: bundle.stem,
+          summary: bundle.summary,
+          files: Object.keys(bundle.textFiles),
+          mesh_count: Object.keys(bundle.binaryFiles).length,
+          ...(args.include_files !== false
+            ? {
+                env_py: bundle.textFiles["env.py"],
+                train_ppo_py: bundle.textFiles["train_ppo.py"],
+                train_mjx_py: bundle.textFiles["train_mjx.py"],
+                readme_md: bundle.textFiles["README.md"],
+              }
+            : {}),
+        };
+      },
+    },
+
+    // 23. sim_session_start — start a stateful closed-loop MuJoCo RL / control session
+    {
+      name: "sim_session_start",
+      mutates: false,
+      description:
+        "Start a live stateful MuJoCo physics session for closed-loop control, RL policy evaluation, or interactive stepping via `sim_step` and `sim_reset`. Returns `session_id`, actuator metadata, sensor names, and initial observation.",
+      parameters: obj({
+        tab: SIM_TAB,
+      }),
+      async run(args) {
+        if (!ctx.host.simRunner?.startSession) {
+          return { ok: false, error: "Stateful simulation sessions are not enabled on this host (available via the Thrivima MCP server)." };
+        }
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { asmTab, asmData, config, error } = await linkedAssembly(simTab);
+        if (error || !asmTab || !asmData) return { ok: false, error };
+        const { props, programs } = readSimTab(simTab);
+        const compiled = await compileAssemblyForSim(ctx, asmTab, asmData, config, props, programs);
+        const started = await ctx.host.simRunner.startSession(compiled);
+        return { ok: true, tab: { id: simTab.id, name: simTab.name }, ...started };
+      },
+    },
+
+    // 24. sim_step — step a live MuJoCo session with actuator commands and return observation
+    {
+      name: "sim_step",
+      mutates: false,
+      description:
+        "Step a live MuJoCo session started by `sim_session_start`. Provide either `ctrl` (full actuator vector) or `actions` (named `{ actuator_or_joint: value }` map) and `steps` (default 10). Returns updated `qpos`, `qvel`, named `sensors`, `body_poses`, and contacts.",
+      parameters: obj(
+        {
+          session_id: str("Session ID returned by sim_session_start"),
+          ctrl: { type: "array", items: { type: "number" }, description: "Full actuator control vector (SI)" },
+          actions: { type: "object", additionalProperties: { type: "number" }, description: "Named actuator or joint -> control value map" },
+          steps: num("Number of MuJoCo physics substeps to execute (1..1000, default 10)"),
+        },
+        ["session_id"],
+      ),
+      async run(args) {
+        if (!ctx.host.simRunner?.stepSession) {
+          return { ok: false, error: "Stateful simulation stepping is not enabled on this host." };
+        }
+        const obs = await ctx.host.simRunner.stepSession({
+          session_id: String(args.session_id),
+          ...(Array.isArray(args.ctrl) ? { ctrl: args.ctrl as number[] } : {}),
+          ...(args.actions && typeof args.actions === "object" ? { actions: args.actions as Record<string, number> } : {}),
+          ...(typeof args.steps === "number" ? { steps: args.steps } : {}),
+        });
+        return { ok: true, ...obs };
+      },
+    },
+
+    // 25. sim_reset — reset a live MuJoCo session with optional domain randomization
+    {
+      name: "sim_reset",
+      mutates: false,
+      description:
+        "Reset a live MuJoCo session to keyframe 0, optionally applying RL domain randomization (`mass_scale`, `friction_scale`, `gravity_jitter`, `qpos_noise`, `seed`). Pass `close: true` to free the session.",
+      parameters: obj(
+        {
+          session_id: str("Session ID returned by sim_session_start"),
+          mass_scale: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "Optional [min, max] body mass multiplier (e.g. [0.85, 1.15])" },
+          friction_scale: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "Optional [min, max] geom friction multiplier (e.g. [0.75, 1.25])" },
+          gravity_jitter: num("Optional +/- m/s^2 gravity perturbation"),
+          qpos_noise: num("Optional Gaussian/uniform initial qpos jitter magnitude"),
+          seed: num("Optional deterministic RNG seed"),
+          close: { type: "boolean", description: "Close and free this session instead of resetting" },
+        },
+        ["session_id"],
+      ),
+      async run(args) {
+        if (args.close === true) {
+          if (!ctx.host.simRunner?.closeSession) return { ok: false, error: "Stateful sessions unavailable." };
+          await ctx.host.simRunner.closeSession(String(args.session_id));
+          return { ok: true, session_id: String(args.session_id), closed: true };
+        }
+        if (!ctx.host.simRunner?.resetSession) {
+          return { ok: false, error: "Stateful simulation reset is not enabled on this host." };
+        }
+        const randomize: SimSessionRandomize = {};
+        if (Array.isArray(args.mass_scale) && args.mass_scale.length === 2) randomize.mass_scale = [Number(args.mass_scale[0]), Number(args.mass_scale[1])];
+        if (Array.isArray(args.friction_scale) && args.friction_scale.length === 2) randomize.friction_scale = [Number(args.friction_scale[0]), Number(args.friction_scale[1])];
+        if (typeof args.gravity_jitter === "number") randomize.gravity_jitter = args.gravity_jitter;
+        if (typeof args.qpos_noise === "number") randomize.qpos_noise = args.qpos_noise;
+        if (typeof args.seed === "number") randomize.seed = args.seed;
+        const hasRand = Object.keys(randomize).length > 0;
+        const obs = await ctx.host.simRunner.resetSession({
+          session_id: String(args.session_id),
+          ...(hasRand ? { randomize } : {}),
+        });
+        return { ok: true, randomized: hasRand, ...obs };
+      },
+    },
+
+    // 26. add_sim_cable — add a flexible MuJoCo cable/hose/tendon (<tendon><spatial> or physical capsule chain)
+    {
+      name: "add_sim_cable",
+      mutates: true,
+      description:
+        "Add a flexible cable, wire harness, tether, or hose to a MuJoCo Simulation tab. Supports 'tendon' mode (fast elastic/slack spatial tendon between robot bodies or world anchors) and 'chain' mode (multi-segment articulated capsule chain that physically sags under gravity, swings, and collides).",
+      parameters: obj(
+        {
+          tab: SIM_TAB,
+          id: str("Optional cable id to update"),
+          name: str("Cable name (e.g. 'Power Tether', 'Arm Umbilical Hose')"),
+          mode: { type: "string", enum: ["tendon", "chain"], description: "'tendon' (default) or 'chain' (sagging physical capsule segments)" },
+          anchors: {
+            type: "array",
+            minItems: 2,
+            description: "Ordered anchor points on robot bodies or 'world'",
+            items: obj(
+              {
+                body: str("Body or instance name, or 'world' (default 'world')"),
+                pos_mm: vec3("Local anchor coordinates [x, y, z] in mm"),
+              },
+              ["pos_mm"],
+            ),
+          },
+          diameter_mm: num("Cable outer diameter in mm (default 8)"),
+          slack_ratio: num("Rest length / straight-line distance multiplier (default 1.05 for tendon, 1.15 for chain)"),
+          stiffness: num("Elastic stiffness N/m (default 80)"),
+          damping: num("Damping N·s/m (default 2)"),
+          segments: num("For mode 'chain': number of capsule segments 4..20 (default 8)"),
+          color: str("Hex colour (default '#1f2937')"),
+        },
+        ["name", "anchors"],
+      ),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { config } = readSimTab(simTab);
+        const name = String(args.name).trim();
+        const id = typeof args.id === "string" && args.id.trim() ? args.id.trim() : `cab_${mjcfName(name, "c")}`;
+        const anchors = (args.anchors as SimCableAnchor[]).map((a) => ({
+          ...(a.body ? { body: String(a.body).trim() } : {}),
+          pos_mm: [Number(a.pos_mm[0]), Number(a.pos_mm[1]), Number(a.pos_mm[2])] as [number, number, number],
+        }));
+        const cab: SimCable = {
+          id,
+          name,
+          mode: args.mode === "chain" ? "chain" : "tendon",
+          anchors,
+          ...(typeof args.diameter_mm === "number" ? { diameter_mm: args.diameter_mm } : {}),
+          ...(typeof args.slack_ratio === "number" ? { slack_ratio: args.slack_ratio } : {}),
+          ...(typeof args.stiffness === "number" ? { stiffness: args.stiffness } : {}),
+          ...(typeof args.damping === "number" ? { damping: args.damping } : {}),
+          ...(typeof args.segments === "number" ? { segments: args.segments } : {}),
+          ...(typeof args.color === "string" && args.color.trim() ? { color: args.color.trim() } : {}),
+        };
+        const list = [...(config.cables ?? []).filter((c) => c.id !== id && c.name.toLowerCase() !== name.toLowerCase()), cab];
+        const next = normalizeSimConfig({ ...config, cables: list });
+        return ctx.commit(entry(simTab.id, SIM_COLLECTIONS.config, "main", next), `Added ${cab.mode} cable ${name} on ${simTab.name}`, {
+          tab: { id: simTab.id, name: simTab.name },
+          cable: next.cables?.find((c) => c.id === id) ?? cab,
+          cables: next.cables ?? [],
+        });
+      },
+    },
+
+    // 27. remove_sim_cable — remove a simulation cable/tendon by id or name
+    {
+      name: "remove_sim_cable",
+      mutates: true,
+      description: "Remove a flexible cable or spatial tendon from a Simulation tab by id or name.",
+      parameters: obj({ tab: SIM_TAB, target: str("Cable id or name to remove") }, ["target"]),
+      async run(args) {
+        const found = findSimTab(args.tab);
+        if (!found.tab) return { ok: false, error: found.error };
+        const simTab = found.tab;
+        const { config } = readSimTab(simTab);
+        const key = String(args.target).trim().toLowerCase();
+        const prev = config.cables ?? [];
+        const cables = prev.filter((c) => c.id.toLowerCase() !== key && c.name.toLowerCase() !== key);
+        if (cables.length === prev.length) {
+          return { ok: false, error: `No cable matching ${show(args.target)} on ${simTab.name}.` };
+        }
+        const next = normalizeSimConfig({ ...config, cables });
+        return ctx.commit(entry(simTab.id, SIM_COLLECTIONS.config, "main", next), `Removed cable ${args.target} from ${simTab.name}`, {
+          tab: { id: simTab.id, name: simTab.name },
+          cables: next.cables ?? [],
+        });
+      },
+    },
+
+    // 28. build_play_scene
     {
       name: "build_play_scene",
       description:

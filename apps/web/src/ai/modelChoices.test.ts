@@ -132,4 +132,22 @@ describe("model choices beside Send", () => {
       expect(pickModel(at("openrouter", { model: "x-ai/grok-5", apiKey: "k" }), "openrouter", inv).settings.model).toBe("x-ai/grok-5");
     });
   });
+
+  it("shows team-configured models and hides personal BYOK presets when team disables custom AI", () => {
+    const teamModels = [
+      { id: "om_1", model: "gpt-5.4", label: "Acme GPT-5.4", provider: "openai", provider_label: "Acme OpenAI", family: "", free: false, default: true, source: "team" as const, org_id: "org1", org_name: "Acme CAD" },
+    ];
+    const choices = modelChoices(at("deepseek", { apiKey: "sk-personal" }), {
+      ...none,
+      account: [saved("openai", "https://api.openai.com/v1")],
+      policy: { byok_enabled: false, disabled_by: "Acme CAD", allowlists: [] },
+      platform: teamModels,
+    });
+    expect(choices).toHaveLength(1);
+    expect(choices[0]).toMatchObject({
+      id: "platform:om_1",
+      name: "Acme GPT-5.4",
+      sourceLabel: "Acme CAD",
+    });
+  });
 });

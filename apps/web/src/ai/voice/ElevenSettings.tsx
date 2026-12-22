@@ -18,13 +18,14 @@ export const ELEVEN_KEYS_URL = "https://elevenlabs.io/app/settings/api-keys";
 export function usageLine(u: ElevenUsage | null): string | null {
   if (!u) return null;
   if (u.source === "own") return `On your own ElevenLabs key (••••${u.own_key?.last4 || "…"}): no daily limit here; ElevenLabs bills you.`;
+  if (u.source === "team") return `On ${u.org_name ? `${u.org_name}'s` : "your team's"} ElevenLabs key (managed by your team administrator).`;
   if (u.source === "none") return null;
   if (u.budget_s <= 0) return "Your plan has no ElevenLabs minutes on Thrivima's key. Add your own key below.";
   if (u.remaining_s <= 0) return `Today's ${minutesText(u.budget_s)} on Thrivima's key are used up; they come back at midnight (India time).`;
   return `${minutesText(u.remaining_s)} of ${minutesText(u.budget_s)} left today on Thrivima's key (listening and speaking both count).`;
 }
 
-export function ElevenSettings({ voice, onVoice }: { voice: VoiceSettings; onVoice: (v: VoiceSettings) => void }) {
+export function ElevenSettings({ voice, onVoice, allowOwnKey = true }: { voice: VoiceSettings; onVoice: (v: VoiceSettings) => void; allowOwnKey?: boolean }) {
   const usage = useSyncExternalStore(subscribeServerGemini, currentElevenUsage, () => null);
   const known = ELEVEN_VOICES.some((v) => v.id === voice.elevenVoice);
   const [other, setOther] = useState(!known);
@@ -106,7 +107,7 @@ export function ElevenSettings({ voice, onVoice }: { voice: VoiceSettings; onVoi
           {line}
         </p>
       )}
-      {signedIn && (
+      {signedIn && allowOwnKey && (
         <Field label="Your ElevenLabs key" hint={usage?.own_key ? undefined : "Optional. Saved to your account and used only on Thrivima's server, never sent to this browser again. No daily limit; ElevenLabs bills you."}>
           {usage?.own_key ? (
             <div className="ai-setup-key">
@@ -130,7 +131,7 @@ export function ElevenSettings({ voice, onVoice }: { voice: VoiceSettings; onVoi
           {state.text}
         </p>
       )}
-      {signedIn && !usage?.own_key && (
+      {signedIn && allowOwnKey && !usage?.own_key && (
         <a className="ai-setup-link" href={ELEVEN_KEYS_URL} target="_blank" rel="noreferrer">
           {phrase("Get a key at ElevenLabs")}
         </a>

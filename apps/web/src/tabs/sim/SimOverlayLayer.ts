@@ -9,6 +9,8 @@
  * Chrome only: never raycast, excluded from AO, uses theme tokens (no raw hexes).
  */
 import * as THREE from "three";
+import type { SimCableMapEntry } from "@graphicad/ai-core/src/sim";
+import { buildTerrainThreeData, type SimTerrainConfig } from "@graphicad/ai-core/src/simTerrain";
 import type { SimWsExtraGeom } from "../../doc/session";
 import { viewportPalette } from "../../viewport/theme";
 import type { OverlayContext } from "../../viewport/types";
@@ -27,6 +29,8 @@ interface ContactArrowObj {
 export class SimOverlayLayer {
   private readonly root = new THREE.Group();
   private readonly floorGroup = new THREE.Group();
+  private readonly terrainGroup = new THREE.Group();
+  private readonly cablesGroup = new THREE.Group();
   private readonly contactsGroup = new THREE.Group();
   private readonly comGroup = new THREE.Group();
   private readonly perturbGroup = new THREE.Group();
@@ -35,6 +39,9 @@ export class SimOverlayLayer {
   private theme: "dark" | "light";
   private floorGrid: THREE.LineSegments | null = null;
   private floorPlane: THREE.Mesh | null = null;
+  private terrainMesh: THREE.Mesh | null = null;
+  private hasTerrain = false;
+  private floorRequested = true;
 
   private readonly shaftGeo = new THREE.CylinderGeometry(1.1, 1.1, 1, 8);
   private readonly coneGeo = new THREE.ConeGeometry(3.2, 8.5, 10);
@@ -147,7 +154,7 @@ export class SimOverlayLayer {
     this.perturbGroup.visible = false;
 
     this.buildFloor(theme);
-    this.root.add(this.floorGroup, this.contactsGroup, this.comGroup, this.perturbGroup, this.extraGroup);
+    this.root.add(this.floorGroup, this.terrainGroup, this.cablesGroup, this.contactsGroup, this.comGroup, this.perturbGroup, this.extraGroup);
     ctx.scene.add(this.root);
   }
 
@@ -161,6 +168,11 @@ export class SimOverlayLayer {
   }
 
   private buildFloor(theme: "dark" | "light"): void {
+    if (this.terrainMesh) {
+      this.terrainMesh.geometry.dispose();
+      (this.terrainMesh.material as THREE.Material).dispose();
+      this.terrainMesh = null;
+    }
     if (this.floorGrid) {
       this.floorGroup.remove(this.floorGrid);
       this.floorGrid.geometry.dispose();
@@ -236,8 +248,105 @@ export class SimOverlayLayer {
   }
 
   setFloorVisible(visible: boolean): void {
-    if (this.floorGroup.visible === visible) return;
-    this.floorGroup.visible = visible;
+    this.floorRequested = visible;
+    const showFlat = visible && !this.hasTerrain;
+    if (this.floorGroup.visible !== showFlat) {
+      this.floorGroup.visible = showFlat;
+      this.ctx.render();
+    }
+  }
+
+  /** Render an interactive MuJoCo heightfield terrain 1:1 with the physics collider (mm, Z-up). */
+  setTerrain(cfg: SimTerrainConfig | null | undefined): void {
+    if (this.terrainMesh) {
+      this.terrainGroup.remove(this.terrainMesh);
+      this.terrainMesh.geometry.dispose();
+      (this.terrainMesh.material as THREE.Material).dispose();
+      this.terrainMesh = null;
+    }
+    this.hasTerrain = Boolean(cfg);
+    this.floorGroup.visible = this.floorRequested && !this.hasTerrain;
+    if (!cfg) {
+      this.ctx.render();
+      return;
+    }
+    const td = buildTerrainThreeData(cfg);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(td.positions, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(td.colors, 3));
+    geo.setIndex(new THREE.BufferAttribute(td.indices, 1));
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+    this.terrainMesh = this.prep(new THREE.Mesh(geo, mat));
+    this.terrainMesh.receiveShadow = true;
+    this.terrainGroup.add(this.terrainMesh);
+    this.ctx.render();
+  }
+
+  /** Render live 3D curved tubes for MuJoCo spatial tendons & articulated cable chains (mm, Z-up). */
+  updateCables(
+    cableMap: readonly SimCableMapEntry[] | undefined,
+    bodyPoses: Float32Array | null,
+    bodyNames: readonly string[],
+  ): void {
+    while (this.cablesGroup.children.length > 0) {
+      const child = this.cablesGroup.children[0];
+      this.cablesGroup.remove(child);
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        const m = child.material;
+        if (Array.isArray(m)) m.forEach((x) => x.dispose());
+        else m.dispose();
+      }
+    }
+    if (!cableMap?.length || !bodyPoses?.length) return;
+
+    const worldPt = (bodyName: string, localMm: readonly [number, number, number]): THREE.Vector3 => {
+      const v = new THREE.Vector3(localMm[0], localMm[1], localMm[2]);
+      if (bodyName === "world") return v;
+      const idx = bodyNames.indexOf(bodyName);
+      if (idx < 0 || idx * 7 + 6 >= bodyPoses.length) return v;
+      const o = idx * 7;
+      const q = new THREE.Quaternion(bodyPoses[o + 4], bodyPoses[o + 5], bodyPoses[o + 6], bodyPoses[o + 3]);
+      v.applyQuaternion(q);
+      v.x += bodyPoses[o] * 1000;
+      v.y += bodyPoses[o + 1] * 1000;
+      v.z += bodyPoses[o + 2] * 1000;
+      return v;
+    };
+
+    for (const cab of cableMap) {
+      const pts: THREE.Vector3[] = [];
+      if (cab.mode === "chain" && cab.chainBodyNames?.length) {
+        pts.push(worldPt(cab.anchors[0].bodyName, cab.anchors[0].posMm));
+        for (const bn of cab.chainBodyNames) {
+          const idx = bodyNames.indexOf(bn);
+          if (idx >= 0 && idx * 7 + 2 < bodyPoses.length) {
+            pts.push(new THREE.Vector3(bodyPoses[idx * 7] * 1000, bodyPoses[idx * 7 + 1] * 1000, bodyPoses[idx * 7 + 2] * 1000));
+          }
+        }
+        const last = cab.anchors[cab.anchors.length - 1];
+        pts.push(worldPt(last.bodyName, last.posMm));
+      } else {
+        for (const a of cab.anchors) pts.push(worldPt(a.bodyName, a.posMm));
+      }
+      if (pts.length < 2) continue;
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const radius = Math.max(1.5, cab.diameterMm * 0.5);
+      const geo = new THREE.TubeGeometry(curve, Math.max(12, pts.length * 6), radius, 8, false);
+      const mat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(cab.color || "#1f2937"),
+        roughness: 0.65,
+        metalness: 0.1,
+      });
+      const mesh = this.prep(new THREE.Mesh(geo, mat));
+      this.cablesGroup.add(mesh);
+    }
     this.ctx.render();
   }
 
@@ -429,8 +538,14 @@ export class SimOverlayLayer {
 
   dispose(): void {
     this.updateExtraGeoms(null);
+    this.updateCables(undefined, null, []);
     for (const a of this.arrowPool) a.mat.dispose();
     this.arrowPool = [];
+    if (this.terrainMesh) {
+      this.terrainMesh.geometry.dispose();
+      (this.terrainMesh.material as THREE.Material).dispose();
+      this.terrainMesh = null;
+    }
     if (this.floorGrid) {
       this.floorGrid.geometry.dispose();
       (this.floorGrid.material as THREE.Material).dispose();

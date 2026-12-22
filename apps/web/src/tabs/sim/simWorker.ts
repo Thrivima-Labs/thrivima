@@ -79,6 +79,8 @@ export interface SimLiveFrame {
   ctrl: Float32Array;
   com: [number, number, number];
   contacts: SimLiveContact[];
+  /** Named MuJoCo `sensordata` readings mapped from `model.sensor_adr` / `model.sensor_dim`. */
+  sensors?: Record<string, number[]>;
   simTime: number;
   rtf: number;
   playing: boolean;
@@ -163,6 +165,7 @@ let contactForceBuf: DoubleBuffer | null = null;
 
 let bodyNames: string[] = [];
 let geomNames: string[] = [];
+let sensorDefs: { name: string; adr: number; dim: number }[] = [];
 let primaryRobotBodyId = 1;
 let compiledJointMap: SimJointMapEntry[] = [];
 let compiledPropMap: SimPropMapEntry[] = [];
@@ -446,6 +449,22 @@ function readComM(): [number, number, number] {
   return [sc[0] || 0, sc[1] || 0, sc[2] || 0];
 }
 
+function extractSensors(): Record<string, number[]> {
+  if (!data || sensorDefs.length === 0) return {};
+  const sd = data.sensordata as Float64Array | undefined;
+  if (!sd || sd.length === 0) return {};
+  const out: Record<string, number[]> = {};
+  for (const s of sensorDefs) {
+    const vals: number[] = [];
+    for (let k = 0; k < s.dim; k++) {
+      const v = sd[s.adr + k];
+      vals.push(Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : 0);
+    }
+    out[s.name] = vals;
+  }
+  return out;
+}
+
 function packFrame(): { frame: SimLiveFrame; transfer: Transferable[] } {
   if (!model || !data) {
     const empty = new Float32Array(0);
@@ -497,6 +516,7 @@ function packFrame(): { frame: SimLiveFrame; transfer: Transferable[] } {
     ctrl,
     com: readComM(),
     contacts: extractContacts(),
+    sensors: extractSensors(),
     simTime: data.time,
     rtf,
     playing,
@@ -577,6 +597,17 @@ function buildModelMeta(mod: MainModule, m: MjModel): SimModelMeta {
   const objGeom = enumVal(mod.mjtObj.mjOBJ_GEOM);
   const objJoint = enumVal(mod.mjtObj.mjOBJ_JOINT);
   const objAct = enumVal(mod.mjtObj.mjOBJ_ACTUATOR);
+  const objSensor = enumVal(mod.mjtObj.mjOBJ_SENSOR);
+
+  const sDefs: { name: string; adr: number; dim: number }[] = [];
+  const nsensor = typeof m.nsensor === "number" ? m.nsensor : 0;
+  const sAdr = m.sensor_adr as Int32Array | undefined;
+  const sDim = m.sensor_dim as Int32Array | undefined;
+  for (let i = 0; i < nsensor; i++) {
+    const sName = mod.mj_id2name(m, objSensor, i) || `sensor_${i}`;
+    sDefs.push({ name: sName, adr: sAdr?.[i] ?? 0, dim: sDim?.[i] ?? 1 });
+  }
+  sensorDefs = sDefs;
 
   const bNames: string[] = [];
   for (let i = 0; i < m.nbody; i++) {

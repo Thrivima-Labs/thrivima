@@ -11,6 +11,9 @@ import { floatToPcm16Base64, INPUT_RATE, OUTPUT_RATE, pcm16Base64ToFloat } from 
 /** About 100 ms of audio per message: small enough to feel live, large enough not to flood the socket. */
 const CHUNK = INPUT_RATE / 10;
 
+/** 100 ms of 16 kHz mono PCM16 digital silence, used to keep realtime STT alive while speaker output is suppressed. */
+export const SILENCE_CHUNK = floatToPcm16Base64(new Float32Array(CHUNK));
+
 // Runs on the audio thread: hands the samples to the page in CHUNK-sized pieces.
 const WORKLET = `
 class GcMicTap extends AudioWorkletProcessor {
@@ -37,11 +40,25 @@ export interface Microphone {
   close(): Promise<void>;
 }
 
+export interface MicrophoneOptions {
+  /**
+   * "gate" (default): EchoGate drops echo chunks while playing, opening on loud barge-in (Gemini Live).
+   * "silence": while playing (and not passThrough), sends digital silence instead of microphone audio and
+   * zeros the level meter, so speaker feedback never reaches STT and the realtime STT stream stays alive.
+   */
+  echoPolicy?: "gate" | "silence";
+}
+
 /**
  * `playing` says whether the model's reply is coming out of the speaker: while it is, chunks that are
  * only its echo are not sent, so the model does not take its own voice for the user interrupting.
  */
-export async function openMicrophone(onChunk: (base64Pcm: string) => void, playing: () => boolean = () => false): Promise<Microphone> {
+export async function openMicrophone(
+  onChunk: (base64Pcm: string) => void,
+  playing: () => boolean = () => false,
+  options?: MicrophoneOptions,
+): Promise<Microphone> {
+  const echoPolicy = options?.echoPolicy ?? "gate";
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot use a microphone here. Voice needs a secure page (https or localhost).");
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -63,12 +80,20 @@ export async function openMicrophone(onChunk: (base64Pcm: string) => void, playi
     const gate = new EchoGate();
     tap.port.onmessage = (e: MessageEvent<Float32Array>) => {
       const samples = e.data;
+      if (muted) {
+        level = 0;
+        return;
+      }
+      if (!through && echoPolicy === "silence" && playing()) {
+        level = 0;
+        onChunk(SILENCE_CHUNK);
+        return;
+      }
       let peak = 0;
       for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
       level = peak;
-      if (muted) return;
       const pcm = floatToPcm16Base64(samples);
-      if (through) onChunk(pcm);
+      if (through || echoPolicy === "silence") onChunk(pcm);
       else for (const chunk of gate.admit(pcm, rmsOf(samples), playing(), performance.now())) onChunk(chunk);
     };
     source.connect(tap);

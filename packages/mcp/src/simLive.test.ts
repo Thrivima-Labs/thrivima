@@ -646,7 +646,7 @@ describe("MCP physics simulation (real MuJoCo 4.1 WASM)", () => {
   });
 
   it('exposes the "sim" domain pack and physics + closed-loop synonym triggers in search_tools', async () => {
-    const byDomain = await callOn(everydayClient, SEARCH_TOOL, { domain: "sim", limit: 20 });
+    const byDomain = await callOn(everydayClient, SEARCH_TOOL, { domain: "sim", limit: 40 });
     expect(byDomain.ok).toBe(true);
     const listed = (byDomain.tools as string[]).map((line) => line.split("(")[0]);
     expect(new Set(listed)).toEqual(new Set(SIM_TOOL_NAMES));
@@ -727,7 +727,7 @@ describe("MCP physics simulation (real MuJoCo 4.1 WASM)", () => {
       connectors[`cf_b_${i}`] = { id: `cf_b_${i}`, instance: `b_${i}`, origin: [0, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] };
       mates[`mf_${i}`] = {
         id: `mf_${i}`, name: `Fastener ${i}`, kind: "fastened", a: `cf_a_${i}`, b: `cf_b_${i}`,
-        offset: [0, 0, 0], angle_offset: 0, flip: false, suppressed: false,
+        offset: [0, 0, 0], angle_offset: 0, flip: false, suppressed: false, limits: [],
       };
     }
 
@@ -878,5 +878,378 @@ describe("MCP physics simulation (real MuJoCo 4.1 WASM)", () => {
     expect(floorContact, JSON.stringify(res.contacts)).toBeDefined();
     expect(floorContact!.peak_force_n).toBeGreaterThan(exactSphereMassKg * 9.81 * 0.9);
     expect(elapsedMs).toBeLessThan(15_000);
+  });
+
+  it("loads a Mars <hfield> heightfield terrain in real MuJoCo 4.1 WASM and supports rolling contact", async () => {
+    const mkBox = (lx: number, ly: number, lz: number) => {
+      const hx = lx / 2, hy = ly / 2, hz = lz / 2;
+      const positions = new Float32Array([
+        -hx, -hy, -hz, hx, -hy, -hz, hx, hy, -hz, -hx, hy, -hz,
+        -hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz,
+      ]);
+      const indices = new Uint32Array([
+        0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
+        0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6,
+        0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
+      ]);
+      return { positions, indices, box: { min: [-hx, -hy, -hz] as [number, number, number], max: [hx, hy, hz] as [number, number, number] } };
+    };
+    const ballMesh = mkBox(60, 60, 60);
+    const instances: Record<string, Instance> = {
+      rover_body: {
+        id: "rover_body",
+        name: "RoverSphere",
+        source: { tab: "ps_rover", part: "body" },
+        transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 80, 0, 0, 0, 1],
+        fixed: false,
+        suppressed: false,
+        hidden: false,
+      },
+    };
+    const partMeshes = new Map<string, SimPartMesh>([
+      ["rover_body", { ...ballMesh, density: 2.0, name: "RoverSphere" }],
+    ]);
+    const assembly: AssemblyData = {
+      instances,
+      connectors: {},
+      mates: {},
+      relations: {},
+      explode_steps: {},
+      groups: {},
+      path_drives: {},
+    };
+    const compiled = compileAssemblyToMjcf(
+      assembly,
+      partMeshes,
+      {
+        duration: 0.6,
+        timestep: 0.002,
+        floating_base: true,
+        floor: true,
+        gravity: [0, 0, -3.721],
+        terrain: {
+          preset: "mars",
+          size_x_mm: 20_000,
+          size_y_mm: 20_000,
+          max_height_mm: 650,
+          grid: 32,
+          seed: 42,
+        },
+      },
+      [],
+      [],
+      { robotName: "MarsRoverTest" },
+    );
+
+    expect(compiled.runnableXml).toContain('<hfield name="sim_terrain"');
+    expect(compiled.runnableXml).toContain('type="hfield"');
+    expect(compiled.workerMeshFiles["terrain.hfield"]).toBeInstanceOf(Uint8Array);
+
+    const kernel = createSimKernel();
+    const res = await kernel.run({ ...compiled, duration: 0.6, programs: [] });
+    expect(res.diverged).toBe(false);
+    expect(res.steps).toBe(300);
+    const terrainContact = res.contacts.find((c) => c.geom_a === "sim_terrain_geom" || c.geom_b === "sim_terrain_geom");
+    expect(terrainContact, JSON.stringify(res.contacts)).toBeDefined();
+    expect(terrainContact!.peak_force_n).toBeGreaterThan(0.1);
+  });
+
+  it("compiles and streams live <camera>, IMU (accel/gyro), and 2D LiDAR rangefinder rays in real MuJoCo 4.1 WASM", async () => {
+    const mkBox = (lx: number, ly: number, lz: number) => {
+      const hx = lx / 2, hy = ly / 2, hz = lz / 2;
+      const positions = new Float32Array([
+        -hx, -hy, -hz, hx, -hy, -hz, hx, hy, -hz, -hx, hy, -hz,
+        -hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz,
+      ]);
+      const indices = new Uint32Array([
+        0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
+        0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6,
+        0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
+      ]);
+      return { positions, indices, box: { min: [-hx, -hy, -hz] as [number, number, number], max: [hx, hy, hz] as [number, number, number] } };
+    };
+    const bodyMesh = mkBox(200, 200, 100);
+    const assembly: AssemblyData = {
+      instances: {
+        chassis: {
+          id: "chassis",
+          name: "Chassis",
+          source: { tab: "ps_bot", part: "chassis" },
+          transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 50, 0, 0, 0, 1],
+          fixed: true,
+          suppressed: false,
+          hidden: false,
+        },
+      },
+      connectors: {},
+      mates: {},
+      relations: {},
+      explode_steps: {},
+      groups: {},
+      path_drives: {},
+    };
+    const partMeshes = new Map<string, SimPartMesh>([
+      ["chassis", { ...bodyMesh, density: 2.0, name: "Chassis" }],
+    ]);
+    // Place a wall 600 mm ahead along +X so the center LiDAR ray hits it at ~0.45 m!
+    const props: SimProp[] = [
+      { id: "wall_1", name: "Target Wall", shape: "box", size: [100, 1000, 500], pos: [650, 0, 250], dynamic: false },
+    ];
+    const compiled = compileAssemblyToMjcf(
+      assembly,
+      partMeshes,
+      {
+        duration: 0.1,
+        timestep: 0.002,
+        floor: true,
+        cameras: [{ id: "cam1", name: "Mast Cam", pos_mm: [100, 0, 120], rot_deg: [90, 0, -90], fovy: 60 }],
+        sensors: [
+          { id: "imu_a", name: "Body Accel", kind: "accelerometer", pos_mm: [0, 0, 0] },
+          { id: "imu_g", name: "Body Gyro", kind: "gyro", pos_mm: [0, 0, 0] },
+          { id: "lid1", name: "Front LiDAR", kind: "lidar", pos_mm: [110, 0, 50], rays: 5, fov_deg: 60 },
+        ],
+      },
+      props,
+      [],
+      { robotName: "SensorBot" },
+    );
+
+    expect(compiled.cameraMap).toHaveLength(1);
+    expect(compiled.sensorMap).toHaveLength(3);
+    expect(compiled.runnableXml).toContain('<camera name="mast_cam"');
+    expect(compiled.runnableXml).toContain('<rangefinder name="front_lidar_r2"');
+
+    const kernel = createSimKernel();
+    const res = await kernel.run({ ...compiled, duration: 0.1, programs: [] });
+    expect(res.diverged).toBe(false);
+    expect(res.final_sensors).toBeDefined();
+    // Accelerometer on stationary body measures +9.81 m/s² proper acceleration along +Z!
+    expect(res.final_sensors!.body_accel[2]).toBeCloseTo(9.81, 1);
+    expect(res.final_sensors!.body_gyro).toEqual([0, 0, 0]);
+    // Center LiDAR ray (x = 110 mm -> wall front face at x = 600 mm -> exact distance = 0.49 m!)
+    const centerRayDist = res.final_sensors!.front_lidar_r2[0];
+    expect(centerRayDist).toBeGreaterThan(0.45);
+    expect(centerRayDist).toBeLessThan(0.55);
+  });
+
+  it("drives workpieces on a factory conveyor and runs stateful RL sim_session_start -> sim_step -> sim_reset with domain randomization", async () => {
+    const mkBox = (lx: number, ly: number, lz: number) => {
+      const hx = lx / 2, hy = ly / 2, hz = lz / 2;
+      const positions = new Float32Array([
+        -hx, -hy, -hz, hx, -hy, -hz, hx, hy, -hz, -hx, hy, -hz,
+        -hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz,
+      ]);
+      const indices = new Uint32Array([
+        0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
+        0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6,
+        0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
+      ]);
+      return { positions, indices, box: { min: [-hx, -hy, -hz] as [number, number, number], max: [hx, hy, hz] as [number, number, number] } };
+    };
+    const asm: AssemblyData = {
+      instances: {
+        base: {
+          id: "base",
+          name: "Base",
+          source: { tab: "ps", part: "base" },
+          transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 25, 0, 0, 0, 1],
+          fixed: true,
+          suppressed: false,
+          hidden: false,
+        },
+        arm: {
+          id: "arm",
+          name: "Arm",
+          source: { tab: "ps", part: "arm" },
+          transform: [1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 50, 0, 0, 0, 1],
+          fixed: false,
+          suppressed: false,
+          hidden: false,
+        },
+      },
+      connectors: {
+        ca: { id: "ca", instance: "base", origin: [0, 0, 25], z_axis: [0, 0, 1], x_axis: [1, 0, 0] },
+        cb: { id: "cb", instance: "arm", origin: [-100, 0, 0], z_axis: [0, 0, 1], x_axis: [1, 0, 0] },
+      },
+      mates: {
+        m1: {
+          id: "m1",
+          name: "Joint1",
+          kind: "revolute",
+          a: "ca",
+          b: "cb",
+          offset: [0, 0, 0],
+          angle_offset: 0,
+          flip: false,
+          suppressed: false,
+          limits: [{ dof: "rz", min: -90, max: 90 }],
+        },
+      },
+      relations: {},
+      explode_steps: {},
+      groups: {},
+      path_drives: {},
+    };
+    const partMeshes = new Map<string, SimPartMesh>([
+      ["base", { ...mkBox(100, 100, 50), density: 2.0, name: "Base" }],
+      ["arm", { ...mkBox(200, 30, 30), density: 1.5, name: "Arm" }],
+    ]);
+    const props: SimProp[] = [
+      { id: "conv1", name: "Belt 1", shape: "conveyor", size: [1600, 400, 400], pos: [0, 500, 0], dynamic: false, belt_speed: 0.6 },
+      { id: "wp1", name: "Workpiece", shape: "box", size: [80, 80, 80], pos: [-400, 500, 442], dynamic: true, mass_kg: 0.3 },
+      { id: "bin1", name: "Parts Bin", shape: "bin", size: [350, 300, 180], pos: [600, -400, 0], dynamic: false },
+    ];
+    const compiled = compileAssemblyToMjcf(asm, partMeshes, { duration: 1.0, timestep: 0.002, floor: true }, props, [], { robotName: "FactoryCell" });
+    expect(compiled.conveyorMap).toHaveLength(1);
+
+    const kernel = createSimKernel();
+    const started = await kernel.startSession!(compiled);
+    expect(started.session_id).toContain("sim_sess_");
+    expect(started.actuators.length).toBeGreaterThanOrEqual(1);
+    const startWpX = started.obs.body_poses.prop_workpiece[0];
+
+    // Step 400 substeps (0.8 s) with arm commanded to +0.5 rad while conveyor moves the workpiece along +X!
+    const obs1 = await kernel.stepSession!({
+      session_id: started.session_id,
+      actions: { Joint1: 0.5 },
+      steps: 400,
+    });
+    expect(obs1.diverged).toBe(false);
+    expect(obs1.time).toBeCloseTo(0.8, 2);
+    expect(obs1.qpos[0]).toBeGreaterThan(0.2); // Arm moved toward +0.5 rad!
+    const movedWpX = obs1.body_poses.prop_workpiece[0];
+    expect(movedWpX - startWpX).toBeGreaterThan(0.15); // Conveyor physically transported workpiece > 15 cm!
+
+    // Reset with RL domain randomization
+    const obsReset = await kernel.resetSession!({
+      session_id: started.session_id,
+      randomize: { mass_scale: [0.8, 1.2], friction_scale: [0.7, 1.3], gravity_jitter: 0.2, qpos_noise: 0.02, seed: 123 },
+    });
+    expect(obsReset.time).toBe(0);
+    expect(Math.abs(obsReset.qpos[0])).toBeGreaterThan(0); // qpos_noise applied
+
+    await kernel.closeSession!(started.session_id);
+  });
+
+  it("simulates flexible MuJoCo <tendon><spatial> tethers and physical sagging capsule cable chains in real MuJoCo 4.1 WASM", async () => {
+    const mkBox = (lx: number, ly: number, lz: number) => {
+      const hx = lx / 2, hy = ly / 2, hz = lz / 2;
+      const positions = new Float32Array([
+        -hx, -hy, -hz, hx, -hy, -hz, hx, hy, -hz, -hx, hy, -hz,
+        -hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz,
+      ]);
+      const indices = new Uint32Array([
+        0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
+        0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6,
+        0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
+      ]);
+      return { positions, indices, box: { min: [-hx, -hy, -hz] as [number, number, number], max: [hx, hy, hz] as [number, number, number] } };
+    };
+    const asm: AssemblyData = {
+      instances: {
+        post: {
+          id: "post",
+          name: "AnchorPost",
+          source: { tab: "ps", part: "post" },
+          transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 300, 0, 0, 0, 1],
+          fixed: true,
+          suppressed: false,
+          hidden: false,
+        },
+        payload: {
+          id: "payload",
+          name: "Payload",
+          source: { tab: "ps", part: "payload" },
+          transform: [1, 0, 0, 250, 0, 1, 0, 0, 0, 0, 1, 300, 0, 0, 0, 1],
+          fixed: false,
+          suppressed: false,
+          hidden: false,
+        },
+      },
+      connectors: {},
+      mates: {},
+      relations: {},
+      explode_steps: {},
+      groups: {},
+      path_drives: {},
+    };
+    const partMeshes = new Map<string, SimPartMesh>([
+      ["post", { ...mkBox(60, 60, 60), density: 2.0, name: "AnchorPost" }],
+      ["payload", { ...mkBox(60, 60, 60), density: 1.5, name: "Payload" }],
+    ]);
+
+    // 1. Elastic spatial tendon tether between fixed post and falling payload!
+    const compiledTendon = compileAssemblyToMjcf(
+      asm,
+      partMeshes,
+      {
+        duration: 0.4,
+        timestep: 0.002,
+        floor: true,
+        cables: [
+          {
+            id: "cab_tether",
+            name: "Power Tether",
+            mode: "tendon",
+            anchors: [
+              { body: "AnchorPost", pos_mm: [30, 0, 0] },
+              { body: "Payload", pos_mm: [-30, 0, 0] },
+            ],
+            diameter_mm: 8,
+            slack_ratio: 1.0,
+            stiffness: 200,
+            damping: 5,
+            color: "#dc2626",
+          },
+        ],
+      },
+      [],
+      [],
+      { robotName: "TendonRig" },
+    );
+    expect(compiledTendon.runnableXml).toContain("<tendon>");
+    expect(compiledTendon.runnableXml).toContain('<spatial name="power_tether"');
+    expect(compiledTendon.cableMap).toHaveLength(1);
+
+    const kernel = createSimKernel();
+    const resTendon = await kernel.run({ ...compiledTendon, duration: 0.4, programs: [] });
+    expect(resTendon.diverged).toBe(false);
+    expect(resTendon.final_sensors?.power_tether_len?.[0]).toBeGreaterThan(0.15);
+
+    // 2. Physical 6-segment articulated capsule cable chain sagging under gravity!
+    const compiledChain = compileAssemblyToMjcf(
+      asm,
+      partMeshes,
+      {
+        duration: 0.3,
+        timestep: 0.002,
+        floor: true,
+        cables: [
+          {
+            id: "cab_hose",
+            name: "Umbilical Hose",
+            mode: "chain",
+            anchors: [
+              { body: "AnchorPost", pos_mm: [30, 0, 0] },
+              { body: "world", pos_mm: [220, 0, 300] },
+            ],
+            diameter_mm: 10,
+            slack_ratio: 1.2,
+            segments: 6,
+            damping: 3,
+            color: "#2563eb",
+          },
+        ],
+      },
+      [],
+      [],
+      { robotName: "ChainRig" },
+    );
+    expect(compiledChain.runnableXml).toContain('type="capsule"');
+    expect(compiledChain.runnableXml).toContain('<connect name="umbilical_hose_end"');
+
+    const resChain = await kernel.run({ ...compiledChain, duration: 0.3, programs: [] });
+    expect(resChain.diverged).toBe(false);
+    expect(resChain.steps).toBe(150);
   });
 });
