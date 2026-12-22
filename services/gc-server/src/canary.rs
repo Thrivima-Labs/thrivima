@@ -40,6 +40,12 @@ pub const ALLOWED_FEATURES: &[&str] = &[
     "chamfer",
     "shell",
     "offset",
+    "draft",
+    "thicken",
+    "delete_face",
+    "offset_face",
+    "remove_parts",
+    "canvas",
     "sheet_metal",
     "unify",
     "unify_same_domain",
@@ -190,10 +196,21 @@ pub fn should_route(cfg: &CanaryConfig, doc_id: &str, user_email: Option<&str>) 
     doc_bucket(doc_id) < cfg.percent
 }
 
-/// True when the request is targeted by the canary router and should bypass the
-/// OCCT disk cache so `occt-rs` actually evaluates it (with its own in-memory cache).
-pub fn should_bypass_disk_cache(doc_id: &str, user_email: Option<&str>) -> bool {
-    config().is_some_and(|cfg| should_route(cfg, doc_id, user_email))
+/// True when the request is both targeted by the canary router AND locally
+/// eligible for `occt-rs`, so it should try `occt-rs` instead of serving a
+/// cached C++ OCCT result from disk.
+pub fn should_bypass_disk_cache(
+    doc: &Document,
+    tab_id: &str,
+    rollback: Option<&str>,
+    configuration: Option<&str>,
+    sources: &Sources,
+    user_email: Option<&str>,
+) -> bool {
+    config().is_some_and(|cfg| {
+        should_route(cfg, &doc.id, user_email)
+            && is_studio_eligible(doc, tab_id, rollback, configuration, sources).is_ok()
+    })
 }
 
 /// Fast local pre-flight check (microseconds, zero network I/O) verifying whether
