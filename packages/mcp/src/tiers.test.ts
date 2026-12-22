@@ -74,7 +74,22 @@ describe("everyday tool list", () => {
     expect(flange).toContain("edges");
     expect(flange).not.toContain("document_id");
     expect((await call(SEARCH_TOOL, { query: "extrude" })).tools).toEqual(expect.arrayContaining([expect.stringContaining("(listed: call it directly)")]));
+    expect((await call(SEARCH_TOOL, { query: "sculpt car hood crown bulge organic" })).tools).toEqual(expect.arrayContaining([expect.stringContaining("deform(")]));
+    expect((await call(SEARCH_TOOL, { query: "class a boundary surface patch" })).tools).toEqual(expect.arrayContaining([expect.stringContaining("add_boundary_surface(")]));
+    expect((await call(SEARCH_TOOL, { query: "trace reference photo blueprint" })).tools).toEqual(expect.arrayContaining([expect.stringContaining("add_canvas(")]));
     expect((await call(SEARCH_TOOL, { query: "zzzz" })).ok).toBe(false);
+  });
+
+  it("exposes reusable MCP workflow prompts without adding tool-list tokens", async () => {
+    const { prompts } = await client.listPrompts();
+    expect(prompts.map((p) => p.name)).toEqual(expect.arrayContaining(["design_from_reference_image", "sculpt_organic_form", "surface_freeform_body"]));
+    const p = await client.getPrompt({ name: "design_from_reference_image", arguments: { subject: "Mini Cooper", length_mm: "3050" } });
+    const text = (p.messages[0].content as { type: string; text: string }).text;
+    expect(text).toContain("Mini Cooper");
+    expect(text).toContain("3050");
+    expect(text).toContain("deform");
+    expect(text).toContain("add_loft");
+    expect(text).toContain("capture_view");
   });
 
   it("tool_schema gives an unlisted tool's full parameters, and the full create_sketch", async () => {

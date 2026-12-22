@@ -4,7 +4,8 @@
  * error so the client's model reads it as one and can correct its call.
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { getPrompt, MCP_PROMPTS } from "./prompts";
 import { Rest, type RestConfig } from "./rest";
 import { buildTools, type McpTools } from "./tools";
 import { VERSION } from "./version";
@@ -27,17 +28,28 @@ export const INSTRUCTIONS = `Thrivima is a parametric CAD system. These tools re
 - Cost: estimate_cost prices every part per process (laser, waterjet, plasma, CNC milling, FDM, SLS) at several quantities with lead times and the rates used; compare processes and materials with it.
 - Hand-off to a shop: cut_list (flat parts, quantities from the assemblies), cut_preflight (laser/waterjet/plasma DXF checks a shop runs: minimum hole by thickness, webs, open contours, tiny parts), nest_sheets (part-in-part) (sheets, utilisation, DXF per sheet and per part, CSV, manifest; dry_run to preview), frame_cut_list, print_check (bed fit, orientation, overhang, mass), instructions_pdf (one page per explode step).
 - Generative design: create_gen_study (the part is the design space; fixtures, loads in N, keep-out faces, material, target safety factor, mass reduction) then run_gen_study (bounded wait; a slow study answers with progress), list_gen_candidates (ranked: safe, then printable, then lighter; every flag has its number), compare_gen_candidates, explain_gen_candidate, apply_gen_candidate (a new tab with the mesh body, one undo step), export_gen_candidate (STL, re-read and checked watertight). Never call a candidate safe without quoting its safety factor.
+- Modeling Method Selection (pick the best geometry method BEFORE creating features — NEVER approximate curved, organic, or automotive forms with stacked boxes):
+  - Prismatic / mechanical parts: add_extrude, add_revolve, add_hole, patterns.
+  - Curved, tapered, aerodynamic or automotive bodies (cars, helmets, bottles, hulls, ergonomic shells): model half (+X) and add_mirror across plane:right; place station planes (add_plane), sketch smooth splines/arcs (call tool_schema(["create_sketch"]) for spline/ellipse/conic), and build with add_loft, add_sweep, or surfacing (search_tools({domain: "surface", include_schema: true}) for add_boundary_surface, add_surface_loft, add_blend_surface, add_fill, add_knit(solid: true), add_dome, add_sketch3d).
+  - Compound curvature & organic sculpting (hood crown, domed roof, wheel-arch flares, bulges, tapered cabins): inspect_face_uv -> deform (mode: "face_cage" with moves [{u, v, dn}], falloff_mm, continuity: "g2"/"g1", symmetry; or mode: "body_cage" 3D FFD lattice over the whole part — preview with dry_run: true before saving) + curvature_analysis.
+  - Designing from a reference photo / blueprint: set real-world proportions upfront (set_variables), optionally mount & scale blueprints (search_tools({query: "canvas trace", include_schema: true}) -> add_canvas / calibrate_canvas / trace_canvas), sculpt primary form first, add secondary details (openings, wheels, lights, trim) as distinct bodies/colours, and quarantine dress-up fillets last.
 - Efficiency & Resilient Modeling (RMS — human-adaptable trees with minimal calls):
   - Define master dimensions upfront in ONE call with set_variables (e.g. width, depth, wall, bolt_d) and reference them in sketch dimensions and feature lengths ("width / 2").
   - Pipeline multi-step builds in ONE atomic batch call using "as" step aliases + "$alias.path" / "$alias.points[*].ref" / "face:\${base.feature.id}.end" piping and return_mode: "summary" (cuts round-trips by 3–6x with automatic rollback).
   - Follow RMS order and group large trees with manage_feature_folder: 01_Skeleton_Datums (variables, add_plane datums, layout sketch) -> 02_Core_Bodies -> 03_Functional (holes, bosses, ribs, patterns/mirrors) -> 04_Shell -> 05_Dress_Up (quarantine fillets/chamfers at the bottom; never sketch on filleted faces). Keep sketches fully defined (DOF = 0) and give features descriptive names.
   - On large trees (>25 features), NEVER dump everything flat: use 3-Zoom navigation — list_features({view: "outline"}) (~250 tok) -> get_dependencies({target}) to see exact parents/children & blast radius -> get_feature on only the 1–2 edited nodes.
   - For follow-up edits touching base/fundamental features: edit #variables or the originating feature in-place (never hack band-aid extrudes on top); preview risky refactors first with batch(dry_run: true).
-  - Verify geometry numerically via inspect_geometry (60–120 tokens) before expensive screenshots (capture_view), and run lint_feature_tree to confirm human adaptability.
+  - Verification: use inspect_geometry (60–120 tok) for numeric mechanical checks; for organic, aesthetic, or image-based designs, call capture_view (view: "side"/"front"/"iso", quality: "draft" while iterating, zebra: true for curvature fairness) after major stages, critique silhouette & proportions against the reference, and refine in-place before finishing. Run lint_feature_tree to confirm human adaptability.
 - Lengths are millimetres, angles degrees. delete_feature needs confirmed: true, after the user agreed.`;
 
 export function createServer(cfg: RestConfig, tools: McpTools = buildTools(new Rest(cfg)), instructions: string = INSTRUCTIONS): Server {
-  const server = new Server({ name: "graphicad", version: VERSION }, { capabilities: { tools: {} }, instructions });
+  const server = new Server({ name: "graphicad", version: VERSION }, { capabilities: { tools: {}, prompts: {} }, instructions });
+  server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: [...MCP_PROMPTS] }));
+  server.setRequestHandler(GetPromptRequestSchema, async (req) => {
+    const p = getPrompt(req.params.name, req.params.arguments);
+    if (!p) throw new Error(`Unknown prompt: ${req.params.name}`);
+    return p;
+  });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: tools.tools.map((t) => ({
       name: t.name,

@@ -437,15 +437,21 @@ describe("MCP token efficiency & quality benchmarks", () => {
       ["check if tree is human readable", "lint_feature_tree"],
       ["generate box for pcb board", "generate_enclosure"],
       ["insert bolt screws fasteners", "insert_fasteners"],
+      ["sculpt organic car hood crown bulge", "deform"],
+      ["trace reference photo blueprint", "add_canvas"],
+      ["check surface zebra curvature fairness", "curvature_analysis"],
     ];
 
     let hits = 0;
+    const missed: string[] = [];
     for (const [query, expectedTool] of cases) {
       const r = await callRaw(SEARCH_TOOL, { query, limit: 6 });
       expect(r.data.ok, query).toBe(true);
       const list = (r.data.tools as string[]) ?? [];
       if (list.some((line) => line.startsWith(`${expectedTool}(`))) hits++;
+      else missed.push(`${query} (expected ${expectedTool}, got: ${list.map((l) => l.split("(")[0]).join(", ")})`);
     }
+    expect(missed).toEqual([]);
     expect(hits).toBe(cases.length);
 
     // Out-of-distribution query flags unbound: true instead of forcing bad matches

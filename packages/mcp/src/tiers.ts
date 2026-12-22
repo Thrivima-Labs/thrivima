@@ -48,22 +48,123 @@ export const SEARCH_TOOL = "search_tools";
 export const MCP_CORE: ReadonlySet<string> = new Set([
   // documents and tabs
   "list_documents", "create_document", "get_document", "create_tab",
-  // reading the model & large-tree navigation (3-Zoom: outline -> DAG -> feature)
+  // reading the model, visual critique & large-tree navigation (3-Zoom: outline -> DAG -> feature)
   "list_features", "get_feature", "get_dependencies", "lint_feature_tree", "inspect_geometry",
-  "list_bodies", "find_faces", "find_edges", "measure",
+  "list_bodies", "find_faces", "find_edges", "measure", "capture_view",
   // atomic batching, bulk variables and undo (set_variables sets 1 or many in one call)
   "batch", "set_variables",
   "edit_feature", "delete_feature", "undo",
   // sketches
   "create_sketch", "edit_sketch", "sketch_vocabulary",
-  // the everyday features
-  "add_extrude", "add_revolve", "add_fillet", "add_chamfer", "add_shell",
+  // everyday & freeform/sculpting features (prismatic + loft + NURBS/FFD deform)
+  "add_extrude", "add_revolve", "add_loft", "deform", "inspect_face_uv",
+  "add_fillet", "add_chamfer", "add_shell",
   "add_linear_pattern", "add_circular_pattern", "add_mirror", "add_boolean",
   // files out
   "export",
 ]);
 
-const EVERYDAY: Record<string, (d: ToolDef) => ToolDef> = { create_sketch: everydayCreateSketch, edit_sketch: everydayEditSketch };
+const EVERYDAY_CAPTURE_VIEW_KEYS = new Set(["document_id", "branch", "tab", "view", "quality", "perspective", "zebra", "focus", "width", "height"]);
+
+function everydayCaptureView(d: ToolDef): ToolDef {
+  const p = d.parameters as { properties?: Record<string, JsonSchema> };
+  if (!p.properties) return d;
+  const properties = Object.fromEntries(Object.entries(p.properties).filter(([k]) => EVERYDAY_CAPTURE_VIEW_KEYS.has(k)));
+  return {
+    ...d,
+    description:
+      "Render a PNG of the Component or Assembly (iso/front/back/top/left/right; perspective: true for photographic view; zebra: true for Class-A curvature stripes; quality: draft/standard/hero; focus: part names). Call tool_schema([\"capture_view\"]) for advanced framing/section/perf options.",
+    parameters: { ...d.parameters, properties },
+  };
+}
+
+function everydayDeform(d: ToolDef): ToolDef {
+  const p = d.parameters as { properties?: Record<string, JsonSchema> };
+  if (!p.properties) return d;
+  const short: Record<string, string> = {
+    mode: 'face_cage (default: push four-sided face cage) or body_cage (3D FFD lattice over whole body)',
+    faces: 'Target face refs (find_faces; run inspect_face_uv first for face_cage)',
+    grid: 'face_cage grid [u, v] (2–12, default [4, 4])',
+    moves: 'face_cage moves: [{u, v, dn? (normal mm), xyz? ([x,y,z] mm), face?}]',
+    falloff_mm: 'Smooth neighbor falloff radius in mm (default 0)',
+    falloff_profile: 'Falloff curve: cosine (default) or cubic',
+    continuity: 'Border continuity: g0, g1 (default), or g2 (needs tangent neighbor)',
+    lock_border: 'true (default) keeps border fixed; false stretches neighbors',
+    symmetry: 'Mirror moves across plane ref or {plane: "plane:right"}',
+    lattice: 'body_cage 3D lattice [nx, ny, nz] (2–6, default [3, 3, 3])',
+    lattice_moves: 'body_cage moves: [{i, j, k, xyz: [dx, dy, dz]}]',
+    refit_tolerance_mm: 'Surface refit tolerance mm (default 0.05)',
+    dry_run: 'true previews deviation/border gaps without saving',
+    feature: 'Existing Deform feature id/name to edit in-place',
+    name: 'Feature name',
+  };
+  const properties: Record<string, JsonSchema> = {};
+  for (const [k, v] of Object.entries(p.properties)) {
+    properties[k] = short[k] ? ({ ...v, description: short[k] } as JsonSchema) : v;
+  }
+  return {
+    ...d,
+    description:
+      'Sculpt compound curvature (hood crown, domed roof, flared arches, organic bulges, body taper) via NURBS face_cage or 3D body_cage FFD lattice. Call inspect_face_uv first for face_cage; preview with dry_run: true. Example: {"faces":["face:F1.end"],"grid":[4,4],"moves":[{"u":1,"v":1,"dn":6},{"u":2,"v":1,"dn":6}],"continuity":"g2","dry_run":true}.',
+    parameters: { ...d.parameters, properties },
+  };
+}
+
+function everydayLoft(d: ToolDef): ToolDef {
+  const p = d.parameters as { properties?: Record<string, JsonSchema> };
+  if (!p.properties) return d;
+  const keep = new Set([
+    "document_id", "branch", "tab", "name", "before", "after",
+    "profiles", "guides", "operation", "merge_scope", "closed",
+    "start_condition", "end_condition", "start_magnitude", "end_magnitude",
+  ]);
+  const properties = Object.fromEntries(Object.entries(p.properties).filter(([k]) => keep.has(k)));
+  return {
+    ...d,
+    description:
+      'Loft a smooth solid through 2+ station profiles (sketch regions or planar faces on offset add_plane stations), optionally guided by guide curves. Ideal for tapered, curved, aerodynamic or automotive bodies (model +X half, then add_mirror). Call tool_schema(["add_loft"]) for thin-wall/advanced options.',
+    parameters: { ...d.parameters, properties },
+  };
+}
+
+function dropProps(d: ToolDef, drop: (k: string) => boolean, note: string): ToolDef {
+  const p = d.parameters as { properties?: Record<string, JsonSchema> };
+  if (!p.properties) return d;
+  const properties = Object.fromEntries(Object.entries(p.properties).filter(([k]) => !drop(k)));
+  return { ...d, description: `${d.description} ${note}`, parameters: { ...d.parameters, properties } };
+}
+
+const everydayExtrude = (d: ToolDef): ToolDef =>
+  dropProps(
+    d,
+    (k) => k === "flip_rule" || k === "thin_curves" || k === "thickness2" || k.startsWith("second_"),
+    'Call tool_schema(["add_extrude"]) for two-sided/thin-curve options.',
+  );
+
+const everydayRevolve = (d: ToolDef): ToolDef =>
+  dropProps(
+    d,
+    (k) => k === "thin_curves" || k === "thickness2" || k.startsWith("second_"),
+    'Call tool_schema(["add_revolve"]) for two-sided/thin-curve options.',
+  );
+
+const everydayLinearPattern = (d: ToolDef): ToolDef =>
+  dropProps(
+    d,
+    (k) => k.startsWith("second_") || k === "skip_instances",
+    'Call tool_schema(["add_linear_pattern"]) for 2D/skip_instances options.',
+  );
+
+const EVERYDAY: Record<string, (d: ToolDef) => ToolDef> = {
+  create_sketch: everydayCreateSketch,
+  edit_sketch: everydayEditSketch,
+  capture_view: everydayCaptureView,
+  deform: everydayDeform,
+  add_loft: everydayLoft,
+  add_extrude: everydayExtrude,
+  add_revolve: everydayRevolve,
+  add_linear_pattern: everydayLinearPattern,
+};
 
 /** Sentences the catalogue and the document wrapper add to every tool; the server's instructions say them once. */
 const REPEATED = [
@@ -79,6 +180,28 @@ const DOC_ARGS: Record<string, JsonSchema> = {
   tab: { type: "string", description: "Tab id or name (default: the first Component)" },
 };
 
+/** Repeated feature-placement/scope fields shortened once across listed tools (full schemas stay in tool_schema). */
+const SHARED_FEATURE_ARGS: Record<string, JsonSchema> = {
+  before: { type: "string", description: "Insert before feature id/name" },
+  after: { type: "string", description: "Insert after feature id/name" },
+  compact: { type: "boolean", description: "Compact reply" },
+  configuration: { type: "string", description: "Configuration id/name" },
+  merge_scope: { type: "array", items: { type: "string" }, description: "Target body refs (empty = all)" },
+};
+
+/** Strip JSON Schema validation boilerplate enforced server-side anyway (saves ~12–15 KB on listed schemas without losing any field, type, enum, or constraint). */
+function stripSchemaNoise(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(stripSchemaNoise);
+  if (!node || typeof node !== "object") return node;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+    if (k === "additionalProperties" && v === false) continue;
+    if (k === "minLength" && v === 1) continue;
+    out[k] = stripSchemaNoise(v);
+  }
+  return out;
+}
+
 /** A listed tool without what every tool repeats: the shared sentences, the long document arguments, the older spellings of `tab`. */
 function lean(t: ToolDef): ToolDef {
   let description = t.description;
@@ -89,9 +212,14 @@ function lean(t: ToolDef): ToolDef {
   for (const [k, v] of Object.entries(p.properties)) {
     // An alias (aliases.ts) is still accepted; it need not be listed.
     if (typeof v.description === "string" && v.description.startsWith("Same as ")) continue;
-    properties[k] = DOC_ARGS[k] ?? v;
+    properties[k] = (DOC_ARGS[k] ?? SHARED_FEATURE_ARGS[k] ?? stripSchemaNoise(v)) as JsonSchema;
   }
-  return { ...t, description, parameters: { ...t.parameters, properties } };
+  const rest = stripSchemaNoise({ ...t.parameters, properties }) as JsonSchema;
+  // Trim redundant multi-sentence legacy/thin-wall notes already discoverable via tool_schema.
+  description = description
+    .replace(/ Extrudes listed without flip_rule 2 were saved under the old rule, where remove's flip meant along the normal\./g, "")
+    .replace(/ thin one_side \| other_side \| midplane \| two_sides builds a wall of thickness[\s\S]*?works as for a full profile\./g, " Supports thin walls via thin/thin_curves/thickness.");
+  return { ...t, description, parameters: rest };
 }
 
 export const EVERYDAY_INSTRUCTIONS = `
@@ -134,7 +262,10 @@ const CAD_CONCEPTS: readonly { triggers: readonly string[]; boost: readonly stri
   { triggers: ["pcb", "board", "kicad", "easyeda", "electronic", "aperture", "panel"], boost: ["import_board", "list_boards", "generate_enclosure", "list_apertures", "check_enclosure", "export_panel_dxf"] },
   { triggers: ["robot", "urdf", "joint", "motor", "torque", "kinematic", "motion", "teleop", "odometry"], boost: ["export_urdf", "run_motion_study", "read_motion_results", "drive_mate", "reach_pose", "find_joint_limits", "set_joints", "create_mobile_base"] },
   { triggers: ["bolt", "screw", "nut", "washer", "fastener", "thread", "tap", "counterbore", "countersink", "hole"], boost: ["add_hole", "add_thread", "insert_fasteners", "suggest_fasteners", "lookup_thread", "list_hole_sizes", "get_hole_callouts", "set_hole_diameter"] },
-  { triggers: ["surface", "loft", "sweep", "patch", "fill", "knit", "trim", "thicken", "dome", "wrap", "helix", "spring", "coil"], boost: ["add_sweep", "add_loft", "add_surface_extrude", "add_surface_loft", "add_boundary_surface", "add_fill", "add_knit", "add_trim", "add_thicken", "add_dome", "add_wrap", "add_helix", "add_spring", "add_coil"] },
+  { triggers: ["surface", "loft", "sweep", "patch", "fill", "knit", "trim", "thicken", "dome", "wrap", "helix", "spring", "coil", "class-a", "continuity", "boundary"], boost: ["add_sweep", "add_loft", "add_surface_extrude", "add_surface_loft", "add_boundary_surface", "add_blend_surface", "add_match_surface", "add_fair_surface", "add_fill", "add_knit", "add_trim", "add_thicken", "add_dome", "add_wrap", "add_helix", "add_spring", "add_coil", "add_sketch3d", "add_composite_curve", "curvature_analysis"] },
+  { triggers: ["deform", "sculpt", "organic", "freeform", "ffd", "lattice", "cage", "bulge", "crown", "camber", "arch", "fender", "hood", "roof", "car", "vehicle", "bodywork", "helmet", "bottle", "ergonomic", "aerodynamic", "streamline", "taper", "flare", "curved", "smooth", "blend", "fair"], boost: ["deform", "inspect_face_uv", "add_deform", "add_loft", "add_boundary_surface", "add_surface_loft", "add_blend_surface", "add_fair_surface", "add_match_surface", "add_dome", "add_fill", "add_knit", "add_sweep", "add_plane", "add_sketch3d", "capture_view"] },
+  { triggers: ["zebra", "curvature", "gaussian", "continuity", "fairness", "deviation", "draft angle", "undercut", "wall thickness"], boost: ["curvature_analysis", "edge_continuity", "deviation_analysis", "draft_analysis", "thickness_analysis", "surface_info", "capture_view", "add_fair_surface"] },
+  { triggers: ["image", "photo", "picture", "reference", "blueprint", "canvas", "trace", "screenshot", "render", "view", "visual", "appearance", "color", "colour", "paint", "decal", "material"], boost: ["capture_view", "upload_image", "add_canvas", "calibrate_canvas", "view_canvas", "trace_canvas", "set_body_appearance", "set_feature_color", "add_decal", "set_part"] },
   { triggers: ["branch", "version", "merge", "diff", "compare", "review", "history", "git"], boost: ["create_branch", "list_branches", "create_version", "get_history", "compare", "merge_branch", "request_review", "merge_review"] },
   { triggers: ["mate", "assembly", "instance", "subassembly", "explode", "rigid", "connector"], boost: ["insert_instance", "insert_subassembly", "add_mate", "add_mate_connector", "solve_assembly", "get_assembly", "add_explode_step", "create_rigid_group", "add_as_built_joint"] },
   {
@@ -158,7 +289,7 @@ const DOMAIN_MATCH: Record<string, RegExp> = {
   fea: /fea|print_orientation/,
   sim: SIM_TOOL_SET,
   parametric: /parametric|gen_study|gen_candidate|shape_study|shape_candidate|try_variables|design_table|configuration/,
-  surface: /surface|loft|sweep|thicken|knit|trim|fill|dome|deform|unstitch|untrim|reverse_normal|wrap|helix|pipe|composite_curve|sketch3d/,
+  surface: /surface|loft|sweep|thicken|knit|trim|fill|dome|deform|inspect_face_uv|curvature_analysis|unstitch|untrim|reverse_normal|wrap|helix|pipe|composite_curve|sketch3d|add_plane/,
   electronics: /board|enclosure|aperture|panel_dxf/,
   tree: /feature|dependencies|lint|folder|variable|batch|undo|redo|inspect_geometry|sketch/,
   version: /branch|version|history|compare|merge|review/,
@@ -222,21 +353,27 @@ export function searchTools(all: readonly ToolDef[], declared: ReadonlySet<strin
 
   // Semantic concept scores (CAD synonym/intent vectors)
   const semScores = docs.map(() => 0);
+  let maxSemHits = 0;
   if (query) {
     const qAll = new Set([...qWords, ...rawWords]);
     for (const c of CAD_CONCEPTS) {
       let hits = 0;
       for (const trig of c.triggers) {
         const st = STEM(trig);
-        if (qAll.has(trig) || qAll.has(st) || query.includes(trig)) hits++;
+        const multiWord = trig.includes(" ");
+        if (qAll.has(trig) || qAll.has(st) || (multiWord && query.includes(trig))) hits++;
       }
       if (hits === 0) continue;
+      if (hits > maxSemHits) maxSemHits = hits;
       for (let i = 0; i < docs.length; i++) {
         const name = docs[i].nameLower;
         const desc = docs[i].textLower;
-        for (const target of c.boost) {
-          if (name === target || name.includes(target)) semScores[i] += 3.0 * hits;
-          else if (desc.includes(target.replace(/_/g, " "))) semScores[i] += 0.8 * hits;
+        for (let bIdx = 0; bIdx < c.boost.length; bIdx++) {
+          const target = c.boost[bIdx];
+          const weight = Math.max(1.5, 4.0 - bIdx * 0.12);
+          if (name === target) semScores[i] += weight * 2.0 * hits;
+          else if (name.includes(target)) semScores[i] += weight * hits;
+          else if (desc.includes(target.replace(/_/g, " "))) semScores[i] += 0.35 * hits;
         }
       }
     }
@@ -252,13 +389,14 @@ export function searchTools(all: readonly ToolDef[], declared: ReadonlySet<strin
   const rBm = rankOf(bm25Scores);
   const rSem = rankOf(semScores);
   const K = 20;
+  const semW = maxSemHits >= 2 ? 1.8 : 1.0;
 
   const scored = docs
     .map((d, i) => {
       const rb = rBm.get(i);
       const rs = rSem.get(i);
       if (!rb && !rs) return { t: d.t, score: 0 };
-      const rrf = (rb ? 1.15 / (K + rb) : 0) + (rs ? 1.0 / (K + rs) : 0);
+      const rrf = (rb ? 1.15 / (K + rb) : 0) + (rs ? semW / (K + rs) : 0);
       const exactBonus = query && d.nameLower === query.replace(/\s+/g, "_") ? 1 : 0;
       return { t: d.t, score: rrf + exactBonus };
     })
@@ -300,7 +438,7 @@ export function searchTools(all: readonly ToolDef[], declared: ReadonlySet<strin
 export function everydayTools(all: McpTools): McpTools {
   const core = all.tools.filter((t) => MCP_CORE.has(t.name));
   const rest = all.tools.filter((t) => !MCP_CORE.has(t.name));
-  const listed = core.map((t) => compactDeclaration(lean(EVERYDAY[t.name]?.(t) ?? t)));
+  const listed = core.map((t) => compactDeclaration(lean(EVERYDAY[t.name]?.(t) ?? t), 2));
   const declared = new Set(core.map((t) => t.name));
   // tool_schema answers for the unlisted tools and for the sketch tools' full forms.
   const more = new Map<string, ToolDef>([...rest, ...core.filter((t) => EVERYDAY[t.name])].map((t) => [t.name, t]));
