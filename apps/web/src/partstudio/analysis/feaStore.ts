@@ -11,6 +11,7 @@
  * - Keeps rendered PNG preview data-URLs in memory (like `adStore`), so chat
  *   persistence stays tiny while Assistant replies show live heatmap cards.
  */
+import type { Verdict } from "@graphicad/ai-core/src/verdict";
 import type { FeaFieldData, FeaFieldName } from "@graphicad/ai-core/src/feaField";
 
 export type FeaJson = Record<string, unknown>;
@@ -35,6 +36,8 @@ export interface StoredFeaResult {
   target: number;
   metrics: FeaMetricsSnapshot;
   previous?: FeaMetricsSnapshot;
+  /** What `previous` is, when it is not this Component's last run ("Bracket"). */
+  previousOf?: string;
   source: "panel" | "assistant";
 }
 
@@ -45,7 +48,7 @@ export interface FeaCardSummary {
   tabId: string;
   partName?: string;
   material?: string;
-  verdict: "safe" | "marginal" | "not_safe";
+  verdict: Verdict;
   verdictLabel: string;
   headline: string;
   minSafetyFactor: number;
@@ -98,7 +101,14 @@ export function getStoredFea(docId: string, tabId: string): StoredFeaResult | nu
   return results.get(feaKeyOf(docId, tabId)) ?? null;
 }
 
-export function setStoredFea(entry: Omit<StoredFeaResult, "metrics" | "previous">): StoredFeaResult {
+const baselines = new Map<string, { metrics: FeaMetricsSnapshot; of: string }>();
+/** The first run on `to` compares with the last one on `from`: an applied candidate against the part it came from. */
+export function compareFeaWith(docId: string, to: string, from: string, name: string): void {
+  const r = results.get(feaKeyOf(docId, from));
+  if (r) baselines.set(feaKeyOf(docId, to), { metrics: r.metrics, of: name });
+}
+
+export function setStoredFea(entry: Omit<StoredFeaResult, "metrics" | "previous" | "previousOf">): StoredFeaResult {
   const k = feaKeyOf(entry.docId, entry.tabId);
   const prev = results.get(k);
   const metrics = extractMetrics(entry.out);
@@ -109,10 +119,12 @@ export function setStoredFea(entry: Omit<StoredFeaResult, "metrics" | "previous"
       prev.resultKey !== entry.resultKey ||
       Math.abs(prev.metrics.minSafetyFactor - metrics.minSafetyFactor) > 1e-4 ||
       Math.abs(prev.metrics.maxVonMisesMpa - metrics.maxVonMisesMpa) > 1e-3);
+  const base = prev ? undefined : baselines.get(k);
   const stored: StoredFeaResult = {
     ...entry,
     metrics,
-    previous: changed ? prev!.metrics : prev?.previous,
+    previous: changed ? prev!.metrics : prev?.previous ?? base?.metrics,
+    previousOf: changed ? undefined : prev?.previousOf ?? base?.of,
   };
   results.set(k, stored);
   for (const fn of subs) fn();
@@ -153,4 +165,31 @@ export function consumeFeaAutoLoad(docId: string, tabId: string): boolean {
   if (!pendingAutoLoad.has(k)) return false;
   pendingAutoLoad.delete(k);
   return true;
+}
+
+export interface FeaRunning {
+  startedAt: number;
+  stop: AbortController;
+}
+const running = new Map<string, FeaRunning>();
+
+/** The solve in progress for a Component: kept outside the panel, which can be closed or switched away and come back to it. */
+export function getRunningFea(docId: string, tabId: string): FeaRunning | null {
+  return running.get(feaKeyOf(docId, tabId)) ?? null;
+}
+/** Marks a solve as running and stops the one it replaces; `done` forgets it (only if it is still the current one). */
+export function startFeaRun(docId: string, tabId: string): { signal: AbortSignal; done(): void } {
+  const k = feaKeyOf(docId, tabId);
+  running.get(k)?.stop.abort();
+  const mine: FeaRunning = { startedAt: Date.now(), stop: new AbortController() };
+  running.set(k, mine);
+  for (const fn of subs) fn();
+  return {
+    signal: mine.stop.signal,
+    done() {
+      if (running.get(k) !== mine) return;
+      running.delete(k);
+      for (const fn of subs) fn();
+    },
+  };
 }

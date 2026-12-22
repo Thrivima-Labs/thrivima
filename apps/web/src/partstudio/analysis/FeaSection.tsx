@@ -10,7 +10,7 @@
  */
 import { phrase } from "../../i18n";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { AlertTriangle, Anchor, ArrowDownToLine, Camera, Compass, Crosshair, Gauge, Pause, Play, RotateCcw, Sparkles, Trash2, Weight } from "lucide-react";
+import { AlertTriangle, Anchor, ArrowDownToLine, Camera, Compass, Crosshair, Gauge, Pause, Play, RotateCcw, Sparkles, Trash2, WandSparkles, Weight } from "lucide-react";
 import { Button, Checkbox, IconButton, NumberInput, Segmented, Select, Slider, Spinner, useDock } from "../../ui";
 import { runTool } from "@graphicad/ai-core/src/engine";
 import { describeFeaItem, feaSetupOf, feaTargetOf, feaTools, FEA_MATERIALS, type FeaEntry, type FeaHost } from "@graphicad/ai-core/src/fea";
@@ -18,12 +18,14 @@ import {
   barycentric, colorize, decodeField, deformedPositions, formatFieldValue, legendOf, probe as probeAt, rainbow, sweep,
   FEA_FIELD_INFO, type FeaFieldData, type FeaFieldName, type FeaRamp,
 } from "@graphicad/ai-core/src/feaField";
-import { feaAdvice, GLOSSARY, plain, type FeaAdviceAction } from "@graphicad/ai-core/src/verdict";
+import { reattachSetup, suggestSetup } from "@graphicad/ai-core/src/strength";
+import { feaAdvice, GLOSSARY, plain, trustOf, type FeaAdviceAction } from "@graphicad/ai-core/src/verdict";
 import { askAssistant } from "../../ai/ask";
 import { feaTargetKey, requestGenerative } from "../../tabs/generative/GenerativeHost";
 import { allowables, FeaDetail, FeaVerdict, fmt, wordsOf } from "./FeaReadout";
 import { buildFeaBoundaryPlan, type Vec3 } from "./feaDiagnostics";
-import { consumeFeaAutoLoad, getStoredFea, setStoredFea, subscribeFeaStore } from "./feaStore";
+import { draggedForce, nextStep } from "./feaFlow";
+import { consumeFeaAutoLoad, getRunningFea, getStoredFea, setStoredFea, startFeaRun, subscribeFeaStore } from "./feaStore";
 import {
   buildFeaHistoryDetail,
   buildRestoreSetupOp,
@@ -43,7 +45,7 @@ import { FeaHistorySection } from "./FeaHistorySection";
 import { renderFeaPreviewImage } from "../../ai/agent/feaPreview";
 import { displayPartName, partsMap } from "../partProps";
 import { setAnalysisState } from "./state";
-import { publishStrength } from "../../shell/verdictBand";
+import { modelKeyOf, publishStrength } from "../../shell/verdictBand";
 import type { Op, PartStudio } from "../../doc/types";
 import { VIEW_ONLY, why } from "../disabled";
 import type { AnalysisLayer } from "./analysisLayer";
@@ -121,6 +123,28 @@ function colorizeUnsafeZones(sfValues: ArrayLike<number>, target: number): Float
   return c;
 }
 
+/** Seconds so far and a way out: a fine mesh takes most of a minute. */
+function Solving({ startedAt, onStop }: { startedAt: number; onStop(): void }) {
+  const [s, setS] = useState(0);
+  useEffect(() => {
+    const tick = () => setS(Math.round((Date.now() - startedAt) / 1000));
+    tick();
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [startedAt]);
+  return (
+    <div className="ps-analysis-wait ps-fea-solving">
+      <Spinner size={12} label="Meshing and solving (up to 60 s)" /> <span className="num">{s} s</span>
+      <Button size="sm" variant="ghost" onClick={onStop}>{phrase("Stop")}</Button>
+    </div>
+  );
+}
+
+/** The value a load's arrow stands for: newtons, or MPa for a pressure. */
+const sizeOf = (e: FeaEntry | undefined) => Number(e?.type === "pressure" ? e.mpa : e?.force_n);
+const dirOf = (e: FeaEntry) => (e.direction == null ? "into" : DIRS.some((d) => d.value === e.direction) ? String(e.direction) : "own");
+const unitOf = (e: FeaEntry | undefined) => (e?.type === "pressure" ? "MPa" : "N");
+
 export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer: RefObject<AnalysisLayer | null>; on: boolean }) {
   const dock = useDock();
   const tab = c.doc.tabs[c.tabId];
@@ -135,6 +159,11 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
   const [historyLoading, setHistoryLoading] = useState(false);
   const [viewingRun, setViewingRun] = useState<FeaHistoryDetail | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const running = useSyncExternalStore(subscribeFeaStore, () => getRunningFea(c.doc.id, c.tabId), () => null);
+  /** What a suggestion or a re-attach did, for the person to check. */
+  const [notes, setNotes] = useState<string[]>([]);
+  const [openItem, setOpenItem] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ id: string; value: number; factor: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [out, setOut] = useState<Json | null>(() => stored?.out ?? null);
   const [ranKey, setRanKey] = useState<string | null>(() => (stored ? `${stored.setupKey}|${stored.resultKey}` : null));
@@ -163,7 +192,7 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
   // Mirrored for the generative dialog, which opens on the same target.
   useEffect(() => localStorage.setItem(feaTargetKey(c.doc.id), String(target)), [target, c.doc.id]);
   const deformed = useRef<Float32Array | null>(null);
-  const resultKey = (c.result?.bodies ?? []).map((b) => `${b.id}:${b.positions.length}:${b.mass?.volume ?? 0}`).join(",");
+  const resultKey = modelKeyOf(c.result?.bodies ?? []);
   const currentKey = `${setupKey}|${resultKey}`;
   const stale = !!out && ranKey !== currentKey;
   const boundaryPlan = useMemo(() => buildFeaBoundaryPlan(setup, c.result?.bodies ?? []), [setupKey, resultKey, c.result?.bodies]);
@@ -187,16 +216,17 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
       setRanKey(`${stored.setupKey}|${stored.resultKey}`);
       setViewingRun(null);
     }
-    if (consumeFeaAutoLoad(c.doc.id, c.tabId) && !stored?.field && study?.material && items.some(([, e]) => e.kind === "fixture") && items.some(([, e]) => e.kind === "load")) {
+    // Asked for last: a new tab's set-up can arrive after the panel does, and the request must still be there.
+    if (!stored?.field && study?.material && items.some(([, e]) => e.kind === "fixture") && items.some(([, e]) => e.kind === "load") && consumeFeaAutoLoad(c.doc.id, c.tabId)) {
       void run();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stored, c.doc.id, c.tabId]);
+  }, [stored, setupKey, c.doc.id, c.tabId]);
   // The header's verdict band states the last check after this panel is closed (shell/verdictBand.ts).
   useEffect(() => {
     if (!out) return;
     const w = wordsOf(out, target, null), d = (out.max_deflection as Json | undefined)?.mm;
-    publishStrength(`${c.doc.id}:${c.tabId}`, { tone: w.verdict === "safe" ? "ok" : w.verdict === "marginal" ? "warn" : "bad", words: w.headline.split(" · ")[0], numbers: `SF ${fmt((out.min_safety_factor as Json).value)} · target ${plain(target)} · bends ${fmt(d)} mm`, modelKey: resultKey, stale });
+    publishStrength(`${c.doc.id}:${c.tabId}`, { tone: w.verdict === "safe" ? "ok" : w.verdict === "not_safe" ? "bad" : "warn", words: w.headline.split(" · ")[0], numbers: `SF ${fmt((out.min_safety_factor as Json).value)} · target ${plain(target)} · bends ${fmt(d)} mm`, modelKey: resultKey, stale });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [out, target, stale]);
 
@@ -237,13 +267,14 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
 
   async function run() {
     if (!c.regen.fea) return;
-    setBusy("run");
+    const job = startFeaRun(c.doc.id, c.tabId);
     setError(null);
+    setNotes([]);
     setOrient(null);
     // Ensure the 3D heatmap overlay is visible immediately once solved.
     setAnalysisState({ mode: "stress", on: true });
     try {
-      const r = await c.regen.fea({ tab: c.tabId, action: "run", setup, mesh: true, source: "panel", ...(field ? { known: field.hash } : {}) });
+      const r = await c.regen.fea({ tab: c.tabId, action: "run", setup, mesh: true, source: "panel", ...(field ? { known: field.hash } : {}) }, job.signal);
       const f = r.field as Json;
       const decoded = f && !f.unchanged ? decodeField(f) : field;
       if (decoded) setField(decoded);
@@ -283,10 +314,37 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
       // What to change is quoted from the orientation study: read it now (stress re-read per orientation, no re-solve).
       void orientation(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (job.signal.aborted) setNotes(["Stopped. The last result is kept."]);
+      else setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      job.done();
+    }
+  }
+
+  /** Fill in what is missing from the geometry, or put renamed faces back; each is one undo step and says what it chose. */
+  async function assist(what: "suggest" | "reattach") {
+    const reason = c.readOnly ? VIEW_ONLY : null;
+    if (!tab || reason) return setError(reason);
+    setBusy(what);
+    setError(null);
+    try {
+      const r = what === "suggest" ? await suggestSetup(host, tab, force) : await reattachSetup(host, tab);
+      if (r.ok) setNotes((r.assumptions as string[]) ?? []);
+      else setError(String(r.error));
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Change a fixture or load where it is: same id, one undo step, checked by the server like a new one. */
+  function editItem(id: string, patch: Json) {
+    const e = setup[id];
+    if (!e) return Promise.resolve(null);
+    const { kind, anchors: _a, ...rest } = { ...e, ...patch } as FeaEntry & { anchors?: unknown };
+    // "50 N" and "20 kg" are names the panel and the Assistant gave from the size: they follow it.
+    if (patch.force_n != null && /^[\d.,]+ (N|kg)$/.test(String(e.name))) rest.name = `${plain(Number(patch.force_n))} N`;
+    if (rest.direction == null) delete rest.direction;
+    return tool(kind === "fixture" ? "add_fea_fixture" : "add_fea_load", { ...(kind === "load" ? { type: "force" } : {}), id, ...rest });
   }
 
   /** `verify` (the button): re-solve the best one too. The automatic check after a run skips that. */
@@ -315,10 +373,19 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setupKey]);
 
+  async function rerunWith(study: Json) {
+    // Raised first: the saved change re-renders before the tool's reply arrives.
+    rerun.current = true;
+    if (!(await tool("fea_material", study))) rerun.current = false;
+  }
+
   async function onAdvice(a: FeaAdviceAction) {
     if (a === "orient") {
       const up = upName((orient?.best as Json | undefined)?.up);
-      if (await tool("fea_material", { print: { up } })) rerun.current = true;
+      await rerunWith({ print: { up } });
+    } else if (a === "refine") {
+      const mm = displayOut && trustOf(displayOut)?.refine_to_mm;
+      if (mm) await rerunWith({ element_size: mm });
     } else if (a === "study") requestGenerative("shape");
     else if (a === "material") document.getElementById(materialId)?.focus();
   }
@@ -378,8 +445,77 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
       showLayerPlane: Boolean(showLayerPlane && displayOut && isPrinted && criticalSpotMm),
       criticalSpotMm,
       criticalLabel: layerHeight,
+      drag: drag && { id: drag.id, factor: drag.factor, badge: `${plain(drag.value)} ${unitOf(setup[drag.id])}` },
     });
-  }, [boundaryPlan, c.result?.bodies, showLoads, showLayerPlane, hoverItemId, band, displayOut, study?.material, layer]);
+  }, [drag, boundaryPlan, c.result?.bodies, showLoads, showLayerPlane, hoverItemId, band, displayOut, study?.material, layer]);
+
+  // Pull a load's arrow to change its size; press it to open it in the list. Ahead of the view's own listeners, so the camera stays put.
+  const edit = useRef({ setup, editItem });
+  edit.current = { setup, editItem };
+  useEffect(() => {
+    const dom = c.overlay?.dom;
+    if (!dom || !showLoads) return;
+    type Pull = NonNullable<ReturnType<AnalysisLayer["pickLoad"]>> & { x: number; y: number; from: number; value: number; moved: boolean };
+    let pull: Pull | null = null, over: string | null = null;
+    const px = (e: PointerEvent) => {
+      const r = dom.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const hoverOn = (id: string | null) => {
+      if (id === over) return;
+      setHoverItemId((cur) => (id ?? (cur === over ? null : cur)));
+      dom.style.cursor = id ? "grab" : "";
+      over = id;
+    };
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      const p = px(e);
+      const hit = layer.current?.pickLoad(p.x, p.y, e.pointerType === "mouse" ? 9 : 22);
+      if (!hit) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      dom.setPointerCapture?.(e.pointerId);
+      const from = sizeOf(edit.current.setup[hit.id]);
+      pull = { ...hit, ...p, from, value: from, moved: false };
+    };
+    const move = (e: PointerEvent) => {
+      const p = px(e);
+      if (!pull) {
+        if (e.pointerType === "mouse" && !e.buttons) hoverOn(layer.current?.pickLoad(p.x, p.y)?.id ?? null);
+        return;
+      }
+      e.stopImmediatePropagation();
+      const by = { x: p.x - pull.x, y: p.y - pull.y };
+      if (!pull.moved && Math.hypot(by.x, by.y) < 4) return;
+      if (c.readOnly || !(pull.from > 0)) return;
+      pull.moved = true;
+      pull.value = draggedForce(pull.from, pull.tip, pull.tail, by);
+      setDrag({ id: pull.id, value: pull.value, factor: pull.value / pull.from });
+    };
+    const up = (e: PointerEvent) => {
+      if (!pull) return;
+      e.stopImmediatePropagation();
+      const { id, moved, value, from } = pull;
+      pull = null;
+      setOpenItem(id);
+      if (!moved || e.type === "pointercancel" || value === from) return setDrag(null);
+      const pressure = edit.current.setup[id]?.type === "pressure";
+      void edit.current.editItem(id, pressure ? { mpa: value } : { force_n: value }).finally(() => setDrag(null));
+    };
+    dom.addEventListener("pointerdown", down, true);
+    dom.addEventListener("pointermove", move, true);
+    dom.addEventListener("pointerup", up, true);
+    dom.addEventListener("pointercancel", up, true);
+    (window as unknown as { __gcFeaArrow?: unknown }).__gcFeaArrow = (id: string) => layer.current?.arrowOnScreen(id);
+    return () => {
+      dom.removeEventListener("pointerdown", down, true);
+      dom.removeEventListener("pointermove", move, true);
+      dom.removeEventListener("pointerup", up, true);
+      dom.removeEventListener("pointercancel", up, true);
+      dom.style.cursor = "";
+      delete (window as unknown as { __gcFeaArrow?: unknown }).__gcFeaArrow;
+    };
+  }, [c.overlay, c.readOnly, showLoads, layer]);
 
   // Draw the field (a copy of the positions: the layer moves its buffer when animating).
   useEffect(() => {
@@ -498,7 +634,14 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
   const tick = (v: number) => (ratio ? `${Math.abs(v / allow) < 5e-4 ? 0 : plain(v / allow, 2)}×` : formatFieldValue(v, "", which));
   const probeText = (v: number) => (ratio ? `${plain(v / allow, 2)} × allowable (${formatFieldValue(v, "MPa", which)})` : formatFieldValue(v, info.units, which));
   const orientBest = orient?.best as Json | undefined;
+  const has = (k: FeaEntry["kind"]) => items.some(([, e]) => e.kind === k);
+  const missing = boundaryPlan.warnings.filter((w) => w.code === "missing_face").length;
+  const next = viewingRun ? null : nextStep({
+    material: !!material, fixture: has("fixture"), load: has("load"), missing, running: !!running, result: !!out, stale,
+    ...(out ? { verdict: wordsOf(out, target, null).verdict } : {}),
+  });
   const advice = displayOut ? feaAdvice({
+    trust: trustOf(displayOut),
     sf: Number(sf?.value), target: displayTarget, governedBy: String(sf?.governed_by ?? ""), checking: !viewingRun && checking,
     orientation: !viewingRun && orientBest ? { label: String(orientBest.label), sf: Number(orientBest.min_safety_factor), current: Number((orient?.current as Json).min_safety_factor) } : null,
   }) : null;
@@ -573,10 +716,20 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
   };
 
   return (
-    <div className="ps-fea" aria-busy={!!busy}>
+    <div className="ps-fea" aria-busy={!!busy || !!running}>
+      {next && <p className="ps-fea-next" data-testid="fea-next">{next}</p>}
+      {!viewingRun && !(has("fixture") && has("load") && material) && (
+        <Button className="ps-fea-primary" icon={WandSparkles} size="xl" variant="secondary" onClick={() => void assist("suggest")} loading={busy === "suggest"} {...why(ro)}>{phrase("Suggest a set-up")}</Button>
+      )}
+      {notes.length > 0 && (
+        <div className="ps-fea-trust" role="status" data-testid="fea-notes">
+          <ul>{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+          <button type="button" className="ps-analysis-face" onClick={() => setNotes([])}>{phrase("Got it")}</button>
+        </div>
+      )}
       {displayOut && advice && (
         <>
-          <FeaVerdict out={displayOut} target={displayTarget} place={place} advice={advice} onAdvice={(a) => void onAdvice(a)} busy={busy === "fea_material" || busy === "run"} />
+          <FeaVerdict out={displayOut} target={displayTarget} place={place} advice={advice} onAdvice={(a) => void onAdvice(a)} onReshape={viewingRun ? undefined : () => requestGenerative("shape")} busy={busy === "fea_material" || !!running} />
           {displayThumb && (
             <div className="ps-fea-hist-preview">
               <img src={displayThumb} alt={phrase("Saved FEA heatmap snapshot")} />
@@ -585,7 +738,7 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
           )}
           {prevMetrics && curMetrics && (
             <div className="ps-fea-delta" aria-label={phrase("Change from previous FEA run")}>
-              <span className="ps-fea-delta-title">{phrase("Vs previous run")}</span>
+              <span className="ps-fea-delta-title">{stored?.previousOf ? `Vs ${stored.previousOf}` : phrase("Vs previous run")}</span>
               <div className="ps-fea-delta-row num">
                 {(() => {
                   const dSf = deltaPct(curMetrics.minSafetyFactor, prevMetrics.minSafetyFactor);
@@ -656,7 +809,7 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
         {boundaryPlan.warnings.map((w, i) => (
           <div key={`${w.code}-${i}`} className="ps-fea-warn" role="alert">
             <AlertTriangle size={14} aria-hidden />
-            <span>{w.message}</span>
+            <span>{w.message}{w.code === "missing_face" && <> <Button size="sm" variant="secondary" onClick={() => void assist("reattach")} loading={busy === "reattach"} {...why(ro)}>{phrase("Find it again")}</Button></>}</span>
           </div>
         ))}
         <ul className="ps-fea-items">
@@ -675,13 +828,35 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
                   className="ps-fea-item-btn"
                   disabled={!hasFaces}
                   title={hasFaces ? "Click to select and focus these faces in the 3D view" : describeFeaItem(e)}
-                  onClick={() => focusItemFaces(e)}
+                  aria-expanded={openItem === id}
+                  onClick={() => {
+                    setOpenItem(openItem === id ? null : id);
+                    focusItemFaces(e);
+                  }}
                 >
                   <span className={`ps-fea-dot ${kindClass}`} aria-hidden />
                   {e.kind === "fixture" ? <Anchor size={15} aria-hidden /> : e.type === "gravity" ? <Weight size={15} aria-hidden /> : <ArrowDownToLine size={15} aria-hidden />}
                   <span className="ps-fea-item-text">{describeFeaItem(e)}</span>
                 </button>
                 <IconButton size={32} icon={Trash2} label={`Remove ${String(e.name ?? id)}`} onClick={() => void tool("remove_fea_item", { items: [id], confirmed: true })} {...why(ro)} />
+                {openItem === id && hasFaces && (
+                  <div className="ps-fea-edit" role="group" aria-label={`Change ${String(e.name ?? id)}`}>
+                    {e.kind === "load" && (
+                      <div className="ps-analysis-row">
+                        <label className="ps-analysis-field"><span>{e.type === "pressure" ? phrase("Pressure") : phrase("Force")}</span>
+                          <NumberInput value={sizeOf(e)} unit={unitOf(e)} min={e.type === "pressure" ? undefined : 0.001} onChange={() => undefined}
+                            onCommit={(_, v) => v != null && v !== sizeOf(e) && void editItem(id, e.type === "pressure" ? { mpa: v } : { force_n: v })} {...why(ro)} />
+                        </label>
+                        {e.type !== "pressure" && (
+                          <label className="ps-analysis-field"><span>{phrase("Direction")}</span>
+                            <Select value={dirOf(e)} size={32} onValueChange={(d) => d !== "own" && void editItem(id, { direction: d === "into" ? null : d })} options={dirOf(e) === "own" ? [...DIRS, { value: "own", label: "As set (a vector or a face)" }] : DIRS} {...why(ro)} />
+                          </label>
+                        )}
+                      </div>
+                    )}
+                    <Button size="sm" variant="secondary" onClick={() => void editItem(id, { faces })} {...why(ro ?? noFaces)}>{phrase("Move it to the selected faces")}</Button>
+                  </div>
+                )}
               </li>
             );
           })}
@@ -703,13 +878,13 @@ export default function FeaSection({ c, layer, on }: { c: AnalysisContext; layer
       </section>
 
       <div className="ps-analysis-row">
-        <Button className="ps-fea-primary" variant="primary" size="xl" icon={Gauge} onClick={() => void run()} loading={busy === "run"}
+        <Button className="ps-fea-primary" variant="primary" size="xl" icon={Gauge} onClick={() => void run()} loading={!!running}
           {...why(needMaterial ?? (items.some(([, e]) => e.kind === "fixture") ? null : "Fix at least one face first.") ?? (items.some(([, e]) => e.kind === "load") ? null : "Add a load first."))}>
           {out ? (stale ? "Run analysis again with the changes" : "Run analysis again") : "Run analysis"}
         </Button>
         {stale && <span className="ps-analysis-hint" role="status">{phrase("The set-up or the part changed since this result.")}</span>}
       </div>
-      {busy === "run" && <p className="ps-analysis-wait"><Spinner size={12} label="Meshing and solving (up to 60 s)" /></p>}
+      {running && <Solving startedAt={running.startedAt} onStop={() => running.stop.abort()} />}
       {error && <p className="ps-analysis-error" role="alert">{error}</p>}
 
       {displayOut && (

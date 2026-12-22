@@ -7,14 +7,17 @@
  */
 import { phrase } from "../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../../api/http";
-import { Button, Checkbox, Dialog, Field, NumberInput, ProgressBar, Segmented, Select, Slider, toast } from "../../ui";
+import { api, ApiError } from "../../api/http";
+import { Button, Checkbox, Dialog, Field, NumberInput, ProgressBar, Segmented, Select, Slider, toast, useDock } from "../../ui";
 import { download as save } from "../exports";
 import { MorphViewer, thumbnail, type WireMesh } from "./render";
 import { familyOf, GLOSSARY, lightestSafe, nearCopyOf, orientationWords, plain, PRINT_LIMITS } from "@graphicad/ai-core/src/verdict";
 import { CagePanel, Pick, SfBadge, ShapeCard, shapeFrames, type LatticeMorph, type ShapeCand, type ShapeStudy } from "./ShapeParts";
 import { ParametricPanel } from "./ParametricPanel";
 import { feaTargetKey } from "./GenerativeHost";
+import { carrySetup, type Carried, type FeaSetupInfo } from "./carry";
+import { compareFeaWith, requestFeaAutoLoad } from "../../partstudio/analysis/feaStore";
+import { setAnalysisState } from "../../partstudio/analysis/state";
 import "./generative.css";
 
 interface Face { ref: string; type: string; area?: number; origin?: number[]; normal?: number[]; radius?: number }
@@ -41,7 +44,13 @@ export interface GenerativeDialogProps {
   initialMode?: string;
 }
 
-const MATERIALS = ["PLA", "PETG", "ABS", "ASA", "PA-CF"].map((m) => ({ value: m, label: m }));
+const MATERIALS = [
+  ...["PLA", "PETG", "ABS", "ASA", "PA", "PA-CF"].map((m) => ({ value: m, label: m })),
+  { value: "resin", label: "Resin (SLA)" }, { value: "al6061", label: "Aluminium 6061-T6" }, { value: "steel1018", label: "Steel 1018" },
+];
+const LIVE = ["running", "queued", "planned"];
+interface Row { study_id: string; status: string; tab: string; created_by_me: boolean; candidates: number }
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const DIRS = ["-z", "+z", "-x", "+x", "-y", "+y"].map((d) => ({ value: d, label: `${d.toUpperCase()} direction` }));
 const ALGOS: { key: string; label: string }[] = [
   { key: "simp", label: "Topology (SIMP)" },
@@ -94,6 +103,25 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
   const [sym, setSym] = useState("auto");
   const [shape, setShape] = useState<ShapeStudy | null>(null);
   const poll = useRef<AbortController | null>(null);
+  const dock = useDock();
+  const autoSuggestedFor = useRef<string | null>(null);
+  /** The Component's saved analysis, as a study takes it; `useCarried` until the person sets a load here. */
+  const [fea, setFea] = useState<FeaSetupInfo | undefined>();
+  const [useCarried, setUseCarried] = useState(true);
+  /** Finished studies of this Component from before the page was opened. */
+  const [earlier, setEarlier] = useState<{ mode: "shape" | "topo"; id: string; n: number } | null>(null);
+  // A study belongs to the Component it was started on.
+  useEffect(() => {
+    poll.current?.abort();
+    setStudy(null);
+    setShape(null);
+    setThumbs({});
+    setMorph(null);
+    setExplain(null);
+    setApplied({});
+    setEarlier(null);
+    setError(null);
+  }, [tab, server.docId, server.branch]);
   useEffect(() => {
     if (open) setMode(initialMode ?? "topo");
   }, [open, initialMode]);
@@ -103,6 +131,15 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
     if (!open || !tab) return;
     const ac = new AbortController();
     setBodies(null);
+    setFea(undefined);
+    // Optional: without it the set-up starts from the holes, as for a part nobody analysed.
+    api<{ fea?: FeaSetupInfo }>("GET", `${base}/branches/${encodeURIComponent(server.branch)}/parametric/discover?tab=${encodeURIComponent(tab)}`, undefined, { signal: ac.signal })
+      .then((r) => {
+        // Read again on every opening: the analysis may have changed since.
+        autoSuggestedFor.current = null;
+        setFea(r.fea ?? { has_setup: false, fixtures: [] });
+      })
+      .catch(() => !ac.signal.aborted && setFea({ has_setup: false, fixtures: [] }));
     api<{ bodies?: Body[] }>("POST", `${base}/branches/${encodeURIComponent(server.branch)}/regenerate`, { tab_id: tab }, { signal: ac.signal })
       .then((r) => {
         const solids = (r.bodies ?? []).filter((b) => (b.kind ?? "solid") === "solid" && b.faces?.length);
@@ -118,11 +155,17 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
     const b = bodies?.find((x) => x.id === body);
     if (!b?.faces) return [];
     const holes = b.faces.filter((f) => f.type === "cylinder" && (f.radius ?? 99) <= 15);
-    const flats = b.faces.filter((f) => !holes.includes(f)).sort((x, y) => (y.area ?? 0) - (x.area ?? 0)).slice(0, 16);
+    const used = new Set([...(fea?.fixtures ?? []), ...(fea?.loads ?? []).flatMap((l) => (Array.isArray(l.faces) ? l.faces.map(String) : []))]);
+    const flats = b.faces.filter((f) => !holes.includes(f)).sort((x, y) => (y.area ?? 0) - (x.area ?? 0)).filter((f, i) => i < 16 || used.has(f.ref));
     return [...holes, ...flats];
-  }, [bodies, body]);
+  }, [bodies, body, fea]);
+  const carried = useMemo<Carried | null>(() => carrySetup(fea, bodies?.find((x) => x.id === body)?.faces ?? []), [fea, bodies, body]);
+  // The part the analysis is about, not the first one in the list.
+  useEffect(() => {
+    const on = bodies?.find((b) => b.faces?.some((f) => fea?.fixtures.includes(f.ref)));
+    if (on) setBody(on.id);
+  }, [bodies, fea]);
 
-  const autoSuggestedFor = useRef<string | null>(null);
   useEffect(() => {
     setRoles({});
     autoSuggestedFor.current = null;
@@ -142,38 +185,75 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
     setRoles(next);
   }, [faces]);
   useEffect(() => {
-    if (!open || !body || !faces.length || autoSuggestedFor.current === body) return;
+    if (!open || !body || !faces.length || !fea || autoSuggestedFor.current === body) return;
     autoSuggestedFor.current = body;
-    suggest(true);
-  }, [open, body, faces, suggest]);
+    setUseCarried(!!carried);
+    if (!carried) return suggest(true);
+    const next: Roles = {};
+    for (const ref of carried.fixtures) next[ref] = { fixed: true, load: false, keep: true };
+    for (const ref of carried.loads.flatMap((l) => l.faces)) next[ref] = { fixed: !!next[ref]?.fixed, load: true, keep: true };
+    setRoles(next);
+    if (carried.material) setMaterial(carried.material);
+    if (carried.target) setSf(carried.target);
+  }, [open, body, faces, suggest, carried, fea]);
 
   const pick = (k: "fixed" | "load" | "keep") => Object.entries(roles).filter(([, r]) => r[k]).map(([ref]) => ref);
-  const setRole = (ref: string, k: "fixed" | "load" | "keep", v: boolean) =>
+  const setRole = (ref: string, k: "fixed" | "load" | "keep", v: boolean) => {
+    // The analysis's loads sit on its own faces: another choice of faces needs a load of its own.
+    if (k === "load") setUseCarried(false);
     setRoles((r) => ({ ...r, [ref]: { ...(r[ref] ?? { fixed: false, load: false, keep: false }), [k]: v } }));
+  };
+  const loadsFor = (faces: string[]) => (useCarried && carried ? carried.loads : [{ faces, magnitude_n: force, direction: dir }]);
 
-  const follow = useCallback(async (id: string) => {
+  /** Poll a study to its end. It runs on the server: a dropped connection is retried, and closing the page does not stop it. */
+  const follow = useCallback(async (kind: "gen-studies" | "shape-studies", id: string) => {
     poll.current?.abort();
     const ac = new AbortController();
     poll.current = ac;
-    for (;;) {
-      const s = await api<Study>("GET", `${base}/gen-studies/${id}?wait_ms=1500`, undefined, { signal: ac.signal });
+    for (let drops = 0; !ac.signal.aborted; ) {
+      let s: (Study & ShapeStudy) | undefined;
+      try {
+        s = await api<Study & ShapeStudy>("GET", `${base}/${kind}/${id}?wait_ms=1500`, undefined, { signal: ac.signal });
+      } catch (e) {
+        if (ac.signal.aborted) return;
+        if ((e instanceof ApiError && e.status < 500) || ++drops > 8) throw e;
+        await pause(500 * drops);
+        continue;
+      }
       if (ac.signal.aborted) return;
-      setStudy(s);
-      if (!["running", "queued", "planned"].includes(s.status)) return s;
+      drops = 0;
+      if (kind === "shape-studies") setShape(s);
+      else setStudy(s);
+      if (LIVE.includes(s.status)) continue;
+      // Without candidates the set-up comes back: say why, or the study seems to have vanished.
+      if (!s.candidates?.length) setError(s.message || (s.status === "cancelled" ? "Stopped before the first candidate was found." : "The study ended without a candidate."));
+      return;
     }
   }, [base]);
 
-  const followShape = useCallback(async (id: string) => {
-    poll.current?.abort();
-    const ac = new AbortController();
-    poll.current = ac;
-    for (;;) {
-      const s = await api<ShapeStudy>("GET", `${base}/shape-studies/${id}?wait_ms=1500`, undefined, { signal: ac.signal });
-      if (ac.signal.aborted) return;
-      setShape(s);
-      if (!["running", "queued", "planned"].includes(s.status)) return s;
-    }
-  }, [base]);
+  // After a reload: pick up the study still running on this Component, or offer the last finished one.
+  useEffect(() => {
+    if (!open || !tab || study || shape) return;
+    let live = true;
+    const rows = async (kind: "gen-studies" | "shape-studies") => (await api<{ studies: Row[] }>("GET", `${base}/${kind}`)).studies.filter((r) => r.tab === tab && r.created_by_me);
+    void Promise.all([rows("gen-studies"), rows("shape-studies")]).then(async ([topo, bent]) => {
+      if (!live) return;
+      const all = [...bent.map((r) => ({ ...r, mode: "shape" as const })), ...topo.map((r) => ({ ...r, mode: "topo" as const }))];
+      const now = all.find((r) => r.status === "running" || r.status === "queued");
+      if (now) {
+        setMode(now.mode);
+        await follow(now.mode === "shape" ? "shape-studies" : "gen-studies", now.study_id);
+        return;
+      }
+      const done = all.find((r) => r.candidates > 0);
+      setEarlier(done ? { mode: done.mode, id: done.study_id, n: done.candidates } : null);
+    }).catch((e) => live && !(e instanceof ApiError) && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+    // Only on opening: a study started here is followed by run().
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, tab, base]);
 
   // Thumbnails once the candidates are in.
   const sbase = mode === "shape" ? "shape-studies" : "gen-studies";
@@ -205,17 +285,19 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
     const fixtures = pick("fixed");
     const loads = pick("load");
     if (!fixtures.length || !loads.length) return setError("Tick at least one fixed face and one loaded face.");
+    const both = !useCarried && loads.every((r) => fixtures.includes(r));
+    if (both) return setError("Every loaded face is also fixed, so the part would not feel the load. Tick the load on another face.");
     if (mode === "shape") return runShape(fixtures, loads);
     try {
       setBusy("run");
       const created = await api<Study>("POST", `${base}/branches/${encodeURIComponent(server.branch)}/gen/studies`, {
-        tab, body, fixtures, loads: [{ faces: loads, magnitude_n: force, direction: dir }],
+        tab, body, fixtures, loads: loadsFor(loads),
         keep: pick("keep").length ? [{ faces: pick("keep"), wall_mm: wall }] : [],
         material, target_safety_factor: sf, mass_reduction_pct: reduction, algorithms: algos, ...(element ? { element_mm: element } : {}),
       });
       setStudy(created);
       await api<Study>("POST", `${base}/gen-studies/${created.study_id}/run?wait_ms=0`, {});
-      await follow(created.study_id);
+      await follow("gen-studies", created.study_id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -228,12 +310,12 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
       setBusy("run");
       const n = Number(cage);
       const created = await api<ShapeStudy>("POST", `${base}/branches/${encodeURIComponent(server.branch)}/gen/shape-studies`, {
-        tab, body, fixtures, loads: [{ faces: loads, magnitude_n: force, direction: dir }], keep: pick("keep").filter((r) => !fixtures.includes(r) && !loads.includes(r)),
+        tab, body, fixtures, loads: loadsFor(loads), keep: pick("keep").filter((r) => !fixtures.includes(r) && !loads.includes(r)),
         material, target_safety_factor: sf, lattice: [n, n, n], symmetry: sym, ...(maxMove ? { max_move_mm: maxMove } : {}),
       });
       setShape(created);
       await api("POST", `${base}/shape-studies/${created.study_id}/run?wait_ms=0`, {});
-      await followShape(created.study_id);
+      await follow("shape-studies", created.study_id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -243,13 +325,24 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
 
   const cancel = () => cur && void api("POST", `${base}/${sbase}/${cur.study_id}/cancel`, {}).catch(() => undefined);
 
+  /** Open an applied candidate. A bent solid brings the analysis along, so it is checked again at once, against the part it came from. */
+  const openApplied = (id: string) => {
+    onClose();
+    openTab(id);
+    if (mode !== "shape") return;
+    if (useCarried && carried && tab) compareFeaWith(server.docId, id, tab, "the original part");
+    requestFeaAutoLoad(server.docId, id);
+    setAnalysisState({ mode: "stress", on: true });
+    dock.open("analysis");
+  };
+
   const apply = async (c: Candidate | ShapeCand) => {
     if (!cur) return;
     try {
       setBusy(`apply-${c.id}`);
       const r = await api<{ tab_id: string; tab_name: string; seq: number }>("POST", `${base}/${sbase}/${cur.study_id}/candidates/${c.id}/apply`, {});
       setApplied((a) => ({ ...a, [c.id]: { tab: r.tab_id, name: r.tab_name } }));
-      toast({ title: `Added ${r.tab_name}`, description: `${fmt(c.mass_g)} g, safety factor ${fmt(c.safety_factor, 2)}. One undo removes it.`, tone: "success", action: { label: "Open", run: () => (onClose(), openTab(r.tab_id)) } });
+      toast({ title: `Added ${r.tab_name}`, description: `${fmt(c.mass_g)} g, safety factor ${fmt(c.safety_factor, 2)}. One undo removes it.`, tone: "success", action: { label: "Open", run: () => openApplied(r.tab_id) } });
       document.dispatchEvent(new CustomEvent("gc:generative-applied", { detail: { tab: r.tab_id, candidate: c.id, seq: r.seq } }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -289,7 +382,7 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
     setExplain({ id: c.id, text: r.explanation });
   };
 
-  const running = cur && ["running", "queued", "planned"].includes(cur.status);
+  const running = cur && LIVE.includes(cur.status);
   const cands = study?.candidates ?? [];
   const scands = shape?.candidates ?? [];
   const shapeOn = mode === "shape";
@@ -323,6 +416,19 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
           <section className="gen-setup" aria-label={phrase("Study set-up")}>
             <Segmented value={mode} onValueChange={(m) => (setMode(m), setMorph(null), setThumbs({}))} options={MODES} aria-label={phrase("Study kind")} />
             {shapeOn && <p className="gen-note">{phrase("Bends the real solid with a lattice of handles: the output is a solid with one deform feature, editable afterwards. It removes less mass than topology. Fixed, loaded and kept faces are pinned (0.000 mm).")}</p>}
+            {earlier && (
+              <p className="gen-note" data-testid="gen-earlier">
+                {`Your last study of this Component is still on the server (${earlier.n} candidate${earlier.n === 1 ? "" : "s"}).`}{" "}
+                <Button type="button" variant="secondary" size="sm" onClick={() => (setMode(earlier.mode), setEarlier(null), void follow(earlier.mode === "shape" ? "shape-studies" : "gen-studies", earlier.id).catch((e) => setError(e instanceof Error ? e.message : String(e))))}>{phrase("Show it")}</Button>
+              </p>
+            )}
+            {carried && useCarried && (
+              <div className="gen-note" role="status" data-testid="gen-carried">
+                <p>{phrase("From the analysis: the held faces, material, target and")} {carried.words.join("; ")}.</p>
+                {carried.left.length > 0 && <p>{phrase("Left out:")} {carried.left.join("; ")}.</p>}
+                <Button type="button" variant="secondary" size="sm" onClick={() => setUseCarried(false)}>{phrase("Set one load here instead")}</Button>
+              </div>
+            )}
             {bodies && bodies.length > 1 && (
               <Field label="Part (also the design space)"><Select value={body} onValueChange={setBody} options={bodies.map((b) => ({ value: b.id, label: b.name }))} /></Field>
             )}
@@ -339,8 +445,12 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
               ))}
             </div>
             <div className="gen-form">
-              <Field label="Load"><NumberInput value={force} onChange={(_, v) => v != null && setForce(v)} min={0.001} unit="N" /></Field>
-              <Field label="Load direction"><Select value={dir} onValueChange={setDir} options={DIRS} /></Field>
+              {!(carried && useCarried) && (
+                <>
+                  <Field label="Load"><NumberInput value={force} onChange={(_, v) => v != null && setForce(v)} min={0.001} unit="N" /></Field>
+                  <Field label="Load direction"><Select value={dir} onValueChange={setDir} options={DIRS} /></Field>
+                </>
+              )}
               <Field label="Material"><Select value={material} onValueChange={setMaterial} options={MATERIALS} /></Field>
               <Field label="Target safety factor" hint={GLOSSARY.target}><NumberInput value={sf} onChange={(_, v) => v != null && setSf(v)} min={0.1} max={20} step={0.1} /></Field>
               {shapeOn ? (
@@ -390,7 +500,7 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
             </p>
             <ol className="gen-grid" data-testid="gen-grid">
               {scands.map((c) => (
-                <ShapeCard key={c.id} c={c} lightest={c.id === lightestSafe(scands)?.id} sourceMass={shape.source_mass_g} a={{ apply: () => void apply(c), morph: () => void showMorph(c), stl: () => void download(c), busy, readOnlyReason, thumb: thumbs[c.id], applied: applied[c.id], open: () => (onClose(), openTab(applied[c.id].tab)) }} />
+                <ShapeCard key={c.id} c={c} lightest={c.id === lightestSafe(scands)?.id} sourceMass={shape.source_mass_g} a={{ apply: () => void apply(c), morph: () => void showMorph(c), stl: () => void download(c), busy, readOnlyReason, thumb: thumbs[c.id], applied: applied[c.id], open: () => openApplied(applied[c.id].tab) }} />
               ))}
             </ol>
             {morph && <Morph key={morph.id} frames={morph.frames} id={morph.id} />}
@@ -430,7 +540,7 @@ export default function GenerativeDialog({ open, onClose, server, tab, openTab, 
                   {applied[c.id] && (
                     <p className="gen-applied" role="status">
                       {phrase("Added as")} {applied[c.id].name} (one undo removes it).{" "}
-                      <Button type="button" variant="secondary" size="lg" onClick={() => (onClose(), openTab(applied[c.id].tab))} data-testid={`gen-open-${c.id}`}>{phrase("Open tab")}</Button>
+                      <Button type="button" variant="secondary" size="lg" onClick={() => openApplied(applied[c.id].tab)} data-testid={`gen-open-${c.id}`}>{phrase("Open tab")}</Button>
                     </p>
                   )}
                   <div className="gen-card-actions">

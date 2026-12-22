@@ -58,3 +58,18 @@ describe("plain words for strength results", () => {
     expect(recommend(shape).text).toBe("Every candidate clears your target safety factor of 2. #1 ranks first at 122 g; #3 is lighter (120 g) but it is flagged: second difference 0.50 of the bound. Pick #1, or #3 if that is acceptable.");
   });
 });
+
+describe("a verdict that knows its mesh", () => {
+  const trust = (level: "good" | "check" | "poor", cautious: number) => ({ level, summary: "", reasons: [{ code: "x", level, text: "t", fix: "Use an element size of 1 mm or less." }], refine_to_mm: 1, cautious_safety_factor: cautious });
+  it("does not pass a part on a mesh that cannot show it, and still fails one that fails", () => {
+    expect(feaWords({ sf: 16.8, target: 2, trust: trust("poor", 12) }).verdict).toBe("unproven");
+    expect(feaWords({ sf: 1.5, target: 2, trust: trust("poor", 1.2) }).verdict).toBe("not_safe");
+    expect(feaAdvice({ sf: 16.8, target: 2, trust: trust("poor", 12) }).action).toBe("refine");
+  });
+  it("decides on the cautious number and shows both", () => {
+    const w = feaWords({ sf: 2.1, target: 2, trust: trust("check", 1.8) });
+    expect(w.verdict).toBe("not_safe");
+    expect(w.headline).toContain("about 1.8");
+    expect(w.headline).toContain("computed 2.1");
+  });
+});

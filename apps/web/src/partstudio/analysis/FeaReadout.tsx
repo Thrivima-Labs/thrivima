@@ -6,9 +6,9 @@
  * without a browser that no value of the run became unreachable.
  */
 import { phrase } from "../../i18n";
-import { CircleAlert, CircleCheck, CircleX } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleHelp, CircleX } from "lucide-react";
 import { Badge, Button } from "../../ui";
-import { FAILURE_MODE, GLOSSARY, MESH_ERROR_OK_PCT, feaWords, plain, type FeaAdviceAction, type Verdict } from "@graphicad/ai-core/src/verdict";
+import { FAILURE_MODE, GLOSSARY, MESH_ERROR_OK_PCT, feaWords, plain, trustOf, type FeaAdviceAction, type Verdict } from "@graphicad/ai-core/src/verdict";
 
 type Json = Record<string, unknown>;
 
@@ -17,6 +17,7 @@ export const VERDICT_CHIP = {
   safe: { tone: "success", icon: CircleCheck },
   marginal: { tone: "warning", icon: CircleAlert },
   not_safe: { tone: "danger", icon: CircleX },
+  unproven: { tone: "warning", icon: CircleHelp },
 } as const satisfies Record<Verdict, { tone: string; icon: unknown }>;
 
 /** 3 significant figures, the way the panel has always printed its numbers. */
@@ -39,6 +40,7 @@ export function wordsOf(out: Json, target: number, place: string | null) {
   const sf = o(out.min_safety_factor);
   const applied = o(out.equilibrium).applied_n as number[] | undefined;
   return feaWords({
+    trust: trustOf(out),
     sf: Number(sf.value), target, governedBy: String(sf.governed_by ?? ""), heightMm: Number(o(out.critical_layer_band).height_mm),
     deflectionMm: Number(o(out.max_deflection).mm), appliedN: applied ? Math.hypot(...applied) : undefined, place,
   });
@@ -50,12 +52,27 @@ export interface VerdictProps {
   place: string | null;
   advice: { text: string; action: FeaAdviceAction; button?: string };
   onAdvice?(a: FeaAdviceAction): void;
+  /** Hands the part, its supports and loads to a shape study; offered when the part needs to change. */
+  onReshape?(): void;
   busy?: boolean;
+}
+
+/** Whether the mesh and the set-up carry the number, and what to do when they do not. */
+function Trust({ out }: { out: Json }) {
+  const t = trustOf(out);
+  if (!t) return null;
+  const rows = t.reasons.filter((r) => r.level !== "good");
+  return (
+    <div className={`ps-fea-trust is-${t.level}`} data-trust={t.level}>
+      <p>{t.summary}{rows[0] ? ` ${rows[0].fix}` : ""}</p>
+      {rows.length > 1 && <ul>{rows.slice(1).map((r) => <li key={r.code}>{r.text} {r.fix}</li>)}</ul>}
+    </div>
+  );
 }
 
 const Gloss = ({ children }: { children: string }) => <span className="ps-legend-examples ps-fea-gloss">{children}</span>;
 
-export function FeaVerdict({ out, target, place, advice, onAdvice, busy }: VerdictProps) {
+export function FeaVerdict({ out, target, place, advice, onAdvice, onReshape, busy }: VerdictProps) {
   const sf = o(out.min_safety_factor), band = o(out.critical_layer_band), vm = o(out.max_von_mises), mesh = o(out.mesh);
   const w = wordsOf(out, target, place);
   const chip = VERDICT_CHIP[w.verdict];
@@ -69,17 +86,19 @@ export function FeaVerdict({ out, target, place, advice, onAdvice, busy }: Verdi
         <strong>{w.headline}</strong>
       </p>
       <p>{w.consequence}</p>
+      <Trust out={out} />
       <dl className="ps-analysis-stats ps-fea-numbers" aria-label={phrase("Results")}>
         <div><dt>{phrase("Lowest safety factor")}</dt><dd className="num"><strong>{fmt(sf.value, 3)}</strong> (your target {plain(target)}){mode ? `, ${mode.term}` : ""}<Gloss>{mode ? `${GLOSSARY.safety_factor}. ${mode.term}: ${mode.gloss}` : GLOSSARY.safety_factor}</Gloss></dd></div>
         <div><dt>{phrase("Weakest layer")}</dt><dd className="num">{fmt(band.height_mm, 3)} mm of print height ({fmt(band.from_mm, 3)}–{fmt(band.to_mm, 3)} mm)<Gloss>{GLOSSARY.layer_band}</Gloss></dd></div>
         <div><dt>{phrase("Where")}</dt><dd>{w.where || "—"} <span className="num ps-legend-examples">{at(band.at_mm)}</span></dd></div>
         <div><dt>{phrase("Max stress (von Mises)")}</dt><dd className="num">{fmt(vm.mpa)} MPa{allow > 0 ? `, ${plain(Number(vm.mpa) / allow, 2)}× the ${plain(allow)} MPa allowed` : ""}<Gloss>{GLOSSARY.von_mises}</Gloss></dd></div>
         <div><dt>{phrase("Max deflection")}</dt><dd className="num">{fmt(o(out.max_deflection).mm)} mm<Gloss>{GLOSSARY.deflection}</Gloss></dd></div>
-        <div><dt>{phrase("Mesh error")}</dt><dd className="num">{plain(err, 1)} % ({err <= MESH_ERROR_OK_PCT ? `under ${MESH_ERROR_OK_PCT} % is fine` : `over ${MESH_ERROR_OK_PCT} %: try a smaller element size`})</dd></div>
+        <div><dt>{phrase("Mesh error")}</dt><dd className="num">{err < 0.01 ? "under 0.01" : plain(err, 1)} % ({err <= MESH_ERROR_OK_PCT ? `under ${MESH_ERROR_OK_PCT} % is fine` : `over ${MESH_ERROR_OK_PCT} %: try a smaller element size`})</dd></div>
       </dl>
       <div className="ps-fea-advice">
         <p><strong>{phrase("What to change:")}</strong> {advice.text}</p>
         {advice.button && onAdvice && <Button size="lg" variant="secondary" loading={busy} onClick={() => onAdvice(advice.action)}>{advice.button}</Button>}
+        {onReshape && (w.verdict === "not_safe" || w.verdict === "marginal") && <Button size="lg" variant="ghost" onClick={onReshape} title={phrase("Bends the part to reach your target with these supports and loads")}>{phrase("Reshape it for these loads")}</Button>}
       </div>
     </section>
   );

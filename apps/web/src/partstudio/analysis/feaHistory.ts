@@ -9,6 +9,7 @@
  */
 import { FEA_COLLECTION, type FeaEntry } from "@graphicad/ai-core/src/fea";
 import type { FeaFieldData } from "@graphicad/ai-core/src/feaField";
+import { feaWords, trustOf } from "@graphicad/ai-core/src/verdict";
 import { api } from "../../api/http";
 import type { Op } from "../../doc/types";
 
@@ -271,7 +272,7 @@ export function buildFeaHistoryDetail(opts: {
     max_vm_mpa: Number(vm.mpa ?? 0),
     max_defl_mm: Number(df.mm ?? 0),
     governed_by: String(sf.governed_by ?? ""),
-    verdict: String(out.verdict ?? ""),
+    verdict: String(out.verdict ?? feaWords({ sf: minSf, target, trust: trustOf(out) }).label),
     critical_height_mm: band.height_mm != null && Number.isFinite(Number(band.height_mm)) ? Number(band.height_mm) : null,
     weak_spot_mm: weakSpot,
     fixture_count: fixtureCount,

@@ -19,12 +19,16 @@ use gc_fea::print::{self, Candidate};
 use gc_fea::run::{DisplayFields, Run};
 use gc_fea::solve::{Fixture, Load, SolveOptions, Study};
 use gc_fea::trisoup::TriSoup;
+use gc_fea::trust::{self, Trust};
 use gc_fea::FeaError;
 use gc_occt::analysis::AnalysisMesh;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Lets the server stop a run nobody is waiting for any more.
+pub use gc_fea::cancel;
 
 /// The tab collection the set-up lives in.
 pub const COLLECTION: &str = "fea";
@@ -37,7 +41,9 @@ pub const AUTO_TETS: usize = 40_000;
 pub struct FeaRequest {
     /// `run` (solve or reuse, summary and optionally the field), `check`
     /// (resolve the set-up, no solve), `orientation` (the print-orientation
-    /// study) or `materials` (the library).
+    /// study), `materials` (the library), `propose` (fixtures and loads read
+    /// off the geometry) or `repair` (faces the set-up lost, with the closest
+    /// face there is now).
     pub action: String,
     /// Element size for this request, mm (else the study's, else automatic).
     #[serde(default)]
@@ -54,6 +60,12 @@ pub struct FeaRequest {
     /// Orientation: re-solve the best candidate to measure the stiffness effect (default true).
     #[serde(default)]
     pub verify: Option<bool>,
+    /// `propose`: which way the load pushes (default "-z", a hanging or resting weight).
+    #[serde(default)]
+    pub direction: Option<Value>,
+    /// `propose`: the part, when the Component has several.
+    #[serde(default)]
+    pub part: Option<String>,
 }
 
 // ---------------------------------------------------------------- set-up
@@ -66,13 +78,13 @@ struct Parsed {
     echo: Vec<Value>,
 }
 
-fn study_entry(setup: &Map<String, Value>) -> Option<&Value> {
+pub(super) fn study_entry(setup: &Map<String, Value>) -> Option<&Value> {
     setup
         .get("study")
         .or_else(|| setup.values().find(|v| v["kind"] == "study"))
 }
 
-fn strings(v: &Value) -> Vec<String> {
+pub(super) fn strings(v: &Value) -> Vec<String> {
     match v {
         Value::String(s) => vec![s.clone()],
         Value::Array(a) => a
@@ -83,7 +95,7 @@ fn strings(v: &Value) -> Vec<String> {
     }
 }
 
-fn label(id: &str, v: &Value, fallback: &str) -> String {
+pub(super) fn label(id: &str, v: &Value, fallback: &str) -> String {
     v["name"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
@@ -91,7 +103,7 @@ fn label(id: &str, v: &Value, fallback: &str) -> String {
         .unwrap_or_else(|| format!("{fallback} {id}"))
 }
 
-fn body_named(rg: &Regen, part: &str) -> R<usize> {
+pub(super) fn body_named(rg: &Regen, part: &str) -> R<usize> {
     let p = part.strip_prefix("body:").unwrap_or(part);
     rg.bodies
         .iter()
@@ -104,7 +116,7 @@ fn body_named(rg: &Regen, part: &str) -> R<usize> {
         .ok_or_else(|| format!("no part `{part}`; parts: {}", parts_list(rg)))
 }
 
-fn parts_list(rg: &Regen) -> String {
+pub(super) fn parts_list(rg: &Regen) -> String {
     rg.bodies
         .iter()
         .filter(|b| b.kind == BodyKind::Solid)
@@ -114,7 +126,13 @@ fn parts_list(rg: &Regen) -> String {
 }
 
 /// Face refs → (body, face indices), all on one body.
-fn faces_of(rg: &Regen, what: &str, refs: &[String], body: &mut Option<usize>) -> R<Vec<u32>> {
+fn faces_of(
+    rg: &Regen,
+    what: &str,
+    refs: &[String],
+    anchors: &Value,
+    body: &mut Option<usize>,
+) -> R<Vec<u32>> {
     if refs.is_empty() {
         return Err(format!(
             "{what} has no faces: give face refs from find_faces"
@@ -123,7 +141,10 @@ fn faces_of(rg: &Regen, what: &str, refs: &[String], body: &mut Option<usize>) -
     let mut out = Vec::new();
     for r in refs {
         let (bi, fi) = rg.find_face(r).ok_or_else(|| {
-            format!("{what}: no face `{r}` in this Component (it may have changed; use find_faces)")
+            let found = super::fea_setup::suggest(rg, *body, r, anchors)
+                .map(|s| format!("; the closest match now is `{}` ({})", s.face, s.why))
+                .unwrap_or_else(|| "; pick the face again".into());
+            format!("{what}: no face `{r}` in this Component any more (it may have changed){found}")
         })?;
         if rg.bodies[bi].kind != BodyKind::Solid {
             return Err(format!(
@@ -186,7 +207,7 @@ fn area_vector(m: &AnalysisMesh, faces: &[u32]) -> (V3, f64) {
     (a, area)
 }
 
-fn num(v: &Value, key: &str) -> R<Option<f64>> {
+pub(super) fn num(v: &Value, key: &str) -> R<Option<f64>> {
     match &v[key] {
         Value::Null => Ok(None),
         x => x
@@ -241,6 +262,7 @@ fn parse(rg: &Regen, setup: &Map<String, Value>, meshes: &mut MeshCache) -> R<Pa
                     rg,
                     &format!("fixture `{name}`"),
                     &strings(&v["faces"]),
+                    &v["anchors"],
                     &mut body,
                 )?;
                 let fix = strings(&v["fix"]);
@@ -286,6 +308,7 @@ fn parse(rg: &Regen, setup: &Map<String, Value>, meshes: &mut MeshCache) -> R<Pa
                 rg,
                 &format!("load `{name}`"),
                 &strings(&v["faces"]),
+                &v["anchors"],
                 &mut body,
             )?),
             _ => None,
@@ -480,6 +503,9 @@ impl Domain for BodyDomain<'_> {
         }
         let mut out = Vec::with_capacity(pts.len());
         for chunk in pts.chunks(20_000) {
+            if cancel::cancelled() {
+                return Err(FeaError::Cancelled);
+            }
             if Instant::now() > self.deadline {
                 return Err(FeaError::Timeout {
                     phase: "classifying grid points against the solid".into(),
@@ -637,6 +663,7 @@ pub struct Kept {
     echo: Vec<Value>,
     print: PrintSettings,
     solved_ms: f64,
+    trust: Trust,
     /// How grid points were classified against the solid.
     classifier: &'static str,
 }
@@ -686,17 +713,7 @@ fn solve_kept(
     if freeform(&body.shape) {
         domain = domain.with_parity(&overlay);
     }
-    let (size, auto_size) = match req.element_size.or(p.element_size) {
-        Some(s) => (s, false),
-        None => {
-            let s = gc_fea::mesh::size_for(&domain, AUTO_TETS);
-            // Two significant figures, so the size reads as a number a person would choose.
-            let d = 10f64.powi(s.log10().floor() as i32 - 1);
-            (((s / d).round() * d).max(0.1), true)
-        }
-    };
-    let mo = MeshOptions {
-        element_size: size,
+    let mut mo = MeshOptions {
         deadline: Some(deadline),
         ..Default::default()
     };
@@ -709,7 +726,22 @@ fn solve_kept(
     } else {
         "OCCT BRepClass3d_SolidClassifier"
     };
-    let run = gc_fea::run::run(&domain, p.study, &mo, &so).map_err(|e| e.to_string())?;
+    let (run, size, auto_size) = match req.element_size.or(p.element_size) {
+        Some(s) => {
+            mo.element_size = s;
+            let r = gc_fea::run::run(&domain, p.study, &mo, &so).map_err(|e| e.to_string())?;
+            (r, s, false)
+        }
+        None => {
+            let s = gc_fea::mesh::size_for(&domain, AUTO_TETS);
+            let (r, s) =
+                trust::run_auto(&domain, &p.study, s, &mo, &so).map_err(|e| e.to_string())?;
+            (r, s, true)
+        }
+    };
+    mo.element_size = size;
+    let compared = trust::compare(&domain, &run, &mo, &so).map_err(|e| e.to_string())?;
+    let judged = trust::judge(&run, compared);
     let overlay = refine_overlay(&overlay, size);
     let fields = run
         .fields_on(&overlay.positions)
@@ -744,6 +776,7 @@ fn solve_kept(
         field_hash: hex16(&fh.finalize()),
         echo: p.echo,
         print: p.print,
+        trust: judged,
         solved_ms: t0.elapsed().as_secs_f64() * 1e3,
         classifier,
     });
@@ -851,6 +884,7 @@ fn run_json(k: &Kept, reused: bool, req: &FeaRequest) -> R<Value> {
     s["element_size_mm"] = json!(k.element_size);
     s["element_size_auto"] = json!(k.auto_size);
     s["print_settings"] = serde_json::to_value(&k.print).unwrap_or(Value::Null);
+    s["trust"] = json!(k.trust);
     s["reused"] = json!(reused);
     s["result_id"] = json!(k.key);
     s["solved_ms"] = json!((k.solved_ms * 10.0).round() / 10.0);
@@ -933,6 +967,9 @@ fn check(rg: &Regen, setup: &Map<String, Value>) -> R<Value> {
         let (_, area) = area_vector(m, &faces);
         let mut it = e.clone();
         it["area_mm2"] = json!((area * 100.0).round() / 100.0);
+        if !faces.is_empty() {
+            it["anchors"] = super::fea_setup::anchors(rg, &strings(&e["faces"]));
+        }
         items.push(it);
     }
     let size_auto = gc_fea::mesh::size_for(
@@ -958,6 +995,8 @@ pub fn fea(rg: &Regen, req: &FeaRequest, setup: &Map<String, Value>) -> R<Value>
     match req.action.as_str() {
         "materials" => Ok(materials_json()),
         "check" => check(rg, setup),
+        "propose" => super::fea_setup::propose(rg, req, setup),
+        "repair" => Ok(super::fea_setup::repair(rg, setup)),
         "run" | "results" => {
             let (k, reused) = solve_kept(rg, req, setup, deadline)?;
             run_json(&k, reused, req)
@@ -981,7 +1020,7 @@ pub fn fea(rg: &Regen, req: &FeaRequest, setup: &Map<String, Value>) -> R<Value>
             Ok(out)
         }
         other => Err(format!(
-            "unknown FEA action `{other}`: use run, check, orientation or materials"
+            "unknown FEA action `{other}`: use run, check, propose, repair, orientation or materials"
         )),
     }
 }

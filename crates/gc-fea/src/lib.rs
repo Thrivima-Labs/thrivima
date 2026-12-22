@@ -13,6 +13,7 @@
 //! Units: mm, N, MPa (N/mm²), tonnes/mm³ inside; g/cm³ and m/s² at the API.
 //! Pure Rust with no kernel dependency, so it runs (and is tested) without OCCT.
 
+pub mod cancel;
 pub mod elastic;
 pub mod field;
 pub mod linalg;
@@ -23,6 +24,7 @@ pub mod run;
 pub mod shapes;
 pub mod solve;
 pub mod trisoup;
+pub mod trust;
 
 use thiserror::Error;
 
@@ -52,13 +54,24 @@ pub enum FeaError {
     NoLoad,
     #[error("the part is not held: it can still {}. Fix more faces, or fix all three directions on a face", motions.join(" and "))]
     Floating { motions: Vec<String> },
+    #[error("load `{load}` acts on faces a fixture holds, so it goes straight into the support and stresses nothing: put it on faces that are not held, or remove that fixture")]
+    LoadHeld { load: String },
+    #[error("at {element_size} mm elements the mesh falls into {pieces} pieces and {lost_pct:.0} % of the part would be left out: a wall thinner than an element joins them. Use an element size of {suggested_size} mm or less (if it still falls apart, the part's lumps only touch at an edge or point: join them properly)")]
+    FellApart {
+        element_size: f64,
+        pieces: usize,
+        lost_pct: f64,
+        suggested_size: f64,
+    },
+    #[error("cancelled")]
+    Cancelled,
     #[error("{what} is on face {face}, which no boundary triangle of the {element_size} mm mesh landed on (the face is smaller than an element): use a smaller element size")]
     EmptyFace {
         what: String,
         face: u32,
         element_size: f64,
     },
-    #[error("the solver did not converge: relative residual {residual:.2e} after {iterations} iterations{}", if *timed_out { " (stopped at the time limit)" } else { "" })]
+    #[error("the solver did not converge: relative residual {residual:.2e} after {iterations} iterations{}: use a larger element size, and hold the part on more than a sliver of a face", if *timed_out { " (stopped at the time limit)" } else { "" })]
     NotConverged {
         iterations: usize,
         residual: f64,

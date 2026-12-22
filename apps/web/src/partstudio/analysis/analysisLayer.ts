@@ -75,6 +75,8 @@ export class AnalysisLayer {
   private marker: CSS2DObject | null = null;
   private readonly bcGroup = new THREE.Group();
   private bcLabels: CSS2DObject[] = [];
+  /** The load arrows drawn, by set-up item, so one can be picked and pulled. */
+  private arrows: { id: string; tip: Vec3; tail: Vec3 }[] = [];
 
   constructor(private readonly ctx: OverlayContext) {
     this.group.name = "r7-analysis";
@@ -291,12 +293,34 @@ export class AnalysisLayer {
     return { body: m.body.id, face, value, point: [h.point.x, h.point.y, h.point.z] };
   }
 
+  /** A drawn arrow of load `id`, in CSS px of the canvas. */
+  arrowOnScreen(id: string): { id: string; tip: { x: number; y: number }; tail: { x: number; y: number } } | null {
+    const a = this.arrows.find((x) => x.id === id);
+    return a ? { id, tip: this.ctx.project(a.tip), tail: this.ctx.project(a.tail) } : null;
+  }
+
+  /** The load whose arrow is under a CSS-pixel point. Measured on screen, because a shaft is a few pixels wide and a finger is not. */
+  pickLoad(x: number, y: number, reach = 9): ReturnType<AnalysisLayer["arrowOnScreen"]> {
+    let best: ReturnType<AnalysisLayer["arrowOnScreen"]> = null, bestD = reach;
+    for (const a of this.arrows) {
+      const tip = this.ctx.project(a.tip), tail = this.ctx.project(a.tail);
+      if (!tip.visible && !tail.visible) continue;
+      const dx = tail.x - tip.x, dy = tail.y - tip.y;
+      const k = Math.min(1, Math.max(0, ((x - tip.x) * dx + (y - tip.y) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
+      const d = Math.hypot(x - tip.x - k * dx, y - tip.y - k * dy);
+      // Behind the part it cannot be seen, so a press there is meant for the part.
+      if (d < bestD && this.ctx.project(a.tail, { occlusion: true }).visible) (bestD = d), (best = { id: a.id, tip, tail });
+    }
+    return best;
+  }
+
   /** Remove all 3D FEA boundary-condition overlays (load arrows, fixture tints/pins, critical layer plane). */
   clearFeaBoundary(): void {
     for (const lbl of this.bcLabels) {
       lbl.element.remove();
     }
     this.bcLabels = [];
+    this.arrows = [];
     while (this.bcGroup.children.length) {
       const child = this.bcGroup.children[0];
       this.bcGroup.remove(child);
@@ -328,6 +352,8 @@ export class AnalysisLayer {
       showLayerPlane?: boolean;
       criticalSpotMm?: Vec3 | null;
       criticalLabel?: string;
+      /** A load being pulled: its arrow this many times longer, with the new value on it. */
+      drag?: { id: string; factor: number; badge: string } | null;
     } = {},
   ): void {
     this.clearFeaBoundary();
@@ -475,7 +501,8 @@ export class AnalysisLayer {
         const col = hi ? 0xef4444 : 0xf97316;
         const opacity = hi ? 0.55 : dim ? 0.14 : 0.32;
         let labelPos: THREE.Vector3 | null = null;
-        const len = arrowLen * (hi ? 1.28 : 1.0);
+        const pulled = opts.drag?.id === item.id ? opts.drag : null;
+        const len = arrowLen * (hi ? 1.28 : 1.0) * (pulled ? Math.min(4, Math.max(0.35, pulled.factor)) : 1);
         for (const rf of item.faces) {
           const body = bodyMap.get(rf.bodyId);
           if (body) addFaceTint(body, rf.indexStart, rf.indexCount, col, opacity);
@@ -486,11 +513,12 @@ export class AnalysisLayer {
               : new THREE.Vector3(-s.normal[0], -s.normal[1], -s.normal[2]).normalize();
             const tip = new THREE.Vector3(...s.point);
             const tail = addArrow(tip, d, len, col, hi ? 1.25 : 0.95);
+            this.arrows.push({ id: item.id, tip: [tip.x, tip.y, tip.z], tail: [tail.x, tail.y, tail.z] });
             if (!labelPos) labelPos = tail.clone().addScaledVector(d, -Math.max(2, len * 0.12));
           }
         }
         if (labelPos && (!dim || hi)) {
-          addLabel(labelPos, item.badge, hi ? "ps-fea-bc-label--load is-hi" : "ps-fea-bc-label--load");
+          addLabel(labelPos, pulled?.badge ?? item.badge, hi ? "ps-fea-bc-label--load is-hi" : "ps-fea-bc-label--load");
         }
       }
     }

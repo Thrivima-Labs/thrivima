@@ -154,6 +154,30 @@ struct Cand {
 struct Output {
     outcome: ShapeOutcome,
     cands: Vec<Cand>,
+    /// Candidates the kernel could not rebuild for output, and why.
+    skipped: Vec<String>,
+}
+
+/// (index, pick, built) of the ones that worked, and a line for each that did not.
+type Kept<P, B> = (Vec<(usize, P, B)>, Vec<String>);
+
+/// One candidate that cannot be rebuilt costs that candidate, not the study:
+/// the minutes of search behind the others are kept. All failing is a failure.
+fn keep_built<P, B>(picks: Vec<P>, built: Vec<Result<B, String>>) -> Result<Kept<P, B>, String> {
+    let (mut kept, mut skipped) = (Vec::new(), Vec::new());
+    for (i, (p, b)) in picks.into_iter().zip(built).enumerate() {
+        match b {
+            Ok(b) => kept.push((i, p, b)),
+            Err(e) => skipped.push(format!("c{} left out: {e}", i + 1)),
+        }
+    }
+    if kept.is_empty() {
+        return Err(format!(
+            "none of the candidates could be rebuilt: {}",
+            skipped.join("; ")
+        ));
+    }
+    Ok((kept, skipped))
 }
 
 struct Study {
@@ -953,9 +977,9 @@ fn finish(s: &Study, outcome: ShapeOutcome) -> Result<Output, String> {
             .collect()
     });
     let mut cands = Vec::new();
-    for (i, ((algo, pt), b)) in picks.into_iter().zip(built).enumerate() {
+    let (kept, skipped) = keep_built(picks, built)?;
+    for (i, (algo, pt), b) in kept {
         let offsets = p.vars.offsets(&pt.x);
-        let b = b?;
         let mut check = b.check;
         if !verdicts[i] {
             check.self_intersections = check.self_intersections.max(1);
@@ -1034,7 +1058,11 @@ fn finish(s: &Study, outcome: ShapeOutcome) -> Result<Output, String> {
         cands[i].rank = r + 1;
     }
     cands.sort_by_key(|c| c.rank);
-    Ok(Output { outcome, cands })
+    Ok(Output {
+        outcome,
+        cands,
+        skipped,
+    })
 }
 
 /// `POST /documents/{id}/shape-studies/{sid}/run?wait_ms=`.
@@ -1127,16 +1155,24 @@ pub async fn run(
             let outcome = match res {
                 Ok(Ok(Ok(out))) => {
                     let stopped = out.outcome.stopped_early.clone();
+                    let skipped = out.skipped.join("; ");
                     *lock(&s2.output) = Some(Arc::new(out));
                     *lock(&s2.phase) = ("done".into(), 1.0);
-                    if s2.cancel.load(Ordering::Relaxed) {
+                    let (status, mut message) = if s2.cancel.load(Ordering::Relaxed) {
                         (
                             Status::Cancelled,
-                            "cancelled: the candidates found so far are listed".into(),
+                            "cancelled: the candidates found so far are listed".to_string(),
                         )
                     } else {
                         (Status::Done, stopped.map(|s| format!("stopped early ({s}); the candidates found so far are listed")).unwrap_or_default())
+                    };
+                    if !skipped.is_empty() {
+                        if !message.is_empty() {
+                            message.push_str(". ");
+                        }
+                        message.push_str(&skipped);
                     }
+                    (status, message)
                 }
                 Ok(Ok(Err(e))) => (Status::Failed, e),
                 Ok(Err(_)) | Err(_) => (
@@ -1440,6 +1476,8 @@ pub async fn apply(
     let mut fea = p.fea_setup.clone();
     if let Some(stv) = fea.get_mut("study") {
         stv["element_size"] = json!(p.setup.element_size_mm);
+        // The new tab reads its result against the target the study was run for.
+        stv["target_sf"] = json!(s.limits.target_sf);
     }
     ps.collections.insert(
         gc_features::regen::fea::COLLECTION.into(),
@@ -1513,4 +1551,22 @@ pub async fn list(
         .map(|s| json!({ "study_id": s.id, "kind": "shape", "name": s.name, "status": lock(&s.status).0.as_str(), "tab": s.tab, "created_by_me": s.owner == ctx.uid(), "candidates": lock(&s.output).as_ref().map(|o| o.cands.len()).unwrap_or(0) }))
         .collect();
     Ok(Json(json!({ "studies": out })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_built;
+
+    #[test]
+    fn one_candidate_the_kernel_drops_does_not_lose_the_study() {
+        let (kept, skipped) = keep_built(
+            vec!["a", "b", "c"],
+            vec![Ok(1), Err("rebuilding a candidate crashed".into()), Ok(3)],
+        )
+        .unwrap();
+        assert_eq!(kept, vec![(0, "a", 1), (2, "c", 3)]);
+        assert_eq!(skipped, vec!["c2 left out: rebuilding a candidate crashed"]);
+        let e = keep_built(vec!["a"], vec![Err::<(), _>("boom".into())]).unwrap_err();
+        assert!(e.contains("boom"));
+    }
 }

@@ -47,7 +47,7 @@ export interface ResolvedBoundaryItem {
 
 export interface FeaSetupWarning {
   severity: "warning" | "info";
-  code: "overlapping_loads" | "opposing_faces_single_load" | "missing_face";
+  code: "overlapping_loads" | "opposing_faces_single_load" | "missing_face" | "load_on_fixture";
   message: string;
   itemIds: string[];
 }
@@ -282,7 +282,8 @@ export function buildFeaBoundaryPlan(
 
     const name = typeof e.name === "string" && e.name.trim() ? e.name.trim() : id;
 
-    if (missing.length) {
+    // Before the first rebuild arrives there is nothing to look in, which is not the same as a lost face.
+    if (missing.length && bodies.length) {
       warnings.push({
         severity: "warning",
         code: "missing_face",
@@ -443,6 +444,20 @@ export function buildFeaBoundaryPlan(
       code: "overlapping_loads",
       message: `${list.length} loads stack on the same face (${faceRef}): ${list.map((x) => `"${x.name}"`).join(" + ")}. Verify their combined resultant force isn't double-counted.`,
       itemIds: list.map((x) => x.id),
+    });
+  }
+
+  // A load on a held face goes straight into the support: the part never feels it, and the result looks safe.
+  const held = new Map(items.filter((i) => i.kind === "fixture" && i.fixAxes?.length === 3).flatMap((i) => i.faces.map((f) => [f.ref, i] as const)));
+  for (const i of items) {
+    const on = i.kind === "load" ? i.faces.find((f) => held.has(f.ref)) : undefined;
+    if (!on) continue;
+    const fx = held.get(on.ref)!;
+    warnings.push({
+      severity: "warning",
+      code: "load_on_fixture",
+      message: `"${i.name}" pushes on a face that "${fx.name}" holds still, so the part does not feel that push. Move one of them to another face.`,
+      itemIds: [i.id, fx.id],
     });
   }
 

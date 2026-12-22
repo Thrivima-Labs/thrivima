@@ -8,7 +8,7 @@
  * camera straight to the weakest spot.
  */
 import { phrase } from "../../i18n";
-import { Activity, AlertTriangle, CircleAlert, CircleCheck, CircleX, Crosshair, Maximize2 } from "lucide-react";
+import { Activity, AlertTriangle, CircleAlert, CircleCheck, CircleHelp, CircleX, Crosshair, Maximize2 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import type { FeaFieldName } from "@graphicad/ai-core/src/feaField";
 import { Badge, Button, Dialog, IconButton } from "../../ui";
@@ -25,6 +25,7 @@ const VERDICT_META = {
   safe: { tone: "success" as const, icon: CircleCheck },
   marginal: { tone: "warning" as const, icon: CircleAlert },
   not_safe: { tone: "danger" as const, icon: CircleX },
+  unproven: { tone: "warning" as const, icon: CircleHelp },
 };
 
 export interface FeaCardProps {

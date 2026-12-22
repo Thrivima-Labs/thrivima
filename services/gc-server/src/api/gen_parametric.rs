@@ -514,6 +514,7 @@ pub async fn discover(
     let mut fea_fixtures = Vec::<String>::new();
     let mut fea_loads = Vec::<Value>::new();
     let mut fea_material: Option<String> = None;
+    let mut fea_target: Option<f64> = None;
     if let Some(col) = fea_col {
         for v in col.values() {
             match v["kind"].as_str() {
@@ -521,6 +522,7 @@ pub async fn discover(
                     if let Some(m) = v["material"].as_str() {
                         fea_material = Some(m.to_string());
                     }
+                    fea_target = v["target_sf"].as_f64();
                 }
                 Some("fixture") => {
                     if let Some(arr) = v["faces"].as_array() {
@@ -559,6 +561,8 @@ pub async fn discover(
             "material": fea_material,
             "fixtures": fea_fixtures,
             "loads_count": fea_loads.len(),
+            "loads": fea_loads,
+            "target_sf": fea_target,
         },
         "default_process": dfm_process,
         "materials": [

@@ -177,3 +177,12 @@
 .ps-fea-hist-meta { font-size: 11px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ps-fea-hist-actions { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
 .ps-fea-hist-edit { flex: 1; display: flex; align-items: center; gap: 4px; padding: 2px; }
+
+.ps-fea-next { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text); }
+.ps-fea-trust { padding: 6px 8px; border-radius: var(--r-md); border: 1px solid var(--border-subtle); background: var(--bg-panel); font-size: var(--text-xs); line-height: 1.4; }
+.ps-fea-trust p, .ps-fea-trust ul { margin: 0; }
+.ps-fea-trust ul { padding-inline-start: 16px; }
+.ps-fea-trust.is-check { border-color: var(--warning); }
+.ps-fea-trust.is-poor { border-color: var(--danger); }
+.ps-fea-edit { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2); }
+.ps-fea-solving { display: flex; align-items: center; gap: var(--sp-2); }

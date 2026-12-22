@@ -120,7 +120,7 @@ describe("structural analysis through the Assistant", () => {
     const { buildToolset } = await import("./toolset");
     const { AgentTransaction } = await import("./transaction");
     const tools = buildToolset(new AgentTransaction(studio.host)).tools.filter((t) => (FEA_TOOL_NAMES as readonly string[]).includes(t.name));
-    expect(tools.map((t) => t.name).sort()).toEqual(["add_fea_fixture", "add_fea_load", "fea_material", "fea_results", "fea_setup", "print_orientation_study", "remove_fea_item", "run_fea"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["add_fea_fixture", "add_fea_load", "check_strength", "fea_material", "fea_results", "fea_setup", "print_orientation_study", "remove_fea_item", "run_fea"]);
     for (const t of tools) {
       expect(t.description, t.name).toMatch(/Example: \{/);
       expect(t.description.length, t.name).toBeGreaterThan(120);

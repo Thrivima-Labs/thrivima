@@ -242,6 +242,17 @@ pub struct FeaReq {
     pub request: gc_features::regen::fea::FeaRequest,
 }
 
+/// Stops the solve when the request goes away: the client pressed Cancel or
+/// left (the handler is dropped), or the time cap answered for it. The solve
+/// runs on a kernel worker, which would otherwise finish it for nobody while
+/// the next request waits.
+struct StopOnDrop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Every FEA request answers within this, whatever the kernel is doing.
 const FEA_CAP: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -448,7 +459,7 @@ fn build_history_record(
 
 /// `POST /documents/{id}/branches/{b}/fea`: structural analysis of one part
 /// from the tab's `fea` set-up (gc_features::regen::fea): `run`, `check`,
-/// `orientation`, `materials`. Read-only on CAD history; completed `run` solves
+/// `orientation`, `materials`, `propose`, `repair`. Read-only on CAD history; completed `run` solves
 /// are automatically recorded in `fea_runs` study history.
 pub async fn fea(
     State(st): State<AppState>,
@@ -480,12 +491,18 @@ pub async fn fea(
     let label = req.label.clone();
     let sources = super::derived::sources_for(&st, &a.user.id, &doc).await?;
     let r = req.request;
+    let stop = StopOnDrop(Default::default());
+    let flag = stop.0.clone();
     let job = st.geometry.with_part_studio(
         &doc,
         &req.tab,
         req.configuration.as_deref(),
         sources,
-        Box::new(move |rg| gc_features::regen::fea::fea(rg, &r, &setup)),
+        Box::new(move |rg| {
+            gc_features::regen::fea::cancel::scope(flag, || {
+                gc_features::regen::fea::fea(rg, &r, &setup)
+            })
+        }),
     );
     let mut out = match tokio::time::timeout(FEA_CAP, job).await {
         Ok(res) => res.map_err(geo_err)?,

@@ -200,7 +200,7 @@ const DOC_TOOLS_HERE = new Set([
   "draft_analysis", "curvature_analysis", "thickness_analysis", "deviation_analysis", "edge_continuity",
   "list_pmi", "add_pmi", "edit_pmi", "delete_pmi", "auto_pmi", "capture_pmi_view",
   // Structural analysis with the 3D-printing criterion (ai-core fea.ts).
-  "fea_material", "add_fea_fixture", "add_fea_load", "fea_setup", "remove_fea_item", "run_fea", "fea_results", "print_orientation_study",
+  "fea_material", "add_fea_fixture", "add_fea_load", "fea_setup", "remove_fea_item", "run_fea", "fea_results", "print_orientation_study", "check_strength",
   // R7-I: manufacturability (DFM).
   "list_dfm_checks", "run_dfm", "apply_dfm_fix", "waive_dfm_issue", "unwaive_dfm_issue", "set_dfm_profile",
   // R7-J: leader → follower teleoperation (the Assembly tab's Teleop).

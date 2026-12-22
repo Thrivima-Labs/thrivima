@@ -118,10 +118,28 @@ pub struct Coverage {
     /// Mesh area the item acts on, mm².
     pub area_mm2: f64,
     pub nodes: usize,
+    /// Force and pressure loads: how much of the load lands on nodes held in
+    /// its direction and so goes straight into the support, %.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held_pct: Option<f64>,
 }
 
 fn deadline_hit(d: Option<Instant>) -> bool {
-    d.is_some_and(|d| Instant::now() > d)
+    crate::cancel::cancelled() || d.is_some_and(|d| Instant::now() > d)
+}
+
+/// The share of a surface load that held nodes take, %. A load held entirely
+/// stresses nothing: the run would report a perfectly safe part, so it is refused.
+fn held_share(label: &str, held: f64, total: f64) -> Result<Option<f64>, FeaError> {
+    let pct = if total > 0.0 {
+        held / total * 100.0
+    } else {
+        0.0
+    };
+    if pct > 99.0 {
+        return Err(FeaError::LoadHeld { load: label.into() });
+    }
+    Ok(Some((pct * 10.0).round() / 10.0))
 }
 
 /// Rigid motions the fixtures leave free, in words; empty when held.
@@ -253,6 +271,7 @@ pub fn solve(mesh: &TetMesh, study: &Study, o: &SolveOptions) -> Result<Solution
             facets,
             area_mm2: area,
             nodes: nodes.len(),
+            held_pct: None,
         });
     }
     let motions = free_motions(mesh, &fixed);
@@ -312,12 +331,18 @@ pub fn solve(mesh: &TetMesh, study: &Study, o: &SolveOptions) -> Result<Solution
                     });
                 }
                 let mut nodes = std::collections::BTreeSet::new();
+                let (mut held, mut total) = (0.0, 0.0);
                 for b in &tris {
                     let share = norm(b.area) / area / 3.0;
                     for &v in &b.nodes {
                         nodes.insert(v);
                         for d in 0..3 {
-                            f[v as usize * 3 + d] += force[d] * share;
+                            let x = force[d] * share;
+                            f[v as usize * 3 + d] += x;
+                            total += x.abs();
+                            if fixed[v as usize * 3 + d] {
+                                held += x.abs();
+                            }
                         }
                     }
                 }
@@ -327,6 +352,7 @@ pub fn solve(mesh: &TetMesh, study: &Study, o: &SolveOptions) -> Result<Solution
                     facets: tris.len(),
                     area_mm2: area,
                     nodes: nodes.len(),
+                    held_pct: held_share(label, held, total)?,
                 });
             }
             Load::Pressure { label, faces, mpa } => {
@@ -344,6 +370,7 @@ pub fn solve(mesh: &TetMesh, study: &Study, o: &SolveOptions) -> Result<Solution
                 }
                 let mut nodes = std::collections::BTreeSet::new();
                 let mut area = 0.0;
+                let (mut held, mut total) = (0.0, 0.0);
                 for b in &tris {
                     // The facet's own area vector: a staircase still gets the projected areas right.
                     let fv = scale(b.area, -mpa);
@@ -352,6 +379,10 @@ pub fn solve(mesh: &TetMesh, study: &Study, o: &SolveOptions) -> Result<Solution
                         nodes.insert(v);
                         for d in 0..3 {
                             f[v as usize * 3 + d] += fv[d] / 3.0;
+                            total += fv[d].abs() / 3.0;
+                            if fixed[v as usize * 3 + d] {
+                                held += fv[d].abs() / 3.0;
+                            }
                         }
                     }
                     applied = add(applied, fv);
@@ -361,6 +392,7 @@ pub fn solve(mesh: &TetMesh, study: &Study, o: &SolveOptions) -> Result<Solution
                     facets: tris.len(),
                     area_mm2: area,
                     nodes: nodes.len(),
+                    held_pct: held_share(label, held, total)?,
                 });
             }
             Load::Gravity { accel, .. } | Load::Acceleration { accel, .. } => {
@@ -460,6 +492,9 @@ pub fn solve(mesh: &TetMesh, study: &Study, o: &SolveOptions) -> Result<Solution
             }
         }
         if t % 20_000 == 0 && deadline_hit(o.deadline) {
+            if crate::cancel::cancelled() {
+                return Err(FeaError::Cancelled);
+            }
             return Err(FeaError::Timeout {
                 phase: "assembling the stiffness matrix".into(),
             });
@@ -484,7 +519,9 @@ pub fn solve(mesh: &TetMesh, study: &Study, o: &SolveOptions) -> Result<Solution
             residual,
             timed_out,
         } => {
-            if timed_out {
+            if crate::cancel::cancelled() {
+                FeaError::Cancelled
+            } else if timed_out {
                 FeaError::Timeout {
                     phase: format!(
                         "iterating the solver ({iterations} iterations, residual {residual:.1e})"

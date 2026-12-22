@@ -20,7 +20,7 @@ import {
   type FeaFieldName,
   type FeaLegend,
 } from "@graphicad/ai-core/src/feaField";
-import { feaWords } from "@graphicad/ai-core/src/verdict";
+import { feaWords, trustOf } from "@graphicad/ai-core/src/verdict";
 import type { RegenBody } from "../../partstudio/regen";
 import { buildFeaBoundaryPlan } from "../../partstudio/analysis/feaDiagnostics";
 import {
@@ -30,6 +30,7 @@ import {
   type FeaPreviewSet,
 } from "../../partstudio/analysis/feaStore";
 import { recordLocalFeaRun } from "../../partstudio/analysis/feaHistory";
+import { modelKeyOf } from "../../shell/verdictBand";
 
 const SHORT_LABEL: Record<FeaFieldName, string> = {
   safety_factor: "Safety factor",
@@ -316,7 +317,7 @@ export function publishAssistantFeaResult(opts: {
   }
 
   const setupKey = stableKey(setup);
-  const resultKey = bodies.map((b) => `${b.id}:${b.positions.length}:${b.mass?.volume ?? 0}`).join(",");
+  const resultKey = modelKeyOf(bodies);
   const stored = setStoredFea({
     docId,
     tabId,
@@ -358,6 +359,7 @@ export function publishAssistantFeaResult(opts: {
 
   const applied = (out.equilibrium as { applied_n?: number[] } | undefined)?.applied_n;
   const w = feaWords({
+    trust: trustOf(out),
     sf: stored.metrics.minSafetyFactor,
     target,
     governedBy: stored.metrics.governedBy,

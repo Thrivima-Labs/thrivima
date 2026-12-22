@@ -26,6 +26,9 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::time::Instant;
 
+/// Share of the cells outside the largest piece above which a mesh is refused, %.
+const FELL_APART_PCT: f64 = 5.0;
+
 /// What the mesher needs from a solid.
 pub trait Domain {
     /// Axis-aligned bounds of the solid.
@@ -167,6 +170,9 @@ pub fn tet_volume(p: [V3; 4]) -> f64 {
 }
 
 fn check_deadline(d: Option<Instant>, phase: &str) -> Result<(), FeaError> {
+    if crate::cancel::cancelled() {
+        return Err(FeaError::Cancelled);
+    }
     match d {
         Some(d) if Instant::now() > d => Err(FeaError::Timeout {
             phase: phase.into(),
@@ -200,7 +206,12 @@ pub fn size_for(domain: &dyn Domain, tets: usize) -> f64 {
     let v = domain
         .volume()
         .unwrap_or_else(|| (0..3).map(|a| hi[a] - lo[a]).product::<f64>());
-    (6.0 * v / tets as f64).cbrt()
+    size_for_volume(v, tets)
+}
+
+/// `size_for` from the volume alone.
+pub fn size_for_volume(volume: f64, tets: usize) -> f64 {
+    (6.0 * volume / tets as f64).cbrt()
 }
 
 /// Inside/outside for every cell centre, asking the (slow, exact) classifier
@@ -451,6 +462,17 @@ pub fn build(domain: &dyn Domain, o: &MeshOptions) -> Result<TetMesh, FeaError> 
         .map(|(_, s)| s)
         .sum();
     let cell_vol = h[0] * h[1] * h[2];
+    // A sliver of an island is a report line; a tenth of the part is another part.
+    let kept_cells = sizes[keep as usize];
+    let lost_pct = dropped_cells as f64 / (dropped_cells + kept_cells) as f64 * 100.0;
+    if lost_pct > FELL_APART_PCT {
+        return Err(FeaError::FellApart {
+            element_size: h_ask,
+            pieces: sizes.len(),
+            lost_pct,
+            suggested_size: (h_ask / 2.0 * 100.0).round() / 100.0,
+        });
+    }
 
     // 5. nodes and tetrahedra
     let nn = [n[0] + 1, n[1] + 1, n[2] + 1];

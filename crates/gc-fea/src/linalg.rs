@@ -288,16 +288,14 @@ pub fn pcg(
         if res <= tol {
             break;
         }
-        if it % 50 == 0 {
-            if let Some(d) = deadline {
-                if Instant::now() > d {
-                    return Err(SolveFail::NotConverged {
-                        iterations: it,
-                        residual: res,
-                        timed_out: true,
-                    });
-                }
-            }
+        if it % 50 == 0
+            && (crate::cancel::cancelled() || deadline.is_some_and(|d| Instant::now() > d))
+        {
+            return Err(SolveFail::NotConverged {
+                iterations: it,
+                residual: res,
+                timed_out: true,
+            });
         }
         for i in 0..n {
             z[i] = r[i] * inv[i];

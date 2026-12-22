@@ -94,3 +94,21 @@ describe("FEA readout: the verdict", () => {
     for (const r of [render(RUN, 2), m, n]) expect(r.html).toMatch(/class="ui-badge[^"]*"[^>]*><svg/);
   });
 });
+
+describe("FEA readout: whether to believe it", () => {
+  const trust = (level: string, more: Json = {}) => ({ level, summary: `Summary of ${level}.`, reasons: [{ code: "thin_wall", level, text: "One element across the wall.", fix: "Use 0.5 mm elements." }], cautious_safety_factor: RUN.min_safety_factor.value, refine_to_mm: 0.5, ...more });
+  it("never shows a pass the mesh cannot carry", () => {
+    const { html, text } = render({ ...RUN, trust: trust("poor") }, 1);
+    expect(html).toContain('data-verdict="unproven"');
+    expect(html).toContain('data-trust="poor"');
+    expect(text).toContain("Not proven");
+    expect(text).toContain("Use 0.5 mm elements.");
+  });
+  it("decides on the cautious number", () => {
+    const { html } = render({ ...RUN, trust: trust("check", { cautious_safety_factor: 0.9 }) }, 1);
+    expect(html).toContain('data-verdict="not_safe"');
+  });
+  it("shows a run from before there was a trust block as it always was", () => {
+    expect(render(RUN).html).not.toContain("data-trust");
+  });
+});

@@ -11,11 +11,12 @@ import type { ChangeInfo, ToolDef, ToolResult } from "./engine";
 import { partStudioTab } from "./pmi";
 import type { JsonSchema } from "./schema";
 import type { Document, Op, Tab } from "./types";
-import { DEFAULT_TARGET_SF, feaAdvice, feaWords, plain } from "./verdict";
+import { DEFAULT_TARGET_SF, feaAdvice, feaWords, plain, trustOf } from "./verdict";
+import { strengthTool } from "./strength";
 
 export const FEA_COLLECTION = "fea";
 export const FEA_MATERIALS = ["pla", "petg", "abs", "asa", "pa", "resin", "al6061", "steel1018"] as const;
-export const FEA_TOOL_NAMES = ["fea_material", "add_fea_fixture", "add_fea_load", "fea_setup", "remove_fea_item", "run_fea", "fea_results", "print_orientation_study"] as const;
+export const FEA_TOOL_NAMES = ["fea_material", "add_fea_fixture", "add_fea_load", "fea_setup", "remove_fea_item", "run_fea", "fea_results", "print_orientation_study", "check_strength"] as const;
 
 export interface FeaHost {
   doc(): Document;
@@ -62,11 +63,13 @@ export function feaInWords(out: Record<string, unknown>, target: number): Record
   const sf = out.min_safety_factor as Record<string, unknown> | undefined;
   const band = out.critical_layer_band as Record<string, unknown> | undefined;
   const applied = (out.equilibrium as { applied_n?: number[] } | undefined)?.applied_n;
+  const trust = trustOf(out);
   const w = feaWords({
+    trust,
     sf: Number(sf?.value), target, governedBy: String(sf?.governed_by ?? ""), heightMm: Number(band?.height_mm),
     deflectionMm: Number((out.max_deflection as Record<string, unknown> | undefined)?.mm), appliedN: applied ? Math.hypot(...applied) : undefined,
   });
-  const advice = feaAdvice({ sf: Number(sf?.value), target, governedBy: String(sf?.governed_by ?? "") });
+  const advice = feaAdvice({ sf: Number(sf?.value), target, governedBy: String(sf?.governed_by ?? ""), trust });
   return { target_safety_factor: target, verdict: w.label, verdict_sentence: w.sentence, in_words: { headline: w.headline, consequence: w.consequence, where: w.where, what_to_change: advice.text } };
 }
 
@@ -92,14 +95,14 @@ export function describeFeaItem(e: FeaEntry): string {
   }
 }
 
-const obj = (properties: Record<string, JsonSchema>, required: string[] = []): JsonSchema => ({ type: "object", properties, required, additionalProperties: false });
-const TAB: JsonSchema = { type: "string", minLength: 1, description: "Component tab id or name; default the first Component" };
-const FACES: JsonSchema = {
+export const obj = (properties: Record<string, JsonSchema>, required: string[] = []): JsonSchema => ({ type: "object", properties, required, additionalProperties: false });
+export const TAB: JsonSchema = { type: "string", minLength: 1, description: "Component tab id or name; default the first Component" };
+export const FACES: JsonSchema = {
   description: 'Face refs from find_faces ("face:…"); one string or a list. All on the part being analysed',
   anyOf: [{ type: "string", minLength: 1 }, { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 }],
 } as JsonSchema;
 const XYZ: JsonSchema = { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 } as JsonSchema;
-const DIRECTION: JsonSchema = {
+export const DIRECTION: JsonSchema = {
   description: 'An axis ("-z", "+x"), a face or plane ref (its normal), or [x, y, z]. Leave out to push straight into the face',
   anyOf: [{ type: "string", minLength: 1 }, XYZ],
 } as JsonSchema;
@@ -107,6 +110,7 @@ const UP: JsonSchema = {
   description: 'Part direction up on the printer (layer normal): "+z" (as modelled, default), "-z", "+x", "-x", "+y", "-y", or [x, y, z]',
   anyOf: [{ type: "string", enum: ["+z", "-z", "+x", "-x", "+y", "-y", "z", "x", "y"] }, XYZ],
 } as JsonSchema;
+const REPLACES: JsonSchema = { type: "string", minLength: 1, description: "Id of an existing one to change in place (fea_setup); it becomes what is given here" };
 const nullable = (s: JsonSchema): JsonSchema => ({ description: s.description, anyOf: [{ ...s, description: undefined }, { type: "null" }] }) as JsonSchema;
 
 const OVERRIDES: JsonSchema = obj({
@@ -127,7 +131,7 @@ const PRINT: JsonSchema = obj({
 
 const NULL_CLEARS = "null clears a field";
 
-function tabOf(host: FeaHost, key: unknown): { tab?: Tab; error?: string } {
+export function tabOf(host: FeaHost, key: unknown): { tab?: Tab; error?: string } {
   const named = typeof key === "string" && key.trim() ? key : host.currentTab?.();
   return partStudioTab(host.doc(), named);
 }
@@ -136,13 +140,25 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-async function ask(host: FeaHost, req: Record<string, unknown>): Promise<{ out?: Record<string, unknown>; error?: string }> {
+export async function ask(host: FeaHost, req: Record<string, unknown>): Promise<{ out?: Record<string, unknown>; error?: string }> {
   if (!host.feaRequest) return { error: NEEDS_FEA_SERVER };
   try {
     return { out: await host.feaRequest(req) };
   } catch (e) {
     return { error: errText(e) };
   }
+}
+
+/** An entry with what each of its faces looks like now, so a face a later edit renames can be found again. */
+export function withAnchors(e: FeaEntry, item: Record<string, unknown> | undefined): FeaEntry {
+  return item?.anchors && (e.kind === "fixture" || e.kind === "load") ? { ...e, anchors: item.anchors } : e;
+}
+
+/** The id an edit in place keeps, checked: changing a load must not quietly add a second one. */
+function editedId(tab: Tab, id: unknown, kind: "fixture" | "load"): { id?: string; error?: string } {
+  if (id == null) return {};
+  const e = feaSetupOf(tab)[String(id)];
+  return e?.kind === kind ? { id: String(id) } : { error: `No ${kind} ${JSON.stringify(id)} in the set-up: fea_setup lists the ids.` };
 }
 
 /** Check `setup` on the server, then save `value` under `id` as one op. */
@@ -161,20 +177,29 @@ async function saveChecked(host: FeaHost, tab: Tab, id: string, value: FeaEntry 
   } else if (!host.feaRequest) {
     return { ok: false, error: NEEDS_FEA_SERVER };
   }
+  const item = (check?.items as Record<string, unknown>[] | undefined)?.find((i) => i.id === id);
+  if (value) value = withAnchors(value, item);
   const applied = await host.apply({ op: "set_entry", tab: tab.id, collection: FEA_COLLECTION, id, value }, { kind: "other", label });
   if (!applied.ok) return { ok: false, error: applied.error };
-  const item = (check?.items as Record<string, unknown>[] | undefined)?.find((i) => i.id === id);
+  const { anchors: _, ...resolved } = item ?? {};
   return {
     ok: true,
     id,
     summary: label,
-    ...(item ? { resolved: item } : {}),
+    ...(item ? { resolved } : {}),
     ...(check ? { part: check.part, material: summarizeMaterial(check.material as Record<string, unknown> | undefined), ready_to_run: check.ready, fixtures: check.fixtures, loads: check.loads, auto_element_size_mm: check.auto_element_size_mm } : { note: "Set a material with fea_material to have fixtures and loads checked against the model." }),
   };
 }
 
-function facesArg(v: unknown): string[] {
+export function facesArg(v: unknown): string[] {
   return (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
+}
+
+/** Whether to believe the run, without the prose twice. */
+export function trustView(out: Record<string, unknown>): Record<string, unknown> | undefined {
+  const t = trustOf(out);
+  if (!t) return undefined;
+  return { level: t.level, summary: t.summary, cautious_safety_factor: t.cautious_safety_factor, ...(t.reasons.length ? { fixes: t.reasons.map((r) => r.fix) } : {}), ...(t.refine_to_mm ? { refine_to_mm: t.refine_to_mm } : {}) };
 }
 
 /** The run reply, trimmed to what a reader acts on (the full one is fea_results). */
@@ -184,6 +209,7 @@ function runView(out: Record<string, unknown>, target: number): ToolResult {
     ok: true,
     sentence: out.sentence,
     ...feaInWords(out, target),
+    trust: trustView(out),
     part: out.part,
     max_von_mises: out.max_von_mises,
     max_deflection: out.max_deflection,
@@ -290,16 +316,19 @@ export function feaTools(host: FeaHost): ToolDef[] {
         faces: FACES,
         fix: { type: "array", items: { type: "string", enum: ["x", "y", "z"] }, minItems: 1, uniqueItems: true, description: "Directions held (part frame); default all three" } as JsonSchema,
         name: { type: "string", minLength: 1, maxLength: 80, description: "What this support is, e.g. \"Bolted base\"" },
+        id: REPLACES,
       }, ["faces"]),
       example: { faces: ["face:base.start"], name: "Bolted base" },
       mutates: true,
       async run(a) {
         const { tab, error } = tabOf(host, a.tab);
         if (!tab) return { ok: false, error: error! };
+        const was = editedId(tab, a.id, "fixture");
+        if (was.error) return { ok: false, error: was.error };
         const faces = facesArg(a.faces);
         const n = Object.values(feaSetupOf(tab)).filter((e) => e.kind === "fixture").length + 1;
         const entry: FeaEntry = { kind: "fixture", name: (a.name as string) ?? `Fixture ${n}`, faces, ...(Array.isArray(a.fix) && a.fix.length < 3 ? { fix: a.fix } : {}) };
-        return saveChecked(host, tab, host.newId("fx"), entry, `Added ${describeFeaItem(entry)}`);
+        return saveChecked(host, tab, was.id ?? host.newId("fx"), entry, `${was.id ? "Changed" : "Added"} ${describeFeaItem(entry)}`);
       },
     },
     {
@@ -319,12 +348,15 @@ export function feaTools(host: FeaHost): ToolDef[] {
         g_m_s2: { type: "number", exclusiveMinimum: 0, maximum: 1000, description: "Gravity: acceleration, m/s² (default 9.80665); with direction (default \"-z\")" },
         vector_m_s2: { ...XYZ, description: "Acceleration of the part, m/s², [x, y, z]" } as JsonSchema,
         name: { type: "string", minLength: 1, maxLength: 80, description: "What this load is, e.g. \"Shelf load\"" },
+        id: REPLACES,
       }, ["type"]),
       example: { type: "force", faces: ["face:arm.end"], force_n: 50, direction: "-z", name: "Shelf load" },
       mutates: true,
       async run(a) {
         const { tab, error } = tabOf(host, a.tab);
         if (!tab) return { ok: false, error: error! };
+        const was = editedId(tab, a.id, "load");
+        if (was.error) return { ok: false, error: was.error };
         const t = a.type as string;
         const faces = facesArg(a.faces);
         const entry: FeaEntry = { kind: "load", type: t, ...(a.name ? { name: a.name } : {}) };
@@ -343,7 +375,7 @@ export function feaTools(host: FeaHost): ToolDef[] {
           Object.assign(entry, { vector_m_s2: a.vector_m_s2 });
         }
         if (!entry.name) entry.name = `Load ${Object.values(feaSetupOf(tab)).filter((e) => e.kind === "load").length + 1}`;
-        return saveChecked(host, tab, host.newId("ld"), entry, `Added ${describeFeaItem(entry)}`);
+        return saveChecked(host, tab, was.id ?? host.newId("ld"), entry, `${was.id ? "Changed" : "Added"} ${describeFeaItem(entry)}`);
       },
     },
     {
@@ -357,13 +389,14 @@ export function feaTools(host: FeaHost): ToolDef[] {
         const { tab, error } = tabOf(host, a.tab);
         if (!tab) return { ok: false, error: error! };
         const setup = feaSetupOf(tab);
-        const items = Object.entries(setup).map(([id, e]) => ({ id, ...e, description: describeFeaItem(e) }));
+        const items = Object.entries(setup).map(([id, { anchors: _, ...e }]) => ({ id, ...(e as FeaEntry), description: describeFeaItem(e as FeaEntry) }));
         if (!items.length) return { ok: true, items: [], note: "No analysis yet: fea_material starts one." };
         const target_safety_factor = feaTargetOf(tab);
         if (!setup.study) return { ok: true, items, target_safety_factor, note: "No material yet: fea_material." };
         const r = await ask(host, { tab: tab.id, action: "check", setup });
         if (r.error) return { ok: true, items, target_safety_factor, problem: r.error };
-        return { ok: true, items, target_safety_factor, check: r.out };
+        const resolved = (r.out!.items as Record<string, unknown>[] | undefined)?.map(({ anchors: _, ...i }) => i);
+        return { ok: true, items, target_safety_factor, check: { ...r.out, items: resolved } };
       },
     },
     {
@@ -398,7 +431,8 @@ export function feaTools(host: FeaHost): ToolDef[] {
         "Safety factor = strength ÷ stress in the layer frame (below 1 it breaks; aim for 2+ when printed). Quote numbers with units, never \"strong\" or \"weak\". " +
         "The reply's verdict and in_words are the Analysis panel's sentences, read against the user's target (fea_material target_safety_factor): quote them. " +
         "Capped at 60 s; a too-fine element_size is refused with the element count. An unchanged repeat is reused, not re-solved. " +
-        'Example: {} or {"element_size": 1.5} to refine and see whether the numbers move.',
+        "trust says whether the mesh carries the claim (it is compared with a coarser one): on poor, do what fixes says before quoting the number. " +
+        'Example: {} or {"element_size": 1.5}.',
       parameters: obj({ tab: TAB, element_size: { type: "number", exclusiveMinimum: 0, description: "Element edge, mm, for this run (default the study's or automatic)" } }),
       example: {},
       async run(a) {
@@ -457,6 +491,7 @@ export function feaTools(host: FeaHost): ToolDef[] {
         return { ...o, what_to_change: advice.text, ok: true };
       },
     },
+    strengthTool(host),
   ];
   return tools;
 }

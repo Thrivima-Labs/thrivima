@@ -14,6 +14,7 @@ import { f32, u32 } from "../../api/http";
 import { why } from "../disabled";
 import { AnalysisLayer, tokenColor, type CombLine, type OverlayBody, type ProbeHit } from "./analysisLayer";
 import { analysisState, setAnalysisState, type AnalysisMode } from "./state";
+import { modelKeyOf } from "../../shell/verdictBand";
 import { saveScreenshot, type AnalysisContext } from "./useAnalysisPanels";
 import "./analysis.css";
 
@@ -102,7 +103,7 @@ export default function AnalysisPanel(c: AnalysisContext) {
       default: return null;
     }
   }, [mode, direction, flip, minAngle, undercut, minWall, devA, devB, selRef, combCurves]);
-  const resultKey = bodies.map((b) => `${b.id}:${b.positions.length}:${b.mass?.volume ?? 0}`).join(",");
+  const resultKey = modelKeyOf(bodies);
 
   // Run the analysis when its inputs or the model change.
   useEffect(() => {
@@ -305,7 +306,8 @@ export default function AnalysisPanel(c: AnalysisContext) {
 
       {mode === "stress" && (
         <Suspense fallback={<p className="ps-analysis-wait"><Spinner size={12} label="Loading structural analysis" /></p>}>
-          <FeaSection c={c} layer={layer} on={st.on} />
+          {/* Keyed: a run, an open item or an error belongs to the Component it was made on. */}
+          <FeaSection key={`${c.doc.id}:${c.tabId}`} c={c} layer={layer} on={st.on} />
         </Suspense>
       )}
       {busy && <p className="ps-analysis-wait"><Spinner size={12} label="Analysing" /></p>}

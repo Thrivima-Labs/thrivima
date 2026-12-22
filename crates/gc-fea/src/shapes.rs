@@ -160,3 +160,108 @@ impl Domain for QuarterTube {
         Some(std::f64::consts::FRAC_PI_4 * (self.ro * self.ro - self.ri * self.ri) * self.length)
     }
 }
+
+/// A polygon in XY (counter-clockwise) extruded from z = 0 to `height`:
+/// L-brackets, dumbbells and thin plates with exact faces. Faces: `i` is the
+/// wall on the edge from vertex i to i + 1, `n` the bottom, `n + 1` the top.
+pub struct Extrusion {
+    pub poly: Vec<[f64; 2]>,
+    pub height: f64,
+}
+
+impl Extrusion {
+    pub fn bottom(&self) -> u32 {
+        self.poly.len() as u32
+    }
+    pub fn top(&self) -> u32 {
+        self.poly.len() as u32 + 1
+    }
+    fn edge(&self, i: usize) -> ([f64; 2], [f64; 2]) {
+        (self.poly[i], self.poly[(i + 1) % self.poly.len()])
+    }
+    fn wall_nearest(&self, p: V3) -> (u32, [f64; 2], f64) {
+        let mut best = (0u32, [0.0; 2], f64::INFINITY);
+        for i in 0..self.poly.len() {
+            let (a, b) = self.edge(i);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]))
+                .clamp(0.0, 1.0);
+            let q = [a[0] + t * d[0], a[1] + t * d[1]];
+            let e = ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
+            if e < best.2 {
+                best = (i as u32, q, e);
+            }
+        }
+        best
+    }
+    /// Inside the polygon, or on its outline.
+    fn inside2(&self, p: V3) -> bool {
+        if self.wall_nearest(p).2 < 1e-9 {
+            return true;
+        }
+        let mut odd = false;
+        for i in 0..self.poly.len() {
+            let (a, b) = self.edge(i);
+            if (a[1] > p[1]) != (b[1] > p[1])
+                && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+            {
+                odd = !odd;
+            }
+        }
+        odd
+    }
+}
+
+impl Domain for Extrusion {
+    fn bounds(&self) -> (V3, V3) {
+        let mut lo = [f64::INFINITY, f64::INFINITY, 0.0];
+        let mut hi = [f64::NEG_INFINITY, f64::NEG_INFINITY, self.height];
+        for v in &self.poly {
+            for a in 0..2 {
+                lo[a] = lo[a].min(v[a]);
+                hi[a] = hi[a].max(v[a]);
+            }
+        }
+        (lo, hi)
+    }
+    fn classify(&self, pts: &[V3]) -> Result<Vec<bool>, FeaError> {
+        Ok(pts
+            .iter()
+            .map(|&p| p[2] >= 0.0 && p[2] <= self.height && self.inside2(p))
+            .collect())
+    }
+    fn nearest(&self, p: V3) -> Option<Nearest> {
+        let (wall, q, _) = self.wall_nearest(p);
+        let (a, b) = self.edge(wall as usize);
+        let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        let zc = p[2].clamp(0.0, self.height);
+        // Over or under the polygon the caps are candidates; beside it only the walls are.
+        let on = if self.inside2(p) { [p[0], p[1]] } else { q };
+        [
+            (
+                wall,
+                [q[0], q[1], zc],
+                [(b[1] - a[1]) / l, -(b[0] - a[0]) / l, 0.0],
+            ),
+            (self.bottom(), [on[0], on[1], 0.0], [0.0, 0.0, -1.0]),
+            (self.top(), [on[0], on[1], self.height], [0.0, 0.0, 1.0]),
+        ]
+        .into_iter()
+        .map(|(face, point, normal)| Nearest {
+            point,
+            normal,
+            face,
+            distance: norm(sub(p, point)),
+        })
+        .min_by(|x, y| x.distance.total_cmp(&y.distance))
+    }
+    fn volume(&self) -> Option<f64> {
+        let a: f64 = (0..self.poly.len())
+            .map(|i| {
+                let (p, q) = self.edge(i);
+                p[0] * q[1] - q[0] * p[1]
+            })
+            .sum();
+        Some(0.5 * a.abs() * self.height)
+    }
+}

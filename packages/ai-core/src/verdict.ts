@@ -17,8 +17,26 @@ export const PRINT_LIMITS = { min_member_mm: 0.8, overhang_area_pct: 5 } as cons
 /** A voxel mesh whose volume is within this of the part's is a fair stand-in for it. */
 export const MESH_ERROR_OK_PCT = 0.5;
 
-export type Verdict = "safe" | "marginal" | "not_safe";
-export const VERDICT_LABEL: Record<Verdict, string> = { safe: "Safe", marginal: "Marginal", not_safe: "Not safe" };
+export type Verdict = "safe" | "marginal" | "not_safe" | "unproven";
+export const VERDICT_LABEL: Record<Verdict, string> = { safe: "Safe", marginal: "Marginal", not_safe: "Not safe", unproven: "Not proven" };
+
+/** How far a run can be believed (gc-fea trust.rs), as the server sends it. */
+export interface FeaTrust {
+  level: "good" | "check" | "poor";
+  summary: string;
+  reasons: { code: string; level: string; text: string; fix: string }[];
+  /** An element size that would settle it, when a finer mesh can. */
+  refine_to_mm?: number | null;
+  /** The safety factor to decide on: lower than the computed one while a finer mesh still lowers it. */
+  cautious_safety_factor: number;
+  elements_through?: number;
+}
+
+/** The run's trust block, or null for a run from before there was one. */
+export function trustOf(out: Record<string, unknown>): FeaTrust | null {
+  const t = out.trust as FeaTrust | undefined;
+  return t && typeof t === "object" && Array.isArray(t.reasons) ? t : null;
+}
 
 /** One-line glosses, shown next to a term the first time it appears. */
 export const GLOSSARY = {
@@ -62,7 +80,7 @@ export function times(r: number): string {
   return `${!Number.isFinite(r) ? "—" : r >= 10 ? Math.round(r) : r.toFixed(1)}×`;
 }
 
-export function verdictOf(sf: number, target = DEFAULT_TARGET_SF): Verdict {
+export function verdictOf(sf: number, target = DEFAULT_TARGET_SF): Exclude<Verdict, "unproven"> {
   if (!(sf >= target)) return "not_safe";
   return sf < MARGINAL_RATIO * target ? "marginal" : "safe";
 }
@@ -85,6 +103,8 @@ export interface FeaFacts {
   deflectionMm?: number;
   /** Size of the total load applied, N (from the equilibrium check). */
   appliedN?: number;
+  /** Decides the verdict: the cautious number, and "not proven" when the mesh cannot carry the claim. */
+  trust?: FeaTrust | null;
   /** Where, in words with its preposition ("near the Upright's front face"); the panel knows, the agents may not. */
   place?: string | null;
 }
@@ -104,9 +124,19 @@ export interface FeaWords {
 }
 
 export function feaWords(f: FeaFacts): FeaWords {
-  const verdict = verdictOf(f.sf, f.target);
+  const t = f.trust;
+  const cautious = t && t.cautious_safety_factor > 0 ? Math.min(f.sf, t.cautious_safety_factor) : f.sf;
+  const read = verdictOf(cautious, f.target);
+  // A weak mesh flatters a part, so "not safe" stands; only a pass needs proving.
+  const verdict: Verdict = t?.level === "poor" && read !== "not_safe" ? "unproven" : read;
   const mode = f.governedBy ? FAILURE_MODE[f.governedBy] : undefined;
-  const parts = [verdictPhrase(f.sf, f.target)];
+  // The computed number clears the line only until the mesh is refined.
+  const slips = verdictOf(f.sf, f.target) !== read;
+  const parts = [
+    verdict === "unproven" ? `Not proven: the mesh is too coarse to trust safety factor ${plain(f.sf)}`
+      : slips ? `${VERDICT_LABEL[read]}: about ${plain(cautious)} once the mesh error is allowed for (computed ${plain(f.sf)}), against your target of ${plain(f.target)}`
+      : verdictPhrase(f.sf, f.target),
+  ];
   if (f.heightMm != null && Number.isFinite(f.heightMm)) parts.push(`weakest at ${plain(f.heightMm, 2)} mm up the print`);
   if (f.deflectionMm != null && Number.isFinite(f.deflectionMm)) parts.push(`bends ${plain(f.deflectionMm, 2)} mm`);
   const letsGo = mode?.letsGo ?? "it fails";
@@ -139,12 +169,21 @@ export interface FeaAdviceInput {
   orientation?: { label: string; sf: number; current: number } | null;
   /** The orientation study is running now. */
   checking?: boolean;
+  trust?: FeaTrust | null;
 }
-export type FeaAdviceAction = "orient" | "study" | "material" | null;
+export type FeaAdviceAction = "orient" | "study" | "material" | "refine" | null;
 
 /** One sentence of what to change, quoting the study's own number, and the button that does it. */
 export function feaAdvice(a: FeaAdviceInput): { text: string; action: FeaAdviceAction; button?: string } {
-  const v = verdictOf(a.sf, a.target);
+  const t = a.trust;
+  if (t?.level === "poor") {
+    const fix = t.reasons[0]?.fix ?? "Use a smaller element size.";
+    return t.refine_to_mm
+      ? { text: `First make the number trustworthy: run it on ${plain(t.refine_to_mm)} mm elements.`, action: "refine", button: "Refine the mesh and re-run" }
+      : { text: `First make the number trustworthy: ${fix.charAt(0).toLowerCase()}${fix.slice(1)}`, action: null };
+  }
+  const sf = t && t.cautious_safety_factor > 0 ? Math.min(a.sf, t.cautious_safety_factor) : a.sf;
+  const v = verdictOf(sf, a.target);
   const o = a.orientation;
   if (o && o.sf > o.current * 1.05) {
     const enough = o.sf >= a.target && v !== "safe" ? `: enough for your target of ${plain(a.target)}` : "";
@@ -153,7 +192,7 @@ export function feaAdvice(a: FeaAdviceInput): { text: string; action: FeaAdviceA
   const layers = a.governedBy === "layer_tension" || a.governedBy === "layer_shear";
   if (v !== "safe" && layers && a.checking) return { text: "The layers are what give way here; checking whether printing it another way helps.", action: null };
   if (v !== "safe") {
-    const need = a.target / Math.max(a.sf, 1e-9);
+    const need = a.target / Math.max(sf, 1e-9);
     const why = o ? `No other print direction does better than ${plain(o.sf)}. ` : "";
     return {
       text: `${why}The weak spot needs about ${times(need)} its strength for your target: thicken the section there, or choose a stronger material.`,
@@ -161,8 +200,8 @@ export function feaAdvice(a: FeaAdviceInput): { text: string; action: FeaAdviceA
       button: "Choose another material",
     };
   }
-  if (a.sf / a.target >= 2) {
-    return { text: `It carries ${times(a.sf / a.target)} your target: a shape study can take material out and keep the safety factor at ${plain(a.target)} or more.`, action: "study", button: "Lighten it with a shape study" };
+  if (sf / a.target >= 2) {
+    return { text: `It carries ${times(sf / a.target)} your target: a shape study can take material out and keep the safety factor at ${plain(a.target)} or more.`, action: "study", button: "Lighten it with a shape study" };
   }
   return { text: `Nothing needs to change for your target of ${plain(a.target)}.`, action: null };
 }

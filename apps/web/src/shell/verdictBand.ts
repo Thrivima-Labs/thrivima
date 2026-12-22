@@ -66,7 +66,7 @@ export interface StrengthVerdict {
   words: string;
   /** "SF 4.67 · target 2 · bends 0.566 mm". */
   numbers: string;
-  /** The bodies the run was made on (id, size and volume of each): a different key means the part changed since. */
+  /** The bodies the run was made on (modelKeyOf): a different key means the part changed since. */
   modelKey: string;
   /** The panel knows the set-up or the part changed since the run. */
   stale: boolean;
@@ -115,7 +115,25 @@ export function useStrength(key: string): StrengthVerdict | null {
   );
 }
 
-/** One key for the bodies a result holds: the same formula the Analysis panel uses to tell a changed part. */
-export function modelKeyOf(bodies: readonly { id: string; positions: { length: number }; mass?: { volume?: number } | null }[]): string {
-  return bodies.map((b) => `${b.id}:${b.positions.length}:${b.mass?.volume ?? 0}`).join(",");
+/** Per vertex array: a body keeps its array while nothing about it changed, so this is read once per rebuild. */
+const hashes = new WeakMap<Float32Array, number>();
+function shapeHash(p: Float32Array): number {
+  let h = hashes.get(p);
+  if (h === undefined) {
+    // FNV-1a over the coordinates' bits.
+    const bits = new Uint32Array(p.buffer, p.byteOffset, p.length);
+    h = 0x811c9dc5;
+    for (let i = 0; i < bits.length; i++) h = Math.imul(h ^ bits[i], 0x01000193);
+    h >>>= 0;
+    hashes.set(p, h);
+  }
+  return h;
+}
+
+/**
+ * One key for the bodies a result was computed on, shared by the Analysis panel, the Assistant and the header.
+ * By shape, not by count and volume: moving a hole changes neither.
+ */
+export function modelKeyOf(bodies: readonly { id: string; positions: Float32Array }[]): string {
+  return bodies.map((b) => `${b.id}:${b.positions.length}:${shapeHash(b.positions).toString(36)}`).join(",");
 }

@@ -48,7 +48,7 @@ export interface FeaHistorySectionProps {
 function verdictTone(verdict: string, minSf: number, targetSf: number): "safe" | "marginal" | "fail" {
   const v = verdict.toLowerCase();
   if (v.includes("not safe") || minSf < targetSf) return "fail";
-  if (v.includes("marginal") || minSf < targetSf * 1.25) return "marginal";
+  if (v.includes("marginal") || v.includes("not proven") || minSf < targetSf * 1.25) return "marginal";
   return "safe";
 }
 

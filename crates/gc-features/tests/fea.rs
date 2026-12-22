@@ -123,6 +123,13 @@ fn setup(rg: &Regen) -> Map<String, Value> {
     m
 }
 
+/// Solved runs are kept in one short process-wide list; tests that solve take
+/// turns so none evicts what another expects to find there.
+fn solving() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn req(v: Value) -> FeaRequest {
     serde_json::from_value(v).unwrap()
 }
@@ -138,6 +145,7 @@ fn f32s(s: &str) -> Vec<f32> {
 
 #[test]
 fn bracket_end_to_end() {
+    let _turn = solving();
     let rg = bracket();
     let s = setup(&rg);
 
@@ -231,6 +239,7 @@ fn bracket_end_to_end() {
 
 #[test]
 fn refusals() {
+    let _turn = solving();
     let rg = bracket();
     let mut s = setup(&rg);
     s.remove("fx1");
@@ -277,4 +286,117 @@ fn materials_are_marked_typical() {
             assert_eq!(m[k]["source"], "typical", "{} {k}", m["key"]);
         }
     }
+}
+
+#[test]
+fn run_says_whether_to_trust_it() {
+    let _turn = solving();
+    let rg = bracket();
+    let s = setup(&rg);
+    let out = fea(&rg, &req(json!({ "action": "run" })), &s).unwrap();
+    println!("auto {} mm: {}", out["element_size_mm"], out["trust"]);
+    // Six millimetres of upright: the automatic size now puts four elements across it.
+    assert!(out["trust"]["elements_through"].as_u64().unwrap() >= 4);
+    assert_ne!(out["trust"]["level"], "poor");
+    // Deciding on the cautious number is no worse than a mesh twice as fine.
+    let cautious = out["trust"]["cautious_safety_factor"].as_f64().unwrap();
+    assert!((2.5..=4.3).contains(&cautious), "{cautious}");
+    assert!(out["trust"]["compared"]["element_size_mm"].is_number());
+    let coarse = fea(
+        &rg,
+        &req(json!({ "action": "run", "element_size": 6.0 })),
+        &s,
+    )
+    .unwrap();
+    println!("6 mm: {}", coarse["trust"]);
+    assert_eq!(coarse["trust"]["level"], "poor");
+    assert!(
+        coarse["min_safety_factor"]["value"].as_f64() > out["min_safety_factor"]["value"].as_f64()
+    );
+}
+
+#[test]
+fn a_load_on_the_support_is_refused_by_name() {
+    let rg = bracket();
+    let mut s = setup(&rg);
+    let held = s["fx1"]["faces"].clone();
+    s.insert("ld1".into(), json!({ "kind": "load", "type": "force", "name": "Weight", "faces": held, "force_n": 200, "direction": "-z" }));
+    let e = fea(&rg, &req(json!({ "action": "run" })), &s).unwrap_err();
+    println!("{e}");
+    assert!(
+        e.contains("load `Weight` acts on faces a fixture holds"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_lost_face_is_matched_by_where_it_was() {
+    let rg = bracket();
+    let mut s = setup(&rg);
+    let top = s["ld1"]["faces"][0].as_str().unwrap().to_string();
+    // `check` hands out what each face looks like; clients keep it with the entry.
+    let chk = fea(&rg, &req(json!({ "action": "check" })), &s).unwrap();
+    let a = chk["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "ld1")
+        .unwrap()["anchors"][&top]
+        .clone();
+    assert_eq!(a["surface"], "plane");
+    // The same entry after an edit renamed the face and raised it by 2 mm.
+    let mut was = a.clone();
+    was["at"][2] = json!(a["at"][2].as_f64().unwrap() - 2.0);
+    s["ld1"]["faces"] = json!(["face:gone"]);
+    s["ld1"]["anchors"] = json!({ "face:gone": was });
+    let e = fea(&rg, &req(json!({ "action": "run" })), &s).unwrap_err();
+    println!("{e}");
+    assert!(
+        e.contains(&format!("the closest match now is `{top}`")),
+        "{e}"
+    );
+    let rep = fea(&rg, &req(json!({ "action": "repair" })), &s).unwrap();
+    println!("{rep}");
+    assert_eq!(rep["missing"][0]["suggestion"], json!(top));
+    // With nothing known about the face there is no guess.
+    s["ld1"].as_object_mut().unwrap().remove("anchors");
+    let rep = fea(&rg, &req(json!({ "action": "repair" })), &s).unwrap();
+    assert!(rep["missing"][0]["suggestion"].is_null());
+}
+
+#[test]
+fn a_set_up_is_proposed_from_the_geometry() {
+    let _turn = solving();
+    // No holes: stands on its base, pushed down on the top of the upright.
+    let rg = bracket();
+    let p = fea(&rg, &req(json!({ "action": "propose" })), &Map::new()).unwrap();
+    println!("{p}");
+    let sorted = |v: &Value| {
+        let mut x: Vec<String> = serde_json::from_value(v.clone()).unwrap();
+        x.sort();
+        x
+    };
+    let mut bottom = face_refs(&rg, [0.0, 0.0, -1.0], 2, 0.0);
+    bottom.sort();
+    assert_eq!(sorted(&p["fixture"]["faces"]), bottom);
+    assert_eq!(
+        sorted(&p["load"]["faces"]),
+        face_refs(&rg, [0.0, 0.0, 1.0], 2, 46.0)
+    );
+    assert!(p["assumptions"].as_array().unwrap().len() >= 3);
+    // Used as it stands, it runs.
+    let mut s = Map::new();
+    s.insert(
+        "study".into(),
+        json!({ "kind": "study", "material": "petg" }),
+    );
+    s.insert(
+        "f".into(),
+        json!({ "kind": "fixture", "faces": p["fixture"]["faces"] }),
+    );
+    s.insert("l".into(), json!({ "kind": "load", "type": "force", "faces": p["load"]["faces"], "force_n": 196, "direction": p["direction"] }));
+    assert_eq!(
+        fea(&rg, &req(json!({ "action": "run" })), &s).unwrap()["ok"],
+        true
+    );
 }

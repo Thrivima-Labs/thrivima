@@ -13,6 +13,7 @@ import type { Document, Op } from "../../doc/types";
 import type { RegenProvider, RegenResult } from "../regen";
 import { NEEDS_SERVER } from "../regen";
 import { analysisState, setAnalysisState } from "./state";
+import { modelKeyOf } from "../../shell/verdictBand";
 
 const AnalysisPanel = lazy(() => import("./AnalysisPanel"));
 const PmiPanel = lazy(() => import("./PmiPanel"));
@@ -51,7 +52,7 @@ export function useAnalysisPanels(c: AnalysisContext): ReactNode {
   const pmiKey = JSON.stringify(pmi);
   const feaKey = JSON.stringify(collections?.fea ?? null);
   const pmiViewsKey = JSON.stringify(collections?.pmi_views ?? null);
-  const resultKey = c.result ? `${c.result.bodies.length}:${c.result.bodies.map((b) => `${b.id}:${b.positions.length}:${b.mass?.volume ?? 0}`).join(",")}` : "none";
+  const resultKey = c.result ? modelKeyOf(c.result.bodies) : "none";
   const selKey = [...c.selection].join("\n");
   const baseDeps = [resultKey, pmiKey, selKey, c.overlay, c.offline, c.readOnly, c.units, c.theme, c.tabId];
   useDockPanel(

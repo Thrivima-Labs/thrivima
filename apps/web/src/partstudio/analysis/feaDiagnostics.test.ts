@@ -66,5 +66,18 @@ describe("FEA boundary condition resolver & sanity checker", () => {
     };
     const plan = buildFeaBoundaryPlan(setup, [makeBoxBody()]);
     expect(plan.warnings.some((w) => w.code === "missing_face")).toBe(true);
+    // Not while the part is still being rebuilt.
+    expect(buildFeaBoundaryPlan(setup, []).warnings).toEqual([]);
+  });
+
+  it("flags a load on a face that is held, but not on a support it can slide on", () => {
+    const setup = (fix?: string[]): Record<string, FeaEntry> => ({
+      study: { kind: "study", material: "petg", part: "b1" },
+      fx1: { kind: "fixture", name: "Base", faces: ["face:b1.bot"], ...(fix ? { fix } : {}) },
+      ld1: { kind: "load", type: "force", name: "Push", faces: ["face:b1.bot"], force_n: 20 },
+    });
+    const codes = (s: Record<string, FeaEntry>) => buildFeaBoundaryPlan(s, [makeBoxBody()]).warnings.map((w) => w.code);
+    expect(codes(setup())).toContain("load_on_fixture");
+    expect(codes(setup(["z"]))).not.toContain("load_on_fixture");
   });
 });

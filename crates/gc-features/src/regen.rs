@@ -64,6 +64,7 @@ mod weld;
 pub mod analysis;
 pub mod dfm;
 pub mod fea; // structural analysis (gc-fea) with the 3D-printing criterion
+pub mod fea_setup; // faces to hold, load and find again after an edit
 pub mod pmi;
 mod pmi_notes; // R8-A: hole and thread notes in AP242 // R7-I: design for manufacturing
 pub use derived::{
