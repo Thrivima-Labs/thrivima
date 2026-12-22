@@ -69,10 +69,10 @@ await page.mouse.move(canvas.x + before.x, canvas.y + before.y);
 await page.mouse.down();
 await page.mouse.move(canvas.x + before.x - 40, canvas.y + before.y - 90, { steps: 12 });
 await page.mouse.move(canvas.x + before.x - 130, canvas.y + before.y - 60, { steps: 12 });
-await page.waitForTimeout(700);
+// Held until it answers: a busy machine can take the whole gesture in one late frame.
+await waitUntil(async () => Math.abs((await readout("Turns")) - still) >= 0.1, { timeout: 10000, message: "the dragged wheel to turn" });
 await shot(page, "play-drag");
 await page.mouse.up();
-assert(Math.abs((await readout("Turns")) - still) >= 0.1, "dragging a wheel turned it", { still, now: await readout("Turns") });
 
 step("back to the floor, restart, and the studio underneath");
 await play.getByRole("button", { name: "Back to the floor" }).click();

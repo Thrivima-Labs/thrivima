@@ -76,8 +76,8 @@ const a = await arrow();
 const dx = a.tail.x - a.tip.x, dy = a.tail.y - a.tip.y;
 const grab = { x: canvas.x + a.tip.x + dx * 0.7, y: canvas.y + a.tip.y + dy * 0.7 };
 await page.mouse.move(grab.x, grab.y);
-await page.waitForTimeout(200);
 // Hovering lengthens the arrow, so the pull is measured from the one now drawn.
+await waitUntil(async () => { const n = await arrow(); return Math.hypot(n.tail.x - n.tip.x, n.tail.y - n.tip.y) > Math.hypot(dx, dy) * 1.1; }, { timeout: 5000, message: "the arrow under the pointer to stand out" });
 const h = await arrow();
 await page.mouse.down();
 await page.mouse.move(grab.x + (h.tail.x - h.tip.x) * 0.5, grab.y + (h.tail.y - h.tip.y) * 0.5, { steps: 6 });
