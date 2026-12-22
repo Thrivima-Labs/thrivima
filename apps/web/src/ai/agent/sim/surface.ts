@@ -30,7 +30,7 @@ export function simSurface(h: SimSurfaceHost): AgentSurface {
     readOnly: ro,
     banner: null,
     emptyHint:
-      'Test physics directly in MuJoCo: "drop a 0.5 kg cube on the table and test if the arm can push it off", "switch gravity to Mars", "add a sine wave on Joint 1 and run a 4 s simulation", or "apply the settled pose back to the assembly".',
+      'Test physics directly in MuJoCo: "drop a 0.5 kg cube on the table and test if the arm can push it off", "switch gravity to Mars", "add a sine wave on Joint 1 and run a 4 s simulation", "make a playroom scene I can push it around in", or "apply the settled pose back to the assembly".',
     showLabel: "Show",
     placeholder: "Drop a prop, program a joint trajectory, run MuJoCo physics, or check torques…",
     workspace,

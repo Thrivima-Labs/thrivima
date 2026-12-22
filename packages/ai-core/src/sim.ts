@@ -33,6 +33,7 @@ import {
   type Mate,
 } from "./assembly";
 import { findMaterial, MATERIALS } from "./materials";
+import { rigidInverse } from "./importPlan";
 import { jointCouplings } from "./pathDrive";
 import type { Drive } from "./library/drivetrain/kinematics";
 import type { Document, Feature, PartStudio, Tab, Vec3 } from "./types";
@@ -44,6 +45,8 @@ export const SIM_COLLECTIONS = {
   props: "props",
   programs: "programs",
   runs: "runs",
+  /** The optional "Try it" scene: one entry, `main`; absent unless someone asked for one. */
+  scene: "scene",
 } as const;
 
 export const SIM_MIN_MASS_KG = 1e-4;
@@ -91,6 +94,37 @@ export interface SimConfig {
   unmated_mode?: SimUnmatedMode;
   /** Default simulation duration in seconds (default `4.0`). */
   duration: number;
+  /**
+   * True leaves joints without a program unpowered, so they turn freely when pushed. By default every joint gets a
+   * servo that holds its assembly value, which is right for a robot and wrong for a pull-along toy.
+   */
+  passive?: boolean;
+  /**
+   * False lets the assembly's own parts pass through each other (they still touch the floor and the props). Bodies
+   * collide as convex hulls, so two meshed gears overlap from the start and would jam.
+   */
+  self_collision?: boolean;
+}
+
+export const SIM_SCENE_THEMES = ["playroom", "workbench", "outdoor", "space", "plain"] as const;
+export type SimSceneTheme = (typeof SIM_SCENE_THEMES)[number];
+
+/** The interactive "Try it" view of a simulation: what to look at, how to push it, and where it stands. */
+export interface SimScene {
+  title: string;
+  /** One line for the person trying it, e.g. "Push it and the wings flap". */
+  hint?: string;
+  theme: SimSceneTheme;
+  /** Horizontal direction the model faces in the assembly's frame, `[x, y]` (unit length). */
+  forward: [number, number];
+  /** Speed a push brings it to, m/s. */
+  push_speed: number;
+  /** Mate id of the joint that "Watch the gears" turns: a wheel axle, crank or handle. */
+  spin_joint?: string;
+  /** How fast it is turned, rev/min. */
+  spin_rpm?: number;
+  /** Instance ids drawn see-through in the mechanism view, so the gears behind them show. */
+  see_through?: string[];
 }
 
 export interface SimProp {
@@ -281,6 +315,8 @@ export interface SimTabData {
   props: SimProp[];
   programs: SimProgram[];
   runs: SimRunSummary[];
+  /** The "Try it" scene, or null: most simulations have none. */
+  scene: SimScene | null;
 }
 
 // ------------------------------------------------------------------ defaults & tab reading
@@ -336,6 +372,34 @@ export function normalizeSimConfig(raw?: Partial<SimConfig> | null, base: SimCon
     collision_mode: colMode,
     unmated_mode: unmatedMode,
     duration: dur,
+    // Only written when set, so simulations that never asked for them keep the config they had.
+    ...optionalFlag("passive", r.passive ?? base.passive, false),
+    ...optionalFlag("self_collision", r.self_collision ?? base.self_collision, true),
+  };
+}
+
+function optionalFlag<K extends string>(key: K, value: unknown, standard: boolean): Partial<Record<K, boolean>> {
+  return typeof value === "boolean" && value !== standard ? ({ [key]: value } as Partial<Record<K, boolean>>) : {};
+}
+
+/** A stored scene with every field in range, or null when there is none. */
+export function normalizeSimScene(raw: unknown): SimScene | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Partial<Record<keyof SimScene, unknown>>;
+  const finite = (v: unknown, fallback: number, lo: number, hi: number) =>
+    typeof v === "number" && Number.isFinite(v) ? clamp(v, lo, hi) : fallback;
+  const f = Array.isArray(r.forward) ? r.forward.map(Number) : [];
+  const len = Math.hypot(f[0] ?? 0, f[1] ?? 0);
+  const see = Array.isArray(r.see_through) ? r.see_through.filter((x): x is string => typeof x === "string" && !!x) : [];
+  return {
+    title: typeof r.title === "string" && r.title.trim() ? r.title.trim().slice(0, 80) : "Try it",
+    ...(typeof r.hint === "string" && r.hint.trim() ? { hint: r.hint.trim().slice(0, 160) } : {}),
+    theme: SIM_SCENE_THEMES.includes(r.theme as SimSceneTheme) ? (r.theme as SimSceneTheme) : "playroom",
+    forward: Number.isFinite(len) && len > 1e-6 ? [f[0] / len, f[1] / len] : [1, 0],
+    push_speed: finite(r.push_speed, 0.6, 0.05, 10),
+    ...(typeof r.spin_joint === "string" && r.spin_joint ? { spin_joint: r.spin_joint } : {}),
+    spin_rpm: finite(r.spin_rpm, 40, 1, 600),
+    ...(see.length ? { see_through: see } : {}),
   };
 }
 
@@ -392,7 +456,7 @@ export function readSimTab(
     })
     .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0) || b.id.localeCompare(a.id));
 
-  return { config, props, programs, runs };
+  return { config, props, programs, runs, scene: normalizeSimScene(c[SIM_COLLECTIONS.scene]?.main) };
 }
 
 /** Downsample telemetry arrays to at most `maxSamples` points (preserving first and last sample). */
@@ -1905,6 +1969,36 @@ interface RawJoint {
   limitMax?: number;
 }
 
+/**
+ * The order in which joints join the tree. A joint that closes a loop becomes a pivot constraint, which only a rotary
+ * joint can be, so where a loop would leave a slider out, sliders go first (a slider-crank keeps its slide).
+ */
+function treeOrder<T extends { parent: string; child: string; mate: Mate }>(joints: readonly T[]): { tree: T[]; closing: T[] } {
+  const split = (list: readonly T[]) => {
+    const up = new Map<string, string>();
+    const find = (x: string): string => {
+      let r = x;
+      while (up.has(r)) r = up.get(r)!;
+      if (r !== x) up.set(x, r);
+      return r;
+    };
+    const tree: T[] = [], closing: T[] = [];
+    for (const j of list) {
+      const a = find(j.parent), b = find(j.child);
+      if (a === b) closing.push(j);
+      else {
+        up.set(a, b);
+        tree.push(j);
+      }
+    }
+    return { tree, closing };
+  };
+  const first = split(joints);
+  const slides = (j: T) => j.mate.kind === "slider" || j.mate.kind === "fastened";
+  if (!first.closing.some(slides)) return first;
+  return split([...joints.filter(slides), ...joints.filter((j) => !slides(j))]);
+}
+
 interface TreeEdge {
   joint: RawJoint;
   parent: string;
@@ -2193,15 +2287,16 @@ export function compileAssemblyToMjcf(
     uf.set(x, r);
     return r;
   };
-  const spanning: RawJoint[] = [];
-  for (const j of usableJoints) {
-    const a = ufFind(j.parent), b = ufFind(j.child);
-    if (a === b) {
+  const { tree: spanning, closing } = treeOrder(usableJoints);
+  for (const j of spanning) uf.set(ufFind(j.parent), ufFind(j.child));
+  const loopJoints: RawJoint[] = [];
+  for (const j of closing) {
+    if (j.mate.kind === "slider" || j.mate.kind === "fastened") {
       warnings.push(`Mate "${j.mate.name}" closes a kinematic loop and was dropped from the MJCF tree.`);
-      continue;
+    } else {
+      loopJoints.push(j);
+      if (j.mate.kind === "pin_slot") warnings.push(`Pin-slot mate "${j.mate.name}" closes a loop, where its pin is held in one place of the slot.`);
     }
-    uf.set(a, b);
-    spanning.push(j);
   }
 
   // Choose primary root: mobile drive chassis > first fixed link > first link.
@@ -2861,21 +2956,57 @@ export function compileAssemblyToMjcf(
       rawCouplings.push({ joint: rel.mate_b, leader: rel.mate_a, multiplier: k, offset: f.valueSi - k * l.valueSi });
     }
   }
-  const followerSet = new Set(rawCouplings.map((c) => c.joint));
-  for (const c of rawCouplings) {
+  const couplingOf = new Map<string, (typeof rawCouplings)[number]>();
+  for (const c of rawCouplings) if (!couplingOf.has(c.joint)) couplingOf.set(c.joint, c);
+  for (const c of couplingOf.values()) {
     const f = jointByMateId.get(c.joint);
-    const l = jointByMateId.get(c.leader);
-    if (!f || !l || f === l || f.kind === "fixed" || l.kind === "fixed" || f.mimic || followerSet.has(c.leader)) continue;
+    // A gear train follows its first wheel: a chain of couplings becomes one to the joint at its head.
+    let { leader, multiplier, offset } = c;
+    const seen = new Set([c.joint]);
+    for (let up = couplingOf.get(leader); up && !seen.has(leader); up = couplingOf.get(leader)) {
+      seen.add(leader);
+      offset += multiplier * up.offset;
+      multiplier *= up.multiplier;
+      leader = up.leader;
+    }
+    const l = jointByMateId.get(leader);
+    if (!f || !l || seen.has(leader) || f.kind === "fixed" || l.kind === "fixed") continue;
     if ((f.kind === "prismatic") !== (l.kind === "prismatic")) continue;
-    f.mimic = { leaderJoint: l.jointName, multiplier: c.multiplier, offset: c.offset };
+    f.mimic = { leaderJoint: l.jointName, multiplier, offset };
   }
+
+  // The pivots that close loops, and which joints a powered loop has to leave free: a linkage follows its crank, and
+  // a servo holding its other joints would fight it.
+  const siteLines = new Map<string, string[]>();
+  const loopLines: string[] = [];
+  const freeInLoop = new Set<CompiledJoint>();
+  const jointAbove = new Map(compiledJoints.map((j) => [j.edge.child, j]));
+  const chainTo = (link: string) => {
+    const out: CompiledJoint[] = [];
+    for (let j = jointAbove.get(link); j; j = jointAbove.get(j.edge.parent)) out.push(j);
+    return out;
+  };
+  loopJoints.forEach((j, i) => {
+    const name = mjcfName(j.mate.name, "loop");
+    const sites = [j.parent, j.child].map((link, side) => {
+      const at = applyM(rigidInverse(linkFrame.get(link)!), [j.frameA[3], j.frameA[7], j.frameA[11]]);
+      const site = `${name}_${i}${side ? "b" : "a"}`;
+      siteLines.set(link, [...(siteLines.get(link) ?? []), `<site name="${attr(site)}" pos="${vecStr(at.map((v) => v / 1000))}" size="0.001" group="4"/>`]);
+      return site;
+    });
+    // Sites rather than an anchor: an anchor is placed at every joint's zero, where a linkage need not be closed.
+    loopLines.push(`    <connect name="${attr(`${name}_${i}`)}" site1="${attr(sites[0])}" site2="${attr(sites[1])}" solref="${fmt(Math.max(0.004, 2 * config.timestep))} 1"/>`);
+    const a = chainTo(j.parent), b = chainTo(j.child);
+    const inLoop = [...a.filter((x) => !b.includes(x)), ...b.filter((x) => !a.includes(x))];
+    if (inLoop.some((x) => x.program)) for (const x of inLoop) if (!x.program) freeInLoop.add(x);
+  });
 
   // Assign actuators & indices (for every non-fixed, non-mimic joint).
   const actuatorLines: string[] = [];
   const actuatorCtrlInit: number[] = [];
   let actIndex = 0;
   for (const j of compiledJoints) {
-    if (j.kind === "fixed" || j.mimic) continue;
+    if (j.kind === "fixed" || j.mimic || (config.passive && !j.program) || freeInLoop.has(j)) continue;
     const mode: SimActuatorMode = j.program?.mode ?? (j.isWheel ? "velocity" : "position");
     const actName = `${j.jointName}_act`;
     j.actuatorName = actName;
@@ -2944,6 +3075,7 @@ export function compileAssemblyToMjcf(
     }
     out.push(`${pad}  <inertial pos="${vecStr(cl.comM)}" mass="${fmt(cl.mass)}" fullinertia="${vecStr(cl.fullinertia)}"/>`);
     for (const gl of forWorker ? cl.workerGeomLines : cl.geomLines) out.push(`${pad}  ${gl}`);
+    for (const line of siteLines.get(linkId) ?? []) out.push(`${pad}  ${line}`);
     for (const childEdge of childEdgesByParent.get(linkId) ?? []) {
       out.push(...emitBodyTree(childEdge.edge.child, depth + 1, childEdge, false, 0, forWorker));
     }
@@ -3026,9 +3158,9 @@ export function compileAssemblyToMjcf(
   }
 
   // 10. Equalities, sensors, keyframes, and custom drive metadata.
-  const equalityLines = compiledJoints
+  const equalityLines = loopLines.concat(compiledJoints
     .filter((j) => j.mimic)
-    .map((j) => `    <joint joint1="${attr(j.jointName)}" joint2="${attr(j.mimic!.leaderJoint)}" polycoef="${fmt(j.mimic!.offset)} ${fmt(j.mimic!.multiplier)} 0 0 0"/>`);
+    .map((j) => `    <joint joint1="${attr(j.jointName)}" joint2="${attr(j.mimic!.leaderJoint)}" polycoef="${fmt(j.mimic!.offset)} ${fmt(j.mimic!.multiplier)} 0 0 0"/>`));
 
   const sensorLines: string[] = [];
   for (const j of compiledJoints) {
@@ -3077,7 +3209,8 @@ export function compileAssemblyToMjcf(
     "  <default>",
     `    <joint damping="${fmt(config.joint_damping)}" armature="${fmt(config.joint_armature)}"/>`,
     `    <default class="visual"><geom type="mesh" contype="0" conaffinity="0" group="2"/></default>`,
-    `    <default class="collision"><geom group="3" contype="1" conaffinity="1"/></default>`,
+    // Type 2 meets the floor and the props (type 1), never another part of the assembly.
+    `    <default class="collision"><geom group="3" contype="${config.self_collision === false ? 2 : 1}" conaffinity="1"/></default>`,
     `    <default class="visual_collision"><geom type="mesh" group="2" contype="2" conaffinity="1"/></default>`,
     `    <default class="prop"><geom group="1" contype="1" conaffinity="1"/></default>`,
     "  </default>",
@@ -3723,13 +3856,8 @@ function deriveAssemblyLinkNodes(
     uf.set(x, r);
     return r;
   };
-  const spanning: { parent: string; child: string }[] = [];
-  for (const e of edgesRaw) {
-    const a = ufFind(e.parent), b = ufFind(e.child);
-    if (a === b) continue;
-    uf.set(a, b);
-    spanning.push(e);
-  }
+  const { tree: spanning } = treeOrder(edgesRaw);
+  for (const e of spanning) uf.set(ufFind(e.parent), ufFind(e.child));
 
   const driveBaseLink = liveDrive ? linkOf.get(liveDrive.base) : undefined;
   const firstFixed = linkOrder.find((id) => linksMap.get(id)!.fixed);

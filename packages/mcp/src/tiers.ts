@@ -275,6 +275,7 @@ const CAD_CONCEPTS: readonly { triggers: readonly string[]; boost: readonly stri
       "mujoco", "physics", "simulate", "simulation", "gravity", "drop",
       "grasp", "contact", "friction", "torque", "ramp", "table",
       "prop", "tip", "rover", "robot", "mjcf", "actuator", "rl", "policy", "waveform",
+      "play", "toy", "push", "interactive", "try it", "playground", "scene",
       "closed loop", "tune", "optimize", "stale", "cad link", "sim to fea", "transfer load",
     ],
     boost: [...SIM_TOOL_NAMES],

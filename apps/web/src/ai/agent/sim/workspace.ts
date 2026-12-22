@@ -49,7 +49,8 @@ Rules:
 - After placing props or setting joint actuator programs, run \`run_physics_sim\` to verify physics behavior with real MuJoCo telemetry, then report concise engineering numbers (peak joint torques vs limits, contact forces in N, prop displacements in mm, base tilt/stability, and any divergence warnings).
 - Use \`get_sim_cad_links\` to inspect editable Component/Document variables, link materials, joints, and staleness; use \`sim_tune_cad_variable\` to iterate on CAD parameters/materials/joint limits with automatic Before/After physics deltas; use \`sync_sim_load_to_fea\` to transfer peak MuJoCo contact or joint reaction loads to a Component's FEA setup.
 - Use \`apply_sim_pose\` when the user wants to keep the settled physics pose in the linked CAD Assembly.
-- Use \`play_sim\` or \`reset_sim\` when the user asks to watch the interactive simulation live in the 3D viewport. All edits save as one undo step.`;
+- Use \`play_sim\` or \`reset_sim\` when the user asks to watch the interactive simulation live in the 3D viewport. All edits save as one undo step.
+- \`build_play_scene\` makes the optional interactive "Try it" scene (a furnished room where the user pushes the model and watches its gears). Call it only when the user asks to play with, push, try out or show off the model, and once per request: it sizes the scenery, checks that the model rolls, and says what to fix. Give \`props\` when they describe a place of their own.`;
 
 const SIM_VOICE_RULES = `## Voice
 You are talking with the user out loud while they watch their live MuJoCo physics simulation.
@@ -64,6 +65,7 @@ const NOUNS: Record<string, [string, string]> = {
   props: ["scene prop", "scene props"],
   programs: ["actuator program", "actuator programs"],
   runs: ["simulation run", "simulation runs"],
+  scene: ["Try it scene", "Try it scenes"],
 };
 
 function simContext(doc: Document, tabId: string, prompt: string): string {

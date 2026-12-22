@@ -26,6 +26,7 @@ import {
   type SimPropMapEntry,
   type SimTelemetry,
 } from "@graphicad/ai-core/src/sim";
+import { applyHandForces, clearHandForces, grabAt, type GrabState, type SimPush, type SimSpin } from "./handForces";
 import type { SimRunOutput } from "@graphicad/ai-core/src/simTools";
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -92,6 +93,11 @@ export interface SimPerturbTarget {
   targetWorldM: [number, number, number];
   stiffness?: number;
   damping?: number;
+  /**
+   * Where the body was taken hold of, world metres at that moment. The pull then acts at that point of the body, so
+   * dragging a wheel's rim or a crank turns it; without it the pull acts on the centre of mass and cannot.
+   */
+  grabWorldM?: [number, number, number];
 }
 
 export type SimWorkerRequest =
@@ -116,6 +122,8 @@ export type SimWorkerRequest =
   | { type: "clearManualCtrl" }
   | { type: "seek"; historyIndex: number }
   | { type: "setPerturb"; perturb: SimPerturbTarget | null }
+  | { type: "setPush"; push: SimPush | null }
+  | { type: "setSpin"; spin: SimSpin | null }
   | {
       type: "runBatch";
       id: number;
@@ -164,6 +172,10 @@ let actuatorPrograms = new Map<number, SimProgram>();
 let manualCtrl = new Map<number, number>();
 let perturb: SimPerturbTarget | null = null;
 let xfrcDirty = false;
+let grab: GrabState | null = null;
+let push: SimPush | null = null;
+let spin: SimSpin | null = null;
+let handActive = false;
 
 let playing = false;
 let speed = 1.0;
@@ -242,6 +254,10 @@ function disposeModel(): void {
   manualCtrl.clear();
   perturb = null;
   xfrcDirty = false;
+  grab = null;
+  push = null;
+  spin = null;
+  handActive = false;
   diverged = false;
   diagnostic = undefined;
   rtf = 0;
@@ -270,7 +286,8 @@ function resetToInitialState(): void {
   } else {
     mj.mj_resetData(model, data);
   }
-  (data.xfrc_applied as Float64Array).fill(0);
+  clearHandForces(data);
+  handActive = false;
   xfrcDirty = false;
   mj.mj_forward(model, data);
   diverged = false;
@@ -314,6 +331,16 @@ function applyControlsAndPerturb(t: number): void {
     if (actIdx >= 0 && actIdx < ctrl.length) {
       ctrl[actIdx] = val;
     }
+  }
+
+  if (push || spin || grab) {
+    applyHandForces(model, data, { push, spin, grab: grab && perturb ? { state: grab, target: perturb.targetWorldM } : null });
+    handActive = true;
+    return;
+  }
+  if (handActive) {
+    clearHandForces(data);
+    handActive = false;
   }
 
   if (perturb && perturb.bodyIndex >= 1 && perturb.bodyIndex < model.nbody) {
@@ -671,6 +698,9 @@ function runBatchSimulation(
   const savedPerturb = perturb;
   manualCtrl.clear();
   perturb = null;
+  push = null;
+  spin = null;
+  grab = null;
   xfrcDirty = false;
 
   resetToInitialState();
@@ -1147,7 +1177,17 @@ self.onmessage = async (ev: MessageEvent<SimWorkerRequest>) => {
         return;
       }
       case "setPerturb":
+        if (!msg.perturb?.grabWorldM) grab = null;
+        else if (data && (!grab || grab.bodyIndex !== msg.perturb.bodyIndex)) {
+          grab = grabAt(data, msg.perturb.bodyIndex, msg.perturb.grabWorldM);
+        }
         perturb = msg.perturb;
+        return;
+      case "setPush":
+        push = msg.push;
+        return;
+      case "setSpin":
+        spin = msg.spin;
         return;
       case "runBatch": {
         const result = runBatchSimulation(msg.duration, msg.captureTimes, msg.programs);

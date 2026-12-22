@@ -13,6 +13,7 @@
  *  11. get_sim_cad_links      — inspect the bidirectional Component <-> Assembly <-> Simulation graph
  *  12. sim_tune_cad_variable  — single-call closed-loop CAD edit -> re-sim -> Before/After delta (& optional revert)
  *  13. sync_sim_load_to_fea   — transfer MuJoCo peak contact/joint reaction load to Component FEA setup
+ *  14. build_play_scene       — the optional "Try it" scene, only when the user asks to play with the model
  */
 import { assemblyData, type AssemblyData, type Dof, type Mate } from "./assembly";
 import { driveJoints, jointMates, type AsmToolContext } from "./assemblyTools";
@@ -32,9 +33,11 @@ import {
   downsampleTelemetry,
   mjcfName,
   normalizeSimConfig,
+  normalizeSimScene,
   readSimTab,
   SIM_COLLECTIONS,
   SIM_MAX_TELEMETRY_SAMPLES,
+  SIM_SCENE_THEMES,
   type SimActuatorMode,
   type SimCollisionMode,
   type SimCompileOutput,
@@ -51,6 +54,7 @@ import {
   type SimRunSummary,
   type SimUnmatedMode,
 } from "./sim";
+import { freeJoint, guessForward, guessSpinJoint, pushReport, sceneryFor, type ModelExtent } from "./simScene";
 import type { Document, Op, RegenView, Tab } from "./types";
 
 // ------------------------------------------------------------------ host runner contract
@@ -93,6 +97,7 @@ export const SIM_TOOL_NAMES = [
   "get_sim_cad_links",
   "sim_tune_cad_variable",
   "sync_sim_load_to_fea",
+  "build_play_scene",
 ] as const;
 
 // ------------------------------------------------------------------ schema & local helpers
@@ -1741,7 +1746,213 @@ export function simTools(ctx: SimToolContext): ToolDef[] {
         );
       },
     },
+
+    // 14. build_play_scene
+    {
+      name: "build_play_scene",
+      description:
+        "Build the optional interactive \"Try it\" scene of an assembly: a furnished room with real MuJoCo physics where the user pushes the model along, turns it to watch the gears, and drags parts. ONLY when the user asks to play with, push, try or show off the model. One call does it all: makes or updates the Simulation tab, leaves the joints free (no motors), sizes the scenery to the model, then rolls it down a gentle slope to check that it moves, and reports what moved. The model needs revolute mates, and gear/belt/linear relations for what turns together. To flap or walk, use a crank pin and rod joined by revolute mates: closed linkages are simulated.",
+      parameters: obj({
+        assembly: str("Assembly tab id or name (default the only Assembly tab)"),
+        tab: str("Simulation tab to turn into a scene (default this assembly's own, else a new one)"),
+        title: str('Shown over the scene, e.g. "Winged unicorn"'),
+        hint: str('One short line for the user, e.g. "Push it and the wings flap"'),
+        theme: { type: "string", enum: [...SIM_SCENE_THEMES], description: 'Room and scenery (default "playroom")' },
+        forward: { type: "string", enum: Object.keys(FORWARD), description: "Way the model faces (default square to its wheel axles)" },
+        push_speed: { type: "number", minimum: 0.05, maximum: 10, description: "Speed a push brings it to, m/s (default 0.6)" },
+        spin_joint: str("Joint that turns to show the gears: a wheel axle or crank mate (default the one that drives the most)"),
+        spin_rpm: { type: "number", minimum: 1, maximum: 600, description: "Its speed (default 40)" },
+        see_through: { type: "array", items: { type: "string" }, description: "Instances drawn see-through while the gears are shown, e.g. the body shell" },
+        motors: { type: "boolean", description: "True keeps a servo on every joint. Default false: only joints with a program are powered" },
+        props: {
+          type: "array",
+          maxItems: 24,
+          description: "Scenery for this request, replacing the tab's props (default the theme's own). mm, Z-up, floor at z = 0; the model stands at its assembly position",
+          items: obj({
+            name: str("Name"),
+            shape: { type: "string", enum: [...PROP_SHAPES] },
+            size: vec3("[lx, ly, lz]; cylinder [d, d, h]; sphere [d, d, d]"),
+            pos: vec3("Centre; for ramp and table the middle of the base"),
+            rot_deg: vec3("Euler XYZ"),
+            dynamic: { type: "boolean", description: "Can be knocked about" },
+            mass_kg: { type: "number", exclusiveMinimum: 0 },
+            color: str("Hex"),
+          }, ["shape", "size", "pos"]),
+        },
+      }),
+      mutates: true,
+      async run(args) {
+        const doc = host.doc();
+        const text = (k: string) => (typeof args[k] === "string" && (args[k] as string).trim() ? (args[k] as string).trim() : undefined);
+
+        // The tab: the one named, else the assembly's own simulation, else a new one.
+        let simTab: Tab | undefined;
+        if (text("tab")) {
+          const found = findSimTab(args.tab);
+          if (!found.tab) return { ok: false, error: found.error! };
+          simTab = found.tab;
+        }
+        const linkedId = simTab ? readSimTab(simTab).config.assembly_tab : "";
+        const { tab: asm, error } = ctx.findTab(doc, args.assembly ?? (linkedId || undefined), "assembly");
+        if (!asm) return { ok: false, error: `assembly: ${error}` };
+        simTab ??= orderedTabs(doc).find((t) => t.kind.type === "sim" && readSimTab(t).config.assembly_tab === asm.id);
+        const { data: asmData, error: asmError } = await ctx.liveAsm(asm.id);
+        if (!asmData) return { ok: false, error: `assembly: ${asmError}` };
+        const before = readSimTab(simTab);
+        const was = before.scene;
+
+        // A first compile, to learn the model's mass, size and joints.
+        const motors = args.motors === true;
+        const base = normalizeSimConfig(
+          { assembly_tab: asm.id, floating_base: true, floor: true, unmated_mode: "fixed", passive: !motors, self_collision: false },
+          simTab ? before.config : undefined,
+        );
+        const probe = await compileAssemblyForSim(ctx, asm, asmData, base, [], before.programs);
+        const model = probe.bodyMap.filter((b) => !b.isProp);
+        if (!model.length) return { ok: false, error: `${asm.name} has no solid parts to put in a scene.` };
+        const moving = probe.jointMap.filter((j) => j.kind !== "fixed");
+        if (!moving.length) {
+          return { ok: false, error: `Nothing in ${asm.name} can move: give it revolute mates (wheels, cranks) with add_mate, and gear or linear relations with add_relation for what moves together, then build the scene.` };
+        }
+        const extent = await assemblyExtent(ctx, asmData);
+        const mass = model.reduce((sum, b) => sum + b.mass_kg, 0);
+
+        const forward = typeof args.forward === "string" ? FORWARD[args.forward] : (was?.forward ?? guessForward(probe, extent));
+        let spin = was?.spin_joint && moving.some((j) => j.mateId === was.spin_joint) ? was.spin_joint : guessSpinJoint(probe.jointMap)?.mateId;
+        if (text("spin_joint")) {
+          const r = resolveJointMate(asmData, text("spin_joint")!);
+          if (!r.mate) return { ok: false, error: `spin_joint: ${r.error}` };
+          if (!moving.some((j) => j.mateId === r.mate!.id)) return { ok: false, error: `spin_joint: ${r.mate.name} does not move in the simulation.` };
+          spin = r.mate.id;
+        }
+        let seeThrough = was?.see_through;
+        if (Array.isArray(args.see_through)) {
+          seeThrough = [];
+          for (const key of args.see_through) {
+            const { item, error: e } = ctx.byIdOrName(asmData.instances, key, "instance");
+            if (!item) return { ok: false, error: `see_through: ${e}` };
+            seeThrough.push(item.id);
+          }
+        }
+        const scene = normalizeSimScene({
+          title: text("title") ?? was?.title ?? asm.name,
+          hint: text("hint") ?? was?.hint,
+          theme: args.theme ?? was?.theme,
+          forward,
+          push_speed: args.push_speed ?? was?.push_speed,
+          spin_joint: spin,
+          spin_rpm: args.spin_rpm ?? was?.spin_rpm,
+          see_through: seeThrough,
+        })!;
+
+        // A new theme brings its own scenery; otherwise what is already in the scene stays.
+        const given = Array.isArray(args.props) ? (args.props as Partial<SimProp>[]) : null;
+        const bad = given?.findIndex((p) => !p.size?.every((v) => Number.isFinite(v) && v > 0) || !p.pos?.every(Number.isFinite)) ?? -1;
+        if (bad >= 0) return { ok: false, error: `props[${bad}]: size must be three positive numbers and pos three numbers, in mm.` };
+        const redo = !!given || !was || (args.theme !== undefined && args.theme !== was.theme);
+        const props: SimProp[] = redo
+          ? (given ?? sceneryFor(scene.theme, extent, scene.forward, mass)).map((p, i) => ({
+              ...(p as SimProp),
+              id: host.newId("prop"),
+              name: p.name?.trim() || `Prop ${i + 1}`,
+              dynamic: Boolean(p.dynamic),
+            }))
+          : before.props;
+
+        const config = normalizeSimConfig(motors ? {} : freeJoint(mass, extent), base);
+        const compiled = await compileAssemblyForSim(ctx, asm, asmData, config, props, before.programs);
+
+        const ops: Op[] = [];
+        const tabs = orderedTabs(doc);
+        const id = simTab?.id ?? host.newId("sim");
+        let name = simTab?.name;
+        if (!simTab) {
+          const taken = new Set(tabs.map((t) => t.name.toLowerCase()));
+          name = `Try ${scene.title}`;
+          for (let n = 2; taken.has(name.toLowerCase()); n++) name = `Try ${scene.title} ${n}`;
+          ops.push({
+            op: "create_tab",
+            tab: {
+              id, name, order: host.orderKeyBetween(tabs.at(-1)?.order ?? null, null),
+              kind: {
+                type: "sim",
+                collections: {
+                  [SIM_COLLECTIONS.config]: { main: config },
+                  [SIM_COLLECTIONS.scene]: { main: scene },
+                  [SIM_COLLECTIONS.props]: Object.fromEntries(props.map((p) => [p.id, p])),
+                },
+              },
+            },
+          });
+        } else {
+          ops.push(entry(id, SIM_COLLECTIONS.config, "main", config), entry(id, SIM_COLLECTIONS.scene, "main", scene));
+          if (redo) {
+            ops.push(...before.props.map((p) => entry(id, SIM_COLLECTIONS.props, p.id, null)));
+            ops.push(...props.map((p) => entry(id, SIM_COLLECTIONS.props, p.id, p)));
+          }
+        }
+
+        // Rolling down a slight slope is a push by gravity: it needs no new kind of run, and shows a jammed train at once.
+        let test: Record<string, unknown> | undefined;
+        if (host.simRunner) {
+          const slope = (6 * Math.PI) / 180;
+          const g = Math.hypot(...config.gravity) || 9.81;
+          const tilted = { ...config, gravity: [g * Math.sin(slope) * scene.forward[0], g * Math.sin(slope) * scene.forward[1], -g * Math.cos(slope)] as [number, number, number] };
+          try {
+            const rolling = await compileAssemblyForSim(ctx, asm, asmData, tilted, [], before.programs);
+            const out = await host.simRunner.run({ ...rolling, duration: 1.5, programs: before.programs });
+            const report = pushReport(out, rolling, scene.forward);
+            test = {
+              ...report,
+              ...(out.diverged ? { unstable: out.diagnostic ?? true } : {}),
+              ...(report.tipped_over
+                ? { fix: "It falls over when pushed: widen the wheelbase or lower the weight." }
+                : report.rolled_mm < 20
+                  ? { fix: "It hardly rolls: check that the wheels are the lowest parts, turn on revolute mates without limits, and that forward is right." }
+                  : report.still_joints.length
+                    ? { fix: `These joints stay still when it rolls: ${report.still_joints.join(", ")}. Couple them to the wheels with add_relation if they should move.` }
+                    : {}),
+            };
+          } catch (e) {
+            test = { error: e instanceof Error ? e.message : String(e) };
+          }
+        }
+
+        return ctx.commit(batch(ops), `Built the Try it scene ${scene.title}`, {
+          tab: { id, name, type: "sim" },
+          scene: { ...scene, ...(spin ? { spin_joint: moving.find((j) => j.mateId === spin)?.mateName ?? spin } : {}) },
+          mass_kg: r3(mass),
+          joints: moving.map((j) => ({ name: j.mateName, ...(j.mimic ? { follows: moving.find((o) => o.jointName === j.mimic!.leaderJoint)?.mateName, ratio: r3(j.mimic.multiplier) } : {}) })),
+          props: props.length,
+          ...(test ? { roll_test: test } : {}),
+          ...(compiled.warnings.length ? { warnings: compiled.warnings } : {}),
+          next: "The scene opens in the Simulation tab under Try it.",
+        });
+      },
+    },
   ];
 
   return tools;
+}
+
+const FORWARD: Record<string, [number, number]> = { "+x": [1, 0], "-x": [-1, 0], "+y": [0, 1], "-y": [0, -1] };
+
+/** Bounding box of the visible assembly where it is modelled, mm. */
+async function assemblyExtent(ctx: SimToolContext, asmData: AssemblyData): Promise<ModelExtent> {
+  const solved = ctx.host.assembly ? ctx.solve(asmData) : { error: "no solver" };
+  const e: ModelExtent = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+  for (const inst of Object.values(asmData.instances)) {
+    if (inst.suppressed) continue;
+    const box = (await ctx.partBody(inst)).body?.bbox;
+    if (!box) continue;
+    const m = ("error" in solved ? null : solved.transforms[inst.id]) ?? inst.transform;
+    for (const x of [box.min[0], box.max[0]]) for (const y of [box.min[1], box.max[1]]) for (const z of [box.min[2], box.max[2]]) {
+      for (let i = 0; i < 3; i++) {
+        const v = m[i * 4] * x + m[i * 4 + 1] * y + m[i * 4 + 2] * z + m[i * 4 + 3];
+        e.min[i] = Math.min(e.min[i], v);
+        e.max[i] = Math.max(e.max[i], v);
+      }
+    }
+  }
+  return Number.isFinite(e.min[0]) ? e : { min: [-50, -50, 0], max: [50, 50, 100] };
 }

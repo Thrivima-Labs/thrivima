@@ -12,7 +12,7 @@
  * - Multi-viewer room roles + Python Live Bridge (`SimCollabPanel`)
  * - Embedded AI Assistant (`useAgentSurfacePanel`) executing real MuJoCo simulations in-browser
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   Activity,
@@ -42,6 +42,7 @@ import {
   StepForward,
   Trash2,
   Users,
+  ToyBrick,
   Wrench,
   X,
   Zap,
@@ -168,6 +169,8 @@ const GRAVITY_PRESETS: { id: string; label: string; z: number }[] = [
 const PROP_COLOR_SWATCHES = ["#e07a5f", "#3d85c6", "#e6b450", "#7a9e7e", "#8d7b68", "#a882dd", "#d95f76", "#64748b"] as const;
 
 const EMPTY_SET = new Set<string>();
+/** The interactive scene, with its renderer: loaded only by a simulation that has one. */
+const PlayView = lazy(() => import("./play/PlayView"));
 const READ_ONLY_MSG = "You can view this simulation but not change it.";
 const LIVE_TEL_MAX = 180;
 
@@ -260,7 +263,7 @@ export function SimStudio({
   const doc = session.doc();
   const tab = doc.tabs[tabId];
   const simData = useMemo(() => readSimTab(tab), [tab]);
-  const { config: rawConfig, props: rawSimProps, programs: rawPrograms, runs } = simData;
+  const { config: rawConfig, props: rawSimProps, programs: rawPrograms, runs, scene: rawScene } = simData;
 
   // Keep config / props / programs referentially stable by content so WASM doc re-parses
   // (e.g. saving a run, server WS op echoes, or unrelated tab edits) never spuriously recompile
@@ -594,6 +597,28 @@ export function SimStudio({
       return null;
     }
   }, [asmData, partMeshesMap, effectiveConfig, simProps, programs, asmTab?.name, tab?.name, asmSolve, asmDrives, liveInstances.length, waitingForInitialParts]);
+
+  // The optional "Try it" scene: opened with the tab that has one, and when the Assistant has just made one. Its code,
+  // its renderer and its worker load only then.
+  const sceneKey = JSON.stringify(rawScene);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const scene = useMemo(() => rawScene, [sceneKey]);
+  const [playing, setPlaying] = useState(!!scene);
+  const hadScene = useRef(!!scene);
+  useEffect(() => {
+    if (!!scene !== hadScene.current) setPlaying(!!scene);
+    hadScene.current = !!scene;
+  }, [scene]);
+  const compileForPlay = useCallback(
+    (cfg: SimConfig, props: SimProp[]) => {
+      try {
+        return compileAssemblyToMjcf(asmData, partMeshesMap, cfg, props, programs, { robotName: "scene", solve: asmSolve, drives: asmDrives, includeExportMeshes: false });
+      } catch {
+        return null;
+      }
+    },
+    [asmData, partMeshesMap, programs, asmSolve, asmDrives],
+  );
 
   // ------------------------------------------------------------------ 3. Viewport ViewBody[] (CAD parts + SimProps)
   const propRenderList = useMemo(() => writeScenePropsThreeData(simProps), [simProps]);
@@ -1900,8 +1925,33 @@ export function SimStudio({
     setProgDraft(null);
   };
 
+  // The studio's own playback stops while the scene plays: one simulation at a time.
+  const playOpen = playing && !!scene && !!compiled;
+  useEffect(() => {
+    if (playOpen && hud.playing) workerRef.current?.pause();
+  }, [playOpen, hud.playing]);
+
   // ------------------------------------------------------------------ 16. Toolbar definition
   const toolbarGroups: ToolbarGroup[] = [
+    ...(scene
+      ? ([
+          {
+            id: "scene",
+            label: "Scene",
+            priority: 1 as const,
+            items: [
+              {
+                id: "sim.tryIt",
+                label: "Try it",
+                icon: ToyBrick,
+                pressed: playOpen,
+                description: "Push the model along and watch its gears",
+                onClick: () => setPlaying((v) => !v),
+              },
+            ],
+          },
+        ] satisfies ToolbarGroup[])
+      : []),
     {
       id: "playback",
       label: "Playback",
@@ -3109,6 +3159,19 @@ export function SimStudio({
         </div>
       )}
       <VoiceLauncher drawing={false} />
+      {playOpen && scene && (
+        <Suspense fallback={null}>
+          <PlayView
+            scene={scene}
+            config={effectiveConfig}
+            props={simProps}
+            programs={programs}
+            bodies={viewBodies}
+            compile={compileForPlay}
+            onClose={() => setPlaying(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 
@@ -3182,7 +3245,7 @@ export function SimStudio({
   return (
     <StudioLayout
       className="sim-studio"
-      toolbar={<Toolbar aria-label={phrase("Simulation tools")} persistKey="sim" groups={toolbarGroups} />}
+      toolbar={<Toolbar aria-label={phrase("Simulation tools")} persistKey="sim" groups={playOpen ? toolbarGroups.filter((g) => g.id === "scene") : toolbarGroups} />}
       left={leftDock}
       canvas={canvas}
       status={statusBar}

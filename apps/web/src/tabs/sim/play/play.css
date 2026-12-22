@@ -1,0 +1,99 @@
+/* The "Try it" view of a simulation. The stage draws its own room, so only the card and the buttons use UI tokens. */
+
+.sim-play {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--z-island) + 1);
+  overflow: hidden;
+  background: var(--bg-canvas, var(--bg-panel));
+}
+
+.sim-play-stage,
+.sim-play-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.sim-play-view {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.sim-play-note {
+  position: absolute;
+  top: var(--sp-3);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: calc(100% - var(--sp-6));
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+
+.sim-play-card {
+  position: absolute;
+  left: 50%;
+  bottom: var(--sp-4);
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3) var(--sp-4);
+  width: max-content;
+  max-width: calc(100% - var(--sp-6));
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  background: var(--bg-panel);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+
+.sim-play-words {
+  display: flex;
+  flex-direction: column;
+  max-width: 240px;
+}
+
+.sim-play-words span,
+.sim-play-readouts dt {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.sim-play-readouts {
+  display: flex;
+  gap: var(--sp-4);
+  margin: 0;
+}
+
+.sim-play-readouts dd {
+  margin: 0;
+  min-width: 4.5ch;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+}
+
+.sim-play-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+/* The studio's own launcher sits where the card is. */
+.sim-canvas-wrap:has(> .sim-play) > .ai-launcher {
+  display: none;
+}

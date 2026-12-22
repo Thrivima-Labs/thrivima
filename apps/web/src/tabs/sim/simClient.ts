@@ -11,6 +11,7 @@ import type { SimCompileOutput, SimProgram } from "@graphicad/ai-core/src/sim";
 import type { SimRunner, SimRunOutput } from "@graphicad/ai-core/src/simTools";
 import { api } from "../../api/http";
 import { download, safeFileName } from "../exports";
+import type { SimPush, SimSpin } from "./handForces";
 import type {
   SimLiveContact,
   SimLiveFrame,
@@ -181,6 +182,14 @@ export class SimWorkerClient {
 
   setPerturb(perturb: SimPerturbTarget | null): void {
     this.post({ type: "setPerturb", perturb });
+  }
+
+  setPush(push: SimPush | null): void {
+    this.post({ type: "setPush", push });
+  }
+
+  setSpin(spin: SimSpin | null): void {
+    this.post({ type: "setSpin", spin });
   }
 
   runBatch(opts: { duration: number; captureTimes?: number[]; programs?: SimProgram[] }): Promise<SimRunOutput> {

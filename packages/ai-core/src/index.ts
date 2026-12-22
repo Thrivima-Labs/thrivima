@@ -50,6 +50,7 @@ export * from "./dfm";
 export * from "./teleop";
 // Physics simulation (MuJoCo): data model, MJCF compiler, prop geometry, and agent tools.
 export * from "./sim";
+export * from "./simScene";
 export { simTools, SIM_TOOL_NAMES, type SimRunner, type SimRunOutput, type SimToolContext } from "./simTools";
 // Section views: the stored state, the plane and the MCP tools.
 export * from "./sectionView";

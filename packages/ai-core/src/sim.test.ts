@@ -694,7 +694,7 @@ function createSimTestHost(opts: {
 }
 
 describe("simTools", () => {
-  it("registers all 13 sim tools and supports create_tab with type sim", async () => {
+  it("registers all the sim tools and supports create_tab with type sim", async () => {
     const { tools, run } = createSimTestHost();
     const names = new Set(tools.map((t) => t.name));
     for (const n of SIM_TOOL_NAMES) expect(names.has(n)).toBe(true);
@@ -705,6 +705,42 @@ describe("simTools", () => {
     const listed = await run("list_tabs", {});
     expect(listed.ok).toBe(true);
     expect((listed.tabs as { type: string; name: string }[]).some((t) => t.type === "sim" && t.name === "Empty Sim")).toBe(true);
+  });
+
+  it("builds, checks and updates a Try it scene in one call, and leaves other simulations without one", async () => {
+    const { run, getDoc, ops, getLastRunInput } = createSimTestHost();
+    await run("create_sim", { name: "Plain" });
+    const plain = Object.values(getDoc().tabs).find((t) => t.name === "Plain")!;
+    expect(readSimTab(plain).scene).toBeNull();
+    expect(readSimTab(plain).config).not.toHaveProperty("passive");
+    await run("delete_tab", { tab: "Plain", confirmed: true });
+
+    const before = ops.length;
+    const made = (await run("build_play_scene", { title: "Waving arm", theme: "workbench", see_through: ["Upper Arm"] })) as unknown as Record<string, any>;
+    expect(made.ok, JSON.stringify(made)).toBe(true);
+    expect(ops.length - before).toBe(1);
+    expect(made.scene).toMatchObject({ title: "Waving arm", theme: "workbench", see_through: ["upper"], spin_joint: "Shoulder" });
+    expect(made.roll_test.moving_joints.map((j: { joint: string }) => j.joint)).toEqual(["Shoulder", "Elbow"]);
+    // The check rolls it down a slope, unpowered.
+    expect(getLastRunInput()!.config.gravity[2]).toBeGreaterThan(-9.81);
+    expect(getLastRunInput()!.jointMap.every((j) => j.actuatorIndex === -1)).toBe(true);
+    const tab = getDoc().tabs[made.tab.id];
+    const sim = readSimTab(tab);
+    expect(sim.config).toMatchObject({ passive: true, floating_base: true, self_collision: false });
+    expect(sim.config.joint_damping).toBeLessThan(0.2);
+    expect(sim.config.gravity).toEqual([0, 0, -9.81]);
+    expect(sim.props.length).toBeGreaterThan(1);
+    expect(sim.runs).toHaveLength(0);
+
+    // A second call changes the same tab, and only what it names.
+    const own = { name: "Hoop", shape: "cylinder", size: [80, 80, 10], pos: [400, 0, 5] };
+    const again = (await run("build_play_scene", { props: [own], motors: true })) as unknown as Record<string, any>;
+    expect(again.tab.id).toBe(made.tab.id);
+    const next = readSimTab(getDoc().tabs[made.tab.id]);
+    expect(next.scene).toMatchObject({ title: "Waving arm", theme: "workbench" });
+    expect(next.props.map((p) => p.name)).toEqual(["Hoop"]);
+    expect(next.config).not.toHaveProperty("passive");
+    expect((await run("build_play_scene", { spin_joint: "Knee" })).ok).toBe(false);
   });
 
   it("exercises the full simulation workflow: create_sim -> configure_sim -> props -> programs -> export_mjcf -> run -> read -> capture -> apply_sim_pose", async () => {
