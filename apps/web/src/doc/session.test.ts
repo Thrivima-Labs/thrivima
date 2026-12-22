@@ -63,6 +63,45 @@ const snapshotFrame = (
     ...extra,
   });
 
+describe("RemoteSession closeWhenSaved", () => {
+  beforeEach(() => {
+    FakeWebSocket.instances = [];
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function open() {
+    vi.spyOn(local, "docApply").mockImplementation((doc) => ({ doc, inverse: { op: "batch", ops: [] } as unknown as Op }) as never);
+    const session = new RemoteSession("ws://example.test/doc", emptyDoc());
+    const ws = FakeWebSocket.instances[0];
+    ws.receive(snapshotFrame("Doc"));
+    await vi.waitFor(() => expect(session.status()).toBe("live"));
+    return { session, ws };
+  }
+
+  it("closes at once when the server has everything", async () => {
+    const { session, ws } = await open();
+    session.closeWhenSaved();
+    expect(ws.closedCount).toBe(1);
+  });
+
+  it("waits for an edit the server has not confirmed, but not for ever", async () => {
+    const { session, ws } = await open();
+    expect(session.apply({ op: "rename_document", name: "New" } as unknown as Op)).toBe(true);
+    session.closeWhenSaved(5_000);
+    expect(ws.closedCount).toBe(0);
+    vi.advanceTimersByTime(4_000);
+    expect(ws.closedCount).toBe(0);
+    vi.advanceTimersByTime(1_100);
+    expect(ws.closedCount).toBe(1);
+  });
+});
+
 describe("RemoteSession msgChain recovery (2.3)", () => {
   let errSpy: ReturnType<typeof vi.spyOn>;
 

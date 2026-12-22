@@ -57,9 +57,40 @@ describe("Assistant runs outside the panel", () => {
     runs.endRun("d2:b", other);
   });
 
+  it("says when a document's last request on a branch has ended", async () => {
+    expect(runs.whenRunsEnd("w", "main")).toBeNull();
+    const a = runs.startRun("w:1@main", { docId: "w", branch: "main" })!;
+    const b = runs.startRun("w:2@main", { docId: "w", branch: "main" })!;
+    expect(runs.whenRunsEnd("w", "side")).toBeNull();
+    let over = false;
+    const end = runs.whenRunsEnd("w", "main")!.then(() => void (over = true));
+    runs.endRun("w:1@main", a);
+    await Promise.resolve();
+    expect(over).toBe(false);
+    runs.endRun("w:2@main", b);
+    await end;
+    expect(over).toBe(true);
+  });
+
+  it("after its document is left, Open on the notice opens the document", () => {
+    const opened: unknown[] = [];
+    const off = runs.onOpenRunDocument((d) => opened.push(d));
+    const close = runs.documentOpened("gone");
+    const ac = runs.startRun("gone:t@main", { tabId: "t", tabName: "UGV Body", docId: "gone", branch: "main" })!;
+    expect(runs.documentAway("gone")).toBe(false);
+    close();
+    expect(runs.documentAway("gone")).toBe(true);
+    runs.noticeIfAway("gone:t@main", { title: "finished" });
+    (toast.mock.calls[0][0] as { action: { run(): void } }).action.run();
+    expect(opened).toEqual([{ docId: "gone", branch: "main", tabId: "t" }]);
+    runs.endRun("gone:t@main", ac);
+    off();
+  });
+
   it("gives a notice only when the chat is not on screen, with Open going to its tab", () => {
     const opened: string[] = [];
     const off = runs.onOpenRunTab((t) => opened.push(t));
+    runs.documentOpened("d");
     const ac = runs.startRun("d:c1", { tabId: "c1", tabName: "Component 1", docId: "d" })!;
     const hide = runs.showingConversation("d:c1");
     runs.noticeIfAway("d:c1", { title: "finished", text: "Added 4 holes" });

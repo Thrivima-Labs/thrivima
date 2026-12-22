@@ -10,7 +10,7 @@
 //      under-defined mark.
 //   6. Recovery: a failing step (kernel error in server mode, a validation
 //      error in local mode) is reported, repaired, and only the repair kept.
-//   7. Stop mid-request: nothing is kept, the canvas preview goes away.
+//   7. Stop mid-request: the finished steps are kept as one undo step.
 //   8. Deleting needs the user's go-ahead (quick replies).
 //   9. Local mode: solids are refused with the reason; sketches and
 //      variables work.
@@ -387,7 +387,7 @@ if (server) {
   assert(!(await ps.treeFeatures(page)).some((n) => /Extrude/.test(n)), "no extrude was added");
 }
 
-step("7. Stop mid-request keeps nothing");
+step("7. Stop mid-request keeps the finished steps as one undo step");
 const h7 = await historyLength();
 const features7 = await ps.treeFeatures(page);
 await ask("Sketch two circles", [
@@ -398,10 +398,12 @@ await ask("Sketch two circles", [
 await panel.locator(".ai-live .ai-step--ok").first().waitFor({ timeout: 20000 });
 await shot(page, "working");
 await panel.getByRole("button", { name: "Stop" }).click();
-await panel.getByText("Stopped. Nothing was changed.").waitFor({ timeout: 10000 });
+await panel.getByText(/Stopped\. The steps that finished are kept/).waitFor({ timeout: 10000 });
 await ps.waitIdle(page);
-assert((await ps.treeFeatures(page)).join(",") === features7.join(","), "the tree is as before");
-assert((await historyLength()) === h7, "no history entry was added");
+assert((await ps.treeFeatures(page)).includes("Circle sketch"), "the finished sketch is kept");
+assert((await historyLength()) === h7 + 1, "as one history entry");
+await panel.locator(".ai-msg--assistant").last().getByRole("button", { name: "Undo" }).click();
+await waitUntil(async () => (await ps.treeFeatures(page)).join(",") === features7.join(","), { message: "Undo to take it away", timeout: 20000 });
 
 step("8. deleting needs the user's go-ahead");
 const victim = features7.at(-1);

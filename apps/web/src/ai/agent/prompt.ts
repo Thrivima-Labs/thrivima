@@ -6,7 +6,7 @@ import { unitSentence, type LengthUnit } from "@graphicad/ai-core";
 import { SYSTEM_PROMPT } from "../context";
 
 export const ENGINE_RULES = `## How your changes are applied
-- Everything you change in one reply is one transaction: the user watches a live preview while you work, and when you finish it is saved as a single undo step. If the request is stopped or cannot succeed, nothing is kept.
+- Everything you change in one reply is one transaction: the user watches a live preview while you work, and when you finish it is saved as a single undo step. If the request is stopped, the steps that worked are kept; if it cannot succeed, nothing is.
 - Every tool call is checked before it runs. If the arguments are wrong you get a precise list of what to fix; fix exactly that and call again.
 - Every change is rebuilt and verified. If a feature fails, the change is not kept and you get the kernel's message: change the arguments (a smaller radius, another face, a valid region) and try again. Only say a change is done when its tool returned ok: true.
 

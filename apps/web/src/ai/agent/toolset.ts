@@ -25,6 +25,7 @@ import { genTools } from "@graphicad/ai-core/src/gen/tools";
 import { parametricTools } from "@graphicad/ai-core/src/gen/parametricTools";
 import { genHostFor, parametricHostFor } from "./genHost";
 import { openTabTool } from "./openTabTool";
+import { documentAway } from "./runs";
 import { readCanvasTool } from "./canvas/tools";
 import { requestAd } from "../ads/adRequest";
 import { loadRelationOptions } from "../../relations/data";
@@ -39,7 +40,10 @@ const BLOCKED: Record<string, string> = {
 /** Groups whose commands edit the document directly; the model tools do that, checked and as one undo step. */
 const EDITING_GROUPS = new Set(["feature", "edit", "sketch"]);
 
-function commandTools(): ToolDef[] {
+/** A request goes on after its document is left: the page then shows something else, whose commands are not its to run. */
+const AWAY = "The user has left this document, so its view and panels are not on screen. Carry on with the model tools and tell them what they can open when they are back.";
+
+function commandTools(away: () => boolean): ToolDef[] {
   const visible = (c: CommandInfo) => !BLOCKED[c.id];
   return [
     {
@@ -54,6 +58,7 @@ function commandTools(): ToolDef[] {
         additionalProperties: false,
       },
       async run(args) {
+        if (away()) return { ok: false, error: AWAY };
         const q = typeof args.query === "string" ? args.query.toLowerCase().split(/\s+/).filter(Boolean) : [];
         const list = listCommands()
           .filter(visible)
@@ -87,6 +92,7 @@ function commandTools(): ToolDef[] {
       },
       async run(args) {
         const id = String(args.id);
+        if (away()) return { ok: false, error: AWAY };
         if (BLOCKED[id]) return { ok: false, error: BLOCKED[id] };
         const info = listCommands().find((c) => c.id === id);
         if (!info) {
@@ -131,7 +137,9 @@ function imageTools(tx: AgentTransaction): ToolDef[] {
         const prompt = typeof args.prompt === "string" && args.prompt.trim() ? args.prompt.trim() : undefined;
         const part = typeof args.part === "string" ? args.part : undefined;
         // Defer until after staged geometry commits so the shot photographs newly built parts and never fires on cancel.
-        tx.onCommit(() => requestAd({ part, prompt, from: "assistant" }));
+        tx.onCommit(() => {
+          if (!documentAway(tx.doc().id)) requestAd({ part, prompt, from: "assistant" });
+        });
         return { ok: true, summary: prompt ? `Making a picture (“${prompt}”) in the chat; it takes about 15 seconds.` : "Making four product pictures in the chat; they take about 15 seconds." };
       },
     },
@@ -457,7 +465,7 @@ export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAtt
     ...handOff,
     ...gen,
     ...legacyTools(tx, taken),
-    ...commandTools(),
+    ...commandTools(() => documentAway(tx.doc().id)),
     workInComponentTool(tx, docs.find((t) => t.name === "create_tab")),
     openTabTool({
       doc: () => tx.doc(),

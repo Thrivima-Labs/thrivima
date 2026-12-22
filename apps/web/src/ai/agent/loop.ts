@@ -2,8 +2,10 @@
  * The agent loop for one user request: ask the model, run its tool calls
  * through the validated toolset inside a transaction, feed the results back,
  * and repeat until it answers in words. Then commit everything as one undo
- * step, or, when the request is stopped or cannot succeed, roll it all back
- * and say why. Progress is reported step by step for the panel.
+ * step. A request that is stopped, or fails on the way, keeps the steps that
+ * worked in the same way, so minutes of modelling are not lost; one that
+ * cannot succeed is rolled back and says why. Progress is reported step by
+ * step for the panel.
  */
 import { lengthUnitOf, type ToolResult } from "@graphicad/ai-core";
 import { orderedTabs } from "../../doc/types";
@@ -76,7 +78,7 @@ export interface AgentOutcome {
   needsConfirmation?: boolean;
   stopped?: boolean;
   /**
-   * The request stopped before it finished (the step budget ran out, the same change
+   * The request stopped before it finished (Stop, the step budget ran out, the same change
    * kept failing, or the model or network failed) with work already staged. The work
    * is kept as one undo step (not rolled back) and the user can continue from the
    * current document state.
@@ -369,6 +371,18 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
     return out.changes ? { ...out, stoppedByLimit: true } : out;
   };
 
+  // Stop saves inside the abort itself, not when the awaited call gives up later: signing out, closing the page and
+  // leaving a local document all stop requests on their way out, and a moment later nothing can be saved. What is
+  // staged has been checked, and the call in flight is refused by the closed transaction.
+  let stopped: AgentOutcome | null = null;
+  let ended = false;
+  const onStop = () => {
+    if (ended || !worked()) return;
+    for (const s of steps) if (s.status === "running") s.status = "error";
+    stopped = { ...keep("Stopped. The steps that finished are kept as one step — press Continue to carry on from here, or Undo to remove them."), stopped: true };
+  };
+  o.signal?.addEventListener("abort", onStop, { once: true });
+
   try {
     for (let turn = 0; turn < limits.maxTurns; turn++) {
       let text = "";
@@ -381,14 +395,14 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
         return { ...finish(`${why} Nothing was changed. Try asking for one part at a time.`, why), noChangeHint: diagnoseNoChange(steps).tip };
       }
       sentTokens += Math.round((messagesSize(messages) + toolsChars) / 4);
-      let ended = "";
+      let cut = "";
       const msg = await o.model({
         messages,
         tools: tiers.tools,
         signal: o.signal,
         requestId,
         onFinish: (reason) => {
-          ended = reason;
+          cut = reason;
         },
         onText: (d) => {
           text += d;
@@ -402,14 +416,14 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
       const said = textOf(msg.content);
       if (!calls.length) {
         const finalText = (said || text).trim();
-        const cause = emptyCause(ended);
+        const cause = emptyCause(cut);
         // Silence after finished work means "done", unless the provider says the answer was cut off.
         if (!finalText && (!worked() || cause)) {
           if (empties < MAX_EMPTY_REPLIES) {
             empties++;
             // The empty message itself is dropped: some providers refuse one in the history.
             messages.pop();
-            messages.push({ role: "user", content: carryOn(ended) });
+            messages.push({ role: "user", content: carryOn(cut) });
             continue;
           }
           const why = `The model stopped without an answer${cause ? `: ${cause}` : ""}.`;
@@ -477,6 +491,7 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
     return keep(`Stopped after ${limits.maxTurns} steps. The work so far is kept as one step — press Continue to carry on from here, or ask for one part at a time.`);
   } catch (e) {
     if (o.signal?.aborted || (e instanceof DOMException && e.name === "AbortError")) {
+      if (stopped) return stopped;
       ws.rollback();
       for (const s of steps) if (s.status === "running") s.status = "error";
       return { reply: "", steps, changes: null, stopped: true, rolledBack: "Stopped. Nothing was changed." };
@@ -493,5 +508,8 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
     }
     ws.rollback();
     throw e;
+  } finally {
+    ended = true;
+    o.signal?.removeEventListener("abort", onStop);
   }
 }

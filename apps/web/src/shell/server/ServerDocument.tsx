@@ -38,6 +38,7 @@ import { setPaletteSelection } from "../palette/state";
 import type { AppPrefs } from "../prefs";
 import { Splash } from "../Splash";
 import { BranchMenu } from "./BranchMenu";
+import { releaseSession, takeHeldSession } from "./heldSessions";
 import { takePrefetchedDocDetail } from "./prefetch";
 
 interface ServerDocumentProps {
@@ -103,7 +104,8 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
   useEffect(() => {
     if (!known) return;
     setSessionError(null);
-    const s = new RemoteSession(wsUrl(docId, branch), { id: docId, name: "", tabs: {} } as Document);
+    // An Assistant request still working here after the page was left kept its connection: carry on in that one.
+    const s = takeHeldSession(docId, branch) ?? new RemoteSession(wsUrl(docId, branch), { id: docId, name: "", tabs: {} } as Document);
     s.onReject = (err) => {
       // A free-plan limit (a Component or Assembly too many): say so, with the way out.
       if (/^The free plan/.test(err)) {
@@ -139,7 +141,7 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
       }
     };
     setConn({ session: s, branch });
-    return () => s.close();
+    return () => releaseSession(docId, branch, s);
   }, [known, docId, branch, attempt, refreshBranches]);
   const session = conn?.session ?? null;
   // The render between a branch switch and its new session still has the old one: show no content from it.

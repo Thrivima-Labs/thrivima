@@ -3,8 +3,11 @@
  * tab), kept outside the panel. Switching to another tab unmounts that tab's
  * panel; its request carries on here and writes its reply to its own
  * conversation (conversation.ts), and the panel shows it again on return.
- * A request ends when it finishes, when Stop is pressed, or when its
- * document closes (stopRunsOf).
+ * Leaving a server document does not end it either: its connection is held
+ * open until it is done (shell/server/heldSessions.ts). A request ends when
+ * it finishes or is stopped (Stop, signing out, closing the page, or leaving
+ * a document kept in this browser). A stopped request saves the steps it had
+ * finished, at once, as one undo step (loop.ts).
  */
 import { toast, type ToastTone } from "../../ui";
 import type { Step } from "./loop";
@@ -16,6 +19,8 @@ export interface LiveRun {
   draft?: { title: string; chars: number } | null;
   /** When it last showed progress (ms). */
   since: number;
+  /** When the last words arrived (ms): the status line says "Writing" only while they are still coming. */
+  wroteAt?: number;
 }
 
 export interface RunMeta {
@@ -23,9 +28,9 @@ export interface RunMeta {
   tabId?: string;
   /** The tab's name when the request started, for the notice when it ends elsewhere. */
   tabName?: string;
-  /** The document: its requests stop when it closes. */
+  /** The document, so its connection stays open while the request runs. */
   docId?: string;
-  /** The branch: switching branches stops requests on the old branch and keeps new runs isolated. */
+  /** The branch: each branch's requests are its own. */
   branch?: string | null;
 }
 
@@ -44,6 +49,17 @@ function changed(): void {
   // Same contents, same array: useSyncExternalStore re-renders only on a real change.
   if (tabs.join("\n") !== busyTabs.join("\n")) busyTabs = tabs;
   for (const f of [...listeners]) f();
+}
+
+if (typeof window !== "undefined") {
+  // Closing or reloading the page ends its requests. Ask first when one has work to lose; if the user goes anyway,
+  // what is finished is saved on the way out.
+  window.addEventListener("beforeunload", (e) => {
+    if (![...runs.values()].some((r) => r.live.steps.some((s) => s.mutates && s.status === "ok"))) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
+  window.addEventListener("pagehide", () => stopAllRuns());
 }
 
 export function subscribeRuns(f: () => void): () => void {
@@ -82,12 +98,12 @@ export function endRun(key: string, abort: AbortController): void {
   changed();
 }
 
-/** Stop: nothing it staged is kept (the request rolls back and says so in its chat). */
+/** Stop: the steps already finished are saved as one undo step, and the chat offers Undo and Continue. */
 export function stopRun(key: string): void {
   runs.get(key)?.abort.abort();
 }
 
-/** Stops every request on document `docId` (optionally scoped to one branch) when it closes or switches branches. */
+/** Stops every request on document `docId` (optionally of one branch). Each has saved its finished steps when this returns. */
 export function stopRunsOf(docId: string, branch?: string | null): void {
   for (const r of runs.values()) {
     if (r.meta.docId !== docId) continue;
@@ -95,6 +111,39 @@ export function stopRunsOf(docId: string, branch?: string | null): void {
     r.abort.abort();
   }
 }
+
+export function stopAllRuns(): void {
+  for (const r of [...runs.values()]) r.abort.abort();
+}
+
+const runsOf = (docId: string, branch: string | null) => [...runs.values()].some((r) => r.meta.docId === docId && (r.meta.branch ?? null) === branch);
+
+/** Resolves when no request is left running on this document and branch; null when none is running now. */
+export function whenRunsEnd(docId: string, branch: string | null): Promise<void> | null {
+  if (!runsOf(docId, branch)) return null;
+  return new Promise((resolve) => {
+    const off = subscribeRuns(() => {
+      if (runsOf(docId, branch)) return;
+      off();
+      resolve();
+    });
+  });
+}
+
+// ---------------------------------------------------------------- which document the page shows
+
+let openDoc: string | null | undefined;
+
+/** The page shows document `docId` until the returned function is called. */
+export function documentOpened(docId: string): () => void {
+  openDoc = docId;
+  return () => {
+    if (openDoc === docId) openDoc = null;
+  };
+}
+
+/** The page has left document `docId`: a tool that acts on the page would act on something else. */
+export const documentAway = (docId: string): boolean => openDoc !== undefined && openDoc !== docId;
 
 // ---------------------------------------------------------------- when a request ends out of sight
 
@@ -120,6 +169,21 @@ export function onOpenRunTab(f: (tabId: string) => void): () => void {
   };
 }
 
+export interface RunPlace {
+  docId: string;
+  branch: string | null;
+  tabId?: string;
+}
+const docOpeners = new Set<(d: RunPlace) => void>();
+
+/** The app opens a document when the notice of a request in one that was left is pressed; returns the unsubscribe. */
+export function onOpenRunDocument(f: (d: RunPlace) => void): () => void {
+  docOpeners.add(f);
+  return () => {
+    docOpeners.delete(f);
+  };
+}
+
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 /**
@@ -130,10 +194,14 @@ export function noticeIfAway(key: string, n: { title: string; text?: string; ton
   if (shown.get(key)) return;
   const meta = runs.get(key)?.meta;
   const tabId = meta?.tabId;
+  const away = meta?.docId && documentAway(meta.docId) ? meta.docId : null;
+  const open = away
+    ? docOpeners.size ? () => docOpeners.forEach((f) => f({ docId: away, branch: meta?.branch ?? null, tabId })) : null
+    : tabId && openers.size ? () => openers.forEach((f) => f(tabId)) : null;
   toast({
     tone: n.tone ?? "success",
     title: `Assistant ${n.title} in ${meta?.tabName ?? "another tab"}`,
     ...(n.text?.trim() ? { description: clip(n.text.trim(), 160) } : {}),
-    ...(tabId && openers.size ? { action: { label: "Open", run: () => openers.forEach((f) => f(tabId)) } } : {}),
+    ...(open ? { action: { label: "Open", run: open } } : {}),
   });
 }

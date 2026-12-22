@@ -1,7 +1,7 @@
 /** Server mode: accounts, projects, real-time documents, versions, sharing, comments. */
 import { cloud } from "../../cloud/registry";
 import { KeyRound, LogOut, ShieldCheck, Users } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/http";
 import type { DocInfo, Me } from "../../api/types";
 import { setProgressScope } from "../../learn/progress";
@@ -14,6 +14,7 @@ import { setPaletteDocumentSearch } from "../palette/state";
 import type { AppPrefs } from "../prefs";
 import { Splash } from "../Splash";
 import { abortApiRequests, trackApiRequests } from "./inflight";
+import { onOpenRunDocument, stopAllRuns } from "../../ai/agent/runs";
 import { clearPrefetch, prefetchDocDetail, takePrefetchedMe } from "./prefetch";
 import { ServerDashboard } from "./ServerDashboard";
 import { ServerHeader } from "./ServerHeader";
@@ -58,7 +59,15 @@ export function ServerApp({ route, go, prefs }: { route: string[]; go: (p: strin
   // and stops its polling (dashboard, notifications, the document socket);
   // then whatever is still in flight is cancelled before the session ends,
   // so no request comes back 401 afterwards.
-  const signOut = useCallback(() => setSigningOut(true), []);
+  // Assistant requests go on after their document is left, but not after their user is: each saves what it finished.
+  const signOut = useCallback(() => {
+    stopAllRuns();
+    setSigningOut(true);
+  }, []);
+  // "Open" on the notice of a request whose document is no longer open.
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => onOpenRunDocument((d) => goRef.current(`d/${d.docId}/${encodeURIComponent(d.branch ?? "main")}${d.tabId ? `/${d.tabId}` : ""}`)), []);
   useEffect(() => {
     if (!signingOut) return;
     abortApiRequests();

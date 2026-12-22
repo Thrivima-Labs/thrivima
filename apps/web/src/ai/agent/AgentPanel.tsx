@@ -116,7 +116,7 @@ import { maybeAutoNameDocument } from "./autoName";
 import { onVoiceWish, requestVoice, requestVoiceStop, subscribeVoiceStatus, voiceIsOn, voiceStatus } from "../voice/launch";
 import { usePhoneChat } from "../phoneChat";
 import { describeRef } from "../../partstudio/references";
-import { clearIfSent, editChatDraft, imeEnter, opensChat, phoneDrafts, phoneStatus, restoreIfEmpty, seenIn, watchDraftEdits, type DraftEdit, type ModelState } from "./phoneStatus";
+import { clearIfSent, editChatDraft, imeEnter, isWriting, opensChat, phoneDrafts, phoneStatus, restoreIfEmpty, seenIn, watchDraftEdits, type DraftEdit, type ModelState } from "./phoneStatus";
 import { loadVoiceSettings, voiceReady } from "../voice/voiceSettings";
 import type { VoiceStatus, VoiceTurn } from "../voice/voiceSession";
 import "./agent.css";
@@ -895,10 +895,10 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         events: {
           onStep: (s) => {
             steps = steps.some((x) => x.id === s.id) ? steps.map((x) => (x.id === s.id ? s : x)) : [...steps, s];
-            setLive((l) => ({ ...l, steps, since: Date.now() }));
+            setLive((l) => ({ ...l, steps, since: Date.now(), wroteAt: undefined }));
           },
-          onText: (t) => setLive((l) => ({ ...l, text: t })),
-          onDraft: (d) => setLive((l) => ({ ...l, draft: d, since: d ? l.since : Date.now() })),
+          onText: (t) => setLive((l) => ({ ...l, text: t, since: Date.now(), wroteAt: Date.now() })),
+          onDraft: (d) => setLive((l) => ({ ...l, draft: d, since: d ? l.since : Date.now(), wroteAt: undefined })),
         },
       });
       if (out.limit) {
@@ -942,7 +942,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
           : [];
         maybeAutoNameDocument(surface.docId, { prompt, partNames });
       }
-      noticeIfAway(runKey, out.rolledBack ? { tone: "warning", title: "stopped", text: out.rolledBack } : { title: "finished", text: out.reply || out.changes?.title });
+      noticeIfAway(runKey, out.rolledBack || out.stoppedByLimit ? { tone: "warning", title: "stopped", text: out.rolledBack || out.reply } : { title: "finished", text: out.reply || out.changes?.title });
       if (out.rolledBack) return { ok: false, reply: out.reply, error: out.rolledBack };
       return { ok: true, reply: out.reply || (out.changes ? "Done." : "") };
     } catch (e) {
@@ -1619,8 +1619,8 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         <div className="ai-msg ai-msg--assistant ai-live">
           <StepList steps={live.steps} live />
           {live.text && <Markdown text={live.text} />}
-          {/* Words first ("I'll write the program…"), then the call itself may take a while to arrive. */}
-          {(!live.text || live.draft) && <LiveStatus live={live} />}
+          {/* Always: the model says a sentence, then thinks or writes its next call for minutes with nothing else to show. */}
+          <LiveStatus live={live} />
         </div>
       )}
     </div>
@@ -2169,12 +2169,12 @@ const STEP_ICON: Record<Step["status"], ReactElement> = {
 };
 
 /**
- * What the request is doing when there are no words yet. The model's
+ * What the request is doing, for as long as it runs. The model's
  * thinking and a tool call's arguments (a whole OpenSCAD program in one
  * write_code) can take minutes and show nothing else, so say which, and for
  * how long.
  */
-function LiveStatus({ live }: { live: { steps: Step[]; draft?: { title: string; chars: number } | null; since: number } }) {
+function LiveStatus({ live }: { live: Pick<LiveRun, "steps" | "draft" | "since" | "wroteAt"> }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 1000);
@@ -2186,8 +2186,10 @@ function LiveStatus({ live }: { live: { steps: Step[]; draft?: { title: string; 
   const text = d
     ? `${d.title}… ${d.chars < 1000 ? `${d.chars}` : `${(d.chars / 1000).toFixed(1)}k`} characters so far`
     : live.steps.some((s) => s.status === "running")
-      ? "Working on the model…"
-      : `Thinking…${elapsed}`;
+      ? `Working on the model…${elapsed}`
+      : isWriting(live)
+        ? "Writing…"
+        : `Thinking…${elapsed}`;
   return <p className="ai-thinking"><Spinner size={12} label="Working" /> {text}</p>;
 }
 

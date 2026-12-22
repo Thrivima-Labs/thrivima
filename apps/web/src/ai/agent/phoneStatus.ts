@@ -68,10 +68,13 @@ export function plainLine(md: string): string {
 /** Longer than this, or on several lines, a reply needs the open chat to be read. */
 export const ONE_LINE = 60;
 
+/** Words are still arriving. Said a while ago, they are the last turn's, and the model is thinking about the next. */
+export const isWriting = (l: Pick<LiveRun, "wroteAt">, now = Date.now()): boolean => l.wroteAt != null && now - l.wroteAt < 1500;
+
 /** The step the request is on, as the status line names it. */
 export function liveTitle(l: LiveRun): string {
   const running = l.steps.filter((s) => s.status === "running").at(-1);
-  return running?.title ?? l.draft?.title ?? (l.text ? "Writing the reply" : "Thinking");
+  return running?.title ?? l.draft?.title ?? (isWriting(l) ? "Writing the reply" : "Thinking");
 }
 
 /**

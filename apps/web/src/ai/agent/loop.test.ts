@@ -294,7 +294,51 @@ describe("verification, rollback and safety", () => {
     expect(studio.session.history()).toHaveLength(0);
   });
 
-  it("Stop discards everything staged", async () => {
+  it("Stop keeps the steps that finished, at once, as one undo step", async () => {
+    const studio = fakeStudio();
+    const ac = new AbortController();
+    const model = scriptedModel([...PLATE, { say: "x" }]);
+    let turns = 0;
+    let atStop: string[] = [];
+    const out = await runAgent({
+      host: studio.host,
+      history: [],
+      prompt: "plate",
+      signal: ac.signal,
+      model: async (req) => {
+        if (++turns === 2) {
+          ac.abort();
+          // Saved before abort() returned: a page on its way out has no later.
+          atStop = studio.features().map((f) => f.kind);
+        }
+        return model(req);
+      },
+    });
+    expect(atStop).toEqual(["sketch"]);
+    expect(out).toMatchObject({ stopped: true, stoppedByLimit: true });
+    expect(out.rolledBack).toBeUndefined();
+    expect(out.reply).toMatch(/kept as one step/);
+    expect(studio.features().map((f) => f.kind)).toEqual(["sketch"]);
+    expect(studio.session.history()).toHaveLength(1);
+  });
+
+  it("Stop during a step keeps the ones before it, and not the one under way", async () => {
+    const studio = fakeStudio();
+    const ac = new AbortController();
+    const host = Object.create(studio.host) as typeof studio.host;
+    const rebuild = studio.host.regenPreview!.bind(studio.host);
+    host.regenPreview = async (ops, signal) => {
+      const r = await rebuild(ops, signal);
+      if (JSON.stringify(ops).includes('"extrude"')) ac.abort();
+      return r;
+    };
+    const out = await runAgent({ host, history: [], prompt: "plate", signal: ac.signal, model: scriptedModel([...PLATE, { say: "x" }]) });
+    expect(studio.features().map((f) => f.kind)).toEqual(["sketch"]);
+    expect(out.steps.map((s) => s.status)).toEqual(["ok", "error"]);
+    expect(out.changes).not.toBeNull();
+  });
+
+  it("Stop before anything finished changes nothing", async () => {
     const studio = fakeStudio();
     const ac = new AbortController();
     const model = scriptedModel([...PLATE, { say: "x" }]);
@@ -305,7 +349,7 @@ describe("verification, rollback and safety", () => {
       prompt: "plate",
       signal: ac.signal,
       model: async (req) => {
-        if (++turns === 2) ac.abort();
+        if (++turns === 1) ac.abort();
         return model(req);
       },
     });

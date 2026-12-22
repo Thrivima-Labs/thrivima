@@ -20,7 +20,9 @@ describe("liveTitle", () => {
     const step = (title: string, status: "ok" | "running") => ({ id: title, title, status }) as never;
     expect(liveTitle({ steps: [step("Sketch", "ok"), step("Adding Extrude “Plate”", "running")], text: "", since: 0 })).toBe("Adding Extrude “Plate”");
     expect(liveTitle({ steps: [], text: "", draft: { title: "Writing the program", chars: 10 }, since: 0 })).toBe("Writing the program");
-    expect(liveTitle({ steps: [], text: "Sure", since: 0 })).toBe("Writing the reply");
+    expect(liveTitle({ steps: [], text: "Sure", since: 0, wroteAt: Date.now() })).toBe("Writing the reply");
+    // Said a while ago: those are the last turn's words, and the model is thinking about the next step.
+    expect(liveTitle({ steps: [step("Sketch", "ok")], text: "Now the other six sections.", since: 0, wroteAt: Date.now() - 5000 })).toBe("Thinking");
     expect(liveTitle({ steps: [], text: "", since: 0 })).toBe("Thinking");
   });
 });

@@ -43,7 +43,7 @@ import type { ShellCommand } from "./commandMeta";
 import { DockRailMenus } from "./DockRailMenus";
 import { AddTabMenu, type AddTabOption, ElementFinder, ElementTabs } from "./ElementTabs";
 import { elementFacts, elementReport, elementStates, useElementReports } from "./elementState";
-import { busyTabIds, onOpenRunTab, stopRunsOf, subscribeRuns } from "../ai/agent/runs";
+import { busyTabIds, documentOpened, onOpenRunTab, stopRunsOf, subscribeRuns } from "../ai/agent/runs";
 import { setActiveBranch } from "../ai/agent/previewStore";
 import { ExportMenu } from "./ExportMenu";
 import { focusMainContent, focusMainContentSoon } from "./focus";
@@ -223,12 +223,15 @@ function Shell(p: DocumentShellProps) {
   // Nothing is selected in a document that is not open.
   useEffect(() => () => setPaletteSelection([]), []);
   // Track the open branch so studios and AI runs/previews stay scoped per (docId, branch),
-  // and abort any in-flight AI runs on branch switch or document close.
+  // and tools that act on the page (run_command) know which document it shows.
   const branch = p.importServer?.branch ?? null;
   useLayoutEffect(() => {
     setActiveBranch(doc.id, branch);
   }, [doc.id, branch]);
-  useEffect(() => () => stopRunsOf(doc.id, branch), [doc.id, branch]);
+  useLayoutEffect(() => documentOpened(doc.id), [doc.id]);
+  // On a server a running request keeps its connection and carries on (server/heldSessions.ts). A document kept in
+  // this browser has none, and reopening reads it from storage: the request saves what it finished and ends here.
+  useEffect(() => (p.importServer ? undefined : () => stopRunsOf(doc.id, branch)), [doc.id, branch, !p.importServer]);
   // "Open" on the notice of a request that ended in another tab: that tab, with its chat.
   const dock = useDock();
   const openRunTab = useRef((_: string) => {});

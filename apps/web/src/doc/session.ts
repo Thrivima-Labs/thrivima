@@ -707,4 +707,23 @@ export class RemoteSession implements DocSession {
     }
     this.ws?.close();
   }
+
+  /**
+   * Closes once the server has every edit made here. Leaving a document right
+   * after an edit while the connection is down would otherwise drop it. Gives
+   * up after `ms`, so a server that never answers does not keep a socket open.
+   */
+  closeWhenSaved(ms = 60_000) {
+    if (this.closed) return;
+    if (!this.pending.length || this.terminalErr != null) return this.close();
+    const done = () => {
+      off();
+      clearTimeout(timer);
+      this.close();
+    };
+    const off = this.subscribe(() => {
+      if (!this.pending.length || this.terminalErr != null) done();
+    });
+    const timer = setTimeout(done, ms);
+  }
 }
