@@ -22,7 +22,7 @@ type Picked = Vec<(u32, String)>;
 pub(super) fn handles(kind: &str) -> bool {
     matches!(
         kind,
-        "delete_face" | "move_face" | "offset_face" | "replace_face" | "dome"
+        "delete_face" | "move_face" | "offset_face" | "offset" | "replace_face" | "dome"
     )
 }
 
@@ -97,6 +97,7 @@ impl Regen {
             "delete_face" => self.delete_face(f, p),
             "move_face" => self.move_face(f, p),
             "offset_face" => self.offset_face(f, p),
+            "offset" => self.offset_solid(f, p),
             "replace_face" => self.replace_face(f, p),
             "dome" => self.dome(f, p),
             other => Err(format!("unknown feature type `{other}`")),
@@ -261,6 +262,37 @@ impl Regen {
             }
         }
         Ok(skipped)
+    }
+
+    // ------------------------------------------------------------ offset solid
+
+    fn offset_solid(&mut self, f: &Feature, p: &Params<'_>) -> R<Option<String>> {
+        let mut d = p.length("distance").map_err(perr)?;
+        if p.bool("flip") {
+            d = -d;
+        }
+        if d.abs() < 1e-9 {
+            return Ok(Some("the distance is 0, so nothing changes".into()));
+        }
+        let arc_join = !matches!(p.choice("join"), "intersection" | "sharp");
+        let refs = p.required_refs("bodies").map_err(perr)?;
+        let mut indices: Vec<usize> = Vec::new();
+        for r in refs {
+            let Ref::Body(id) = parse_ref(r) else {
+                return Err(format!("`{r}` is not a part"));
+            };
+            let bi = self
+                .body_index(id)
+                .ok_or_else(|| format!("part `{id}` no longer exists"))?;
+            if !indices.contains(&bi) {
+                indices.push(bi);
+            }
+        }
+        for bi in indices {
+            let res = occ(self.bodies[bi].shape.offset_solid(d, arc_join))?;
+            self.take(bi, &f.id, "offset", res, &[]);
+        }
+        Ok(None)
     }
 
     // ------------------------------------------------------------ offset

@@ -138,4 +138,30 @@ describe("everyday tool list", () => {
     const ex = await call("add_extrude", { document_id: docId, profiles: [(sk.regions as { ref: string }[])[0].ref], depth: 10 });
     expect(ex.ok).toBe(true);
   });
+
+  it("search_tools discovers direct-edit, defeaturing, draft, and whole-solid offset tools", async () => {
+    const def = await call(SEARCH_TOOL, { query: "defeature remove fillet", include_schema: true });
+    expect(def.ok).toBe(true);
+    expect(def.tools).toEqual(expect.arrayContaining([expect.stringContaining("add_delete_face(")]));
+
+    const draft = await call(SEARCH_TOOL, { query: "molding draft taper" });
+    expect(draft.ok).toBe(true);
+    expect(draft.tools).toEqual(expect.arrayContaining([expect.stringContaining("add_draft(")]));
+
+    const off = await call(SEARCH_TOOL, { query: "grow shrink solid offset" });
+    expect(off.ok).toBe(true);
+    expect(off.tools).toEqual(expect.arrayContaining([expect.stringContaining("add_offset("), expect.stringContaining("add_offset_face(")]));
+
+    const dom = await call(SEARCH_TOOL, { domain: "direct", limit: 15 });
+    expect(dom.ok).toBe(true);
+    expect(dom.tools).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("add_delete_face("),
+        expect.stringContaining("add_offset_face("),
+        expect.stringContaining("add_move_face("),
+        expect.stringContaining("add_offset("),
+        expect.stringContaining("add_draft("),
+      ]),
+    );
+  });
 });

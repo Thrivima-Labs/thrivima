@@ -335,6 +335,40 @@ OpOut op_offset_faces(const TopoDS_Shape &s, rust::Slice<const uint32_t> faces, 
   return finish(&h, {in}, oriented_solid(r));
 }
 
+// Offset an entire solid uniformly along all face normals (positive grows,
+// negative shrinks), with either rolling-ball (arc) or mitered (intersection) joins.
+OpOut op_offset_solid(const TopoDS_Shape &s, double distance, bool arc_join) {
+  require(s, "shape");
+  if (!std::isfinite(distance)) raise(kInvalid, "offset distance must be finite");
+  if (std::abs(distance) < 1e-9) raise(kInvalid, "offset distance must be non-zero");
+  const TopoDS_Shape in = copy_of(lone_solid(s));
+  BRepOffset_MakeOffset mo;
+  mo.Initialize(in, distance, 1e-4, BRepOffset_Skin, Standard_False, Standard_False,
+                arc_join ? GeomAbs_Arc : GeomAbs_Intersection, Standard_False);
+  mo.MakeOffsetShape();
+  if (!mo.IsDone())
+    raise(kFailed, "the solid could not be offset (error " + std::to_string(static_cast<int>(mo.Error())) +
+                       "): try a smaller distance or switch join type");
+  TopoDS_Shape r = lone_solid(mo.Shape());
+  if (r.ShapeType() == TopAbs_SHELL) {
+    BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(r));
+    if (!ms.IsDone()) raise(kFailed, "the offset faces do not close into a solid");
+    r = ms.Solid();
+  }
+  must_be_valid(r, "offset solid");
+  BRepOffset_MakeOffset *a = &mo;
+  Hist h{
+      [a](const TopoDS_Shape &x) {
+        TopTools_ListOfShape l = a->Modified(x);
+        for (TopTools_ListIteratorOfListOfShape it(a->Generated(x)); it.More(); it.Next()) l.Append(it.Value());
+        return l;
+      },
+      [](const TopoDS_Shape &) { return TopTools_ListOfShape(); },
+      [a](const TopoDS_Shape &x) { return static_cast<bool>(a->IsDeleted(x)); },
+  };
+  return finish(&h, {in}, oriented_solid(r));
+}
+
 // Turn one planar face about the line where its plane meets the target plane,
 // so it lies in that plane; the neighbours extend or trim (OCCT draft).
 OpOut op_tilt_face(const TopoDS_Shape &s, uint32_t face, const P3 &origin, const P3 &normal) {

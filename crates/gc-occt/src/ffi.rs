@@ -552,6 +552,7 @@ pub(crate) mod bridge {
         fn op_defeature(s: &TopoDS_Shape, faces: &[u32]) -> Result<OpOut>;
         fn op_remove_faces(s: &TopoDS_Shape, faces: &[u32], cap: bool) -> Result<OpOut>;
         fn op_offset_faces(s: &TopoDS_Shape, faces: &[u32], offsets: &[f64]) -> Result<OpOut>;
+        fn op_offset_solid(s: &TopoDS_Shape, distance: f64, arc_join: bool) -> Result<OpOut>;
         fn op_tilt_face(s: &TopoDS_Shape, face: u32, origin: &P3, normal: &P3) -> Result<OpOut>;
         fn op_replace_face(
             s: &TopoDS_Shape,

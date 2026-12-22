@@ -266,6 +266,8 @@ const CAD_CONCEPTS: readonly { triggers: readonly string[]; boost: readonly stri
   { triggers: ["deform", "sculpt", "organic", "freeform", "ffd", "lattice", "cage", "bulge", "crown", "camber", "arch", "fender", "hood", "roof", "car", "vehicle", "bodywork", "helmet", "bottle", "ergonomic", "aerodynamic", "streamline", "taper", "flare", "curved", "smooth", "blend", "fair"], boost: ["deform", "inspect_face_uv", "add_deform", "add_loft", "add_boundary_surface", "add_surface_loft", "add_blend_surface", "add_fair_surface", "add_match_surface", "add_dome", "add_fill", "add_knit", "add_sweep", "add_plane", "add_sketch3d", "capture_view"] },
   { triggers: ["zebra", "curvature", "gaussian", "continuity", "fairness", "deviation", "draft angle", "undercut", "wall thickness"], boost: ["curvature_analysis", "edge_continuity", "deviation_analysis", "draft_analysis", "thickness_analysis", "surface_info", "capture_view", "add_fair_surface"] },
   { triggers: ["image", "photo", "picture", "reference", "blueprint", "canvas", "trace", "screenshot", "render", "view", "visual", "appearance", "color", "colour", "paint", "decal", "material"], boost: ["capture_view", "upload_image", "add_canvas", "calibrate_canvas", "view_canvas", "trace_canvas", "set_body_appearance", "set_feature_color", "add_decal", "set_part"] },
+  { triggers: ["defeature", "direct", "heal", "delete", "remove", "strip", "unfillet", "unround", "unchamfer", "move", "push", "pull", "resize", "widen", "shrink", "grow", "offset", "clearance", "allowance", "replace"], boost: ["add_delete_face", "add_offset_face", "add_offset", "add_move_face", "add_replace_face", "add_remove_parts", "press_pull", "add_shell", "add_thicken"] },
+  { triggers: ["draft", "taper", "mold", "mould", "cast", "casting", "injection", "parting", "release", "slope"], boost: ["add_draft", "draft_analysis", "add_extrude", "add_shell", "run_dfm"] },
   { triggers: ["branch", "version", "merge", "diff", "compare", "review", "history", "git"], boost: ["create_branch", "list_branches", "create_version", "get_history", "compare", "merge_branch", "request_review", "merge_review"] },
   { triggers: ["mate", "assembly", "instance", "subassembly", "explode", "rigid", "connector"], boost: ["insert_instance", "insert_subassembly", "add_mate", "add_mate_connector", "solve_assembly", "get_assembly", "add_explode_step", "create_rigid_group", "add_as_built_joint"] },
   {
@@ -290,6 +292,7 @@ const DOMAIN_MATCH: Record<string, RegExp> = {
   sim: SIM_TOOL_SET,
   parametric: /parametric|gen_study|gen_candidate|shape_study|shape_candidate|try_variables|design_table|configuration/,
   surface: /surface|loft|sweep|thicken|knit|trim|fill|dome|deform|inspect_face_uv|curvature_analysis|unstitch|untrim|reverse_normal|wrap|helix|pipe|composite_curve|sketch3d|add_plane/,
+  direct: /delete_face|move_face|offset_face|replace_face|remove_parts|press_pull|add_offset$|add_draft|draft_analysis|add_shell|add_thicken/,
   electronics: /board|enclosure|aperture|panel_dxf/,
   tree: /feature|dependencies|lint|folder|variable|batch|undo|redo|inspect_geometry|sketch/,
   version: /branch|version|history|compare|merge|review/,
@@ -304,7 +307,7 @@ export function searchTools(all: readonly ToolDef[], declared: ReadonlySet<strin
   const query = typeof args.query === "string" ? args.query.toLowerCase().trim() : "";
   const domain = typeof args.domain === "string" ? args.domain.toLowerCase().trim() : "";
   if (!query && !domain) {
-    return { ok: false, error: 'Give query (e.g. "sheet metal flange", "cooling vent", "collision", "mujoco physics") or domain ("sheet_metal", "drawing", "assembly", "cam", "fea", "sim", "parametric", "surface", "electronics", "tree", "version").' };
+    return { ok: false, error: 'Give query (e.g. "sheet metal flange", "defeature fillet", "molding draft", "collision", "mujoco physics") or domain ("sheet_metal", "drawing", "assembly", "cam", "fea", "sim", "parametric", "surface", "direct", "electronics", "tree", "version").' };
   }
   const pool = domain && DOMAIN_MATCH[domain] ? all.filter((t) => DOMAIN_MATCH[domain].test(t.name)) : all;
   const limit = Math.max(1, Math.min(20, typeof args.limit === "number" ? Math.floor(args.limit) : 8));

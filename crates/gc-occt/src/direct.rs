@@ -60,6 +60,13 @@ impl Shape {
         OpResult::wrap(ffi::op_offset_faces(self.raw(), faces, offsets), 1)
     }
 
+    /// Offset an entire solid uniformly along all face normals (positive grows,
+    /// negative shrinks) with either rolling-ball (`arc_join = true`) or sharp
+    /// mitered (`arc_join = false`) corners.
+    pub fn offset_solid(&self, distance: f64, arc_join: bool) -> Result<OpResult> {
+        OpResult::wrap(ffi::op_offset_solid(self.raw(), distance, arc_join), 1)
+    }
+
     /// Turn a planar face about the line where it meets the plane through
     /// `origin` with `normal`, so it lies in that plane (not parallel to it).
     pub fn tilt_face(&self, face: u32, origin: Vec3, normal: Vec3) -> Result<OpResult> {

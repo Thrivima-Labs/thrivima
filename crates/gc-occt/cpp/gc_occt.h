@@ -210,6 +210,7 @@ SharedShape brep_read_bin(rust::Slice<const uint8_t> data);
 OpOut op_defeature(const TopoDS_Shape &s, rust::Slice<const uint32_t> faces);
 OpOut op_remove_faces(const TopoDS_Shape &s, rust::Slice<const uint32_t> faces, bool cap);
 OpOut op_offset_faces(const TopoDS_Shape &s, rust::Slice<const uint32_t> faces, rust::Slice<const double> offsets);
+OpOut op_offset_solid(const TopoDS_Shape &s, double distance, bool arc_join);
 OpOut op_tilt_face(const TopoDS_Shape &s, uint32_t face, const P3 &origin, const P3 &normal);
 OpOut op_replace_face(const TopoDS_Shape &s, uint32_t face, const TopoDS_Shape &target, double reach);
 SharedShape make_dome(const TopoDS_Shape &s, uint32_t face, double height, bool elliptical, bool continuous,

@@ -1075,6 +1075,21 @@ fn catalog_r7_direct() -> Vec<FeatureDef> {
             ],
         },
         FeatureDef {
+            kind: "offset",
+            label: "Offset solid",
+            category: "Direct edit",
+            summary: "Grow or shrink whole solid bodies uniformly along all face normals (clearance, tolerance shells, rolling-ball or sharp mitered corners).",
+            shortcut: None,
+            params: vec![
+                p("bodies", "Parts", refs(Select::Bodies, 1, None), empty_refs()),
+                p("distance", "Distance", ParamKind::Length, expr("1 mm"))
+                    .help("Positive grows the solid outward, negative shrinks it inward."),
+                p("flip", "Shrink (opposite)", ParamKind::Bool, ParamValue::Bool(false)),
+                p("join", "Corner join", opts(&[("arc", "Rounded (arc)"), ("intersection", "Sharp (intersection)")]), choice("arc"))
+                    .help("Rounded rolls a ball of radius |distance| around convex edges; Sharp extends neighbouring faces to meet."),
+            ],
+        },
+        FeatureDef {
             kind: "replace_face",
             label: "Replace face",
             category: "Direct edit",
