@@ -73,7 +73,10 @@ function pictureFor(step: InstructionStep, ds: Drawable[], bounds: { min: Vec3; 
     const c = centre(d);
     return { from: [c[0] + a.from[0], c[1] + a.from[1], c[2] + a.from[2]] as Vec3, to: [c[0] + a.to[0], c[1] + a.to[1], c[2] + a.to[2]] as Vec3 };
   });
-  return render(items, { width: w, height: h, bounds, arrows, azimuth: o.azimuth, elevation: o.elevation });
+  // Framed on what this page shows: one frame for every page sized to the most exploded state left a big
+  // assembly a speck on the pages that matter (a printer's ±350 mm panels shrink its toolhead page too).
+  const shown = ds.filter((d) => index.has(d.id)).map((d) => ({ positions: d.positions, transform: d.transform, offsets: [step.offsets[d.id] ?? [0, 0, 0]] }));
+  return render(items, { width: w, height: h, bounds: shown.length ? boundsOf(shown) : bounds, arrows, azimuth: o.azimuth, elevation: o.elevation });
 }
 
 function centre(d: Drawable): Vec3 {
@@ -114,7 +117,9 @@ function stepPage(doc: ManufactureDoc, plan: InstructionsPlan, step: Instruction
   }
   p.texts.push({ x: lx + 4, y, size: 8, grey: 0.35, text: `Arrow: ${step.motion}` });
   y -= 24;
-  const table = (heading: string, rows: [string, string, string][], empty: string) => {
+  // The last row sits above the footer, leaving room for the notes and the next table's heading.
+  const notesHeight = step.notes.reduce((h, n) => h + 12 * wrap(n, 9, W).length, 0);
+  const table = (heading: string, rows: [string, string, string][], empty: string, after: number) => {
     p.texts.push({ x: M, y, size: 11, bold: true, text: heading });
     y -= 6;
     p.rects.push({ x: M, y: y - 0.5, w: W, h: 0.5, fill: [180, 186, 198] });
@@ -123,21 +128,23 @@ function stepPage(doc: ManufactureDoc, plan: InstructionsPlan, step: Instruction
       p.texts.push({ x: M, y, size: 10, grey: 0.45, text: empty });
       y -= 16;
     }
-    const shown = rows.slice(0, ROWS);
+    const fit = Math.max(1, Math.floor((y - (M / 2 + 18) - after - notesHeight) / 15) - 1);
+    const max = rows.length > Math.min(ROWS, fit) ? Math.min(ROWS, fit) : rows.length;
+    const shown = rows.slice(0, max);
     for (const [qty, name, note] of shown) {
       p.texts.push({ x: M, y, size: 10, bold: true, text: qty });
       p.texts.push({ x: M + 40, y, size: 10, text: clip(name, 10, W - 40 - 190) });
       if (note) p.texts.push({ x: M + W - 180, y, size: 9, grey: 0.4, text: clip(note, 9, 180) });
       y -= 15;
     }
-    if (rows.length > ROWS) {
-      p.texts.push({ x: M + 40, y, size: 9, grey: 0.4, text: `and ${rows.length - ROWS} more` });
+    if (rows.length > max) {
+      p.texts.push({ x: M + 40, y, size: 9, grey: 0.4, text: `and ${rows.length - max} more` });
       y -= 15;
     }
     y -= 8;
   };
-  table("Parts", step.parts.map((x) => [`${x.quantity} ×`, x.name, step.motion]), "No parts: only fasteners move in this step.");
-  table("Fasteners", step.fasteners.map((x) => [`${x.quantity} ×`, x.name, x.via === "mated" ? "joined to a part in this step" : "moves in this step"]), "None in this step.");
+  table("Parts", step.parts.map((x) => [`${x.quantity} ×`, x.name, step.motion]), "No parts: only fasteners move in this step.", 3 * 15 + 27);
+  table("Fasteners", step.fasteners.map((x) => [`${x.quantity} ×`, x.name, x.via === "mated" ? "joined to a part in this step" : "moves in this step"]), "None in this step.", 0);
   for (const n of step.notes) {
     for (const line of wrap(n, 9, W)) {
       p.texts.push({ x: M, y, size: 9, grey: 0.4, text: line });

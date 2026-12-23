@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ExplodeStep } from "../assembly";
 import { instance, assembly, boxBody, doc, studio } from "./testkit";
 import { axisText, buildSteps, type InstructionStep } from "./instructions";
-import { instructionsPdf } from "./instructionsPdf";
+import { instructionsPdf, prepareInstructions } from "./instructionsPdf";
 import { pageCount } from "./pdf";
 import { render } from "./raster";
 
@@ -43,6 +43,35 @@ describe("instruction steps", () => {
     expect(p.steps[0].parts).toEqual([{ name: "Bracket", quantity: 1, instances: ["brk"] }]);
     expect(p.steps[0].motion).toBe("20 mm along −Z into place");
     expect(p.base.sort()).toEqual(["base1", "nut1"]);
+  });
+
+  it("names a step after the list folders it moves whole, then the parts outside them", () => {
+    const d = fixture();
+    const a = d.assemblies[0].data;
+    a.folders = { top: { id: "top", name: "Lid" }, f1: { id: "f1", name: "Cover kit", parent: "top" }, f2: { id: "f2", name: "Cover kit (1)", parent: "top" } };
+    a.instances.cover.folder = "f1";
+    a.instances.scr1.folder = "f2";
+    a.explode_steps = { e1: { id: "e1", instances: ["cover", "scr1"], translate: [0, 0, 30], order: "a" }, e2: { id: "e2", instances: ["cover", "scr1", "scr2"], translate: [0, 0, 10], order: "b" }, e3: { id: "e3", instances: ["cover", "brk"], translate: [0, 0, 5], order: "c" } };
+    // Lid is all of it, so its kits are not named; the second screw is outside any folder; f2 is not whole in e3.
+    expect(titles(plan(d).steps)).toEqual(["Install Cover kit, Bracket", "Install Lid, M3 × 8 socket head screw", "Install Lid"]);
+    a.folders = { f1: { id: "f1", name: "Cover kit RS-25" }, f2: { id: "f2", name: "Cover kit RS-25 (1) 2" } };
+    a.instances.scr1.folder = "f2";
+    expect(titles(plan(d).steps)[2]).toBe("Install 2 × Cover kit RS-25");
+  });
+
+  it("keeps a long fastener list above the page footer", () => {
+    const n = 30;
+    // A full parts table above it: 15 different brackets.
+    const bodies = [boxBody("base", "Base", 100, 100, 10), ...Array.from({ length: n }, (_, k) => boxBody(`s${k}`, `Socket Head Screw ISO 4762 - M3 x ${k + 4}`, 3, 3, k + 4)), ...Array.from({ length: 15 }, (_, k) => boxBody(`p${k}`, `Bracket ${String.fromCharCode(65 + k)}`, 10, 10, 2))];
+    const insts = [instance("b", "Base", "ps1", "base"), ...Array.from({ length: n }, (_, k) => instance(`i${k}`, `Screw ${k}`, "ps1", `s${k}`)), ...Array.from({ length: 15 }, (_, k) => instance(`q${k}`, `Bracket ${String.fromCharCode(65 + k)}`, "ps1", `p${k}`))];
+    const a = assembly("a1", "Box", insts, { e1: { id: "e1", instances: insts.slice(1).map((i) => i.id), translate: [0, 0, 40], order: "a" } });
+    const p = prepareInstructions(doc([studio("ps1", "Parts", bodies)], [a]), { picture: [90, 62] });
+    if ("error" in p) throw new Error(p.error);
+    const page = p.page(0);
+    const footer = page.texts.find((t) => /^page 1 of 1$/.test(t.text))!.y;
+    const body = page.texts.filter((t) => t.y !== footer);
+    expect(Math.min(...body.map((t) => t.y))).toBeGreaterThan(footer + 10);
+    expect(body.filter((t) => /^and \d+ more$/.test(t.text))).toHaveLength(2);
   });
 
   it("lists the fasteners involved: those that move, and those joined to a part that does", () => {

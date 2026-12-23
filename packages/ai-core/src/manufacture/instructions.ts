@@ -16,7 +16,7 @@
  *   `base` (parts no step moves at all), drawn at home.
  * Pure: the picture is drawn elsewhere from `state` and `offsets`.
  */
-import type { Instance, ExplodeStep, M16 } from "../assembly";
+import type { AssemblyData, Instance, ExplodeStep, M16 } from "../assembly";
 import { fastenerOf } from "./frames";
 import type { ManufactureDoc } from "./flat";
 import type { Vec3 } from "../types";
@@ -98,6 +98,44 @@ function labelOf(doc: ManufactureDoc, i: Instance): { name: string; fastener: { 
   const props = (s?.ps.collections?.parts as Record<string, { name?: string }> | undefined)?.[i.source.part];
   const body = s?.regen?.bodies.find((b) => b.id === i.source.part);
   return { name: props?.name ?? (body?.name && !/^Part \d+$/.test(body.name) ? body.name : null) ?? stem(i.name), fastener: null };
+}
+
+/** "Z Idler A (1)" and "Rail 2" are copies of one folder; "Meanwell RS-25" is a model number. */
+const copyless = (n: string) => n.replace(/(?:\s+\(\d+\)|\s+\d+)+$/, "").trim() || n;
+
+/**
+ * A step that moves whole list folders (an imported STEP's sub-assemblies) is
+ * named after them: "Z Idler A, Z Idler B" says more than "Install 0, 0 (1)
+ * and 16 more" when the file names its bodies by number. Only when those
+ * folders hold most of what moves; the parts outside them follow by name.
+ */
+function folderHead(d: AssemblyData, moving: string[], live: (id: string) => Instance | null, items: StepItem[]): { name: string; quantity: number }[] | null {
+  const folders = d.folders ?? {};
+  if (!Object.keys(folders).length || !moving.length) return null;
+  const content = new Map<string, string[]>();
+  for (const id of Object.keys(d.instances)) {
+    const i = live(id);
+    if (!i || i.kind !== "part") continue;
+    const seen = new Set<string>();
+    for (let f = i.folder; f && folders[f] && !seen.has(f); f = folders[f].parent ?? undefined) {
+      seen.add(f);
+      (content.get(f) ?? content.set(f, []).get(f)!).push(id);
+    }
+  }
+  const movingSet = new Set(moving);
+  const whole = new Set([...content].filter(([, ids]) => ids.every((id) => movingSet.has(id))).map(([f]) => f));
+  const top = [...whole].filter((f) => !whole.has(folders[f].parent ?? ""));
+  const covered = new Set(top.flatMap((f) => content.get(f)!));
+  if (covered.size * 2 < moving.length) return null;
+  const named = new Map<string, { name: string; quantity: number; size: number }>();
+  for (const f of top) {
+    const name = copyless(folders[f].name);
+    const it = named.get(name) ?? named.set(name, { name, quantity: 0, size: 0 }).get(name)!;
+    it.quantity++;
+    it.size += content.get(f)!.length;
+  }
+  const rest = items.map((x) => ({ name: x.name, quantity: x.instances.filter((id) => !covered.has(id)).length })).filter((x) => x.quantity);
+  return [...[...named.values()].sort((a, b) => b.size - a.size || a.name.localeCompare(b.name)), ...rest];
 }
 
 export function buildSteps(doc: ManufactureDoc, o: InstructionOptions = {}): InstructionsPlan | { error: string } {
@@ -186,7 +224,8 @@ export function buildSteps(doc: ManufactureDoc, o: InstructionOptions = {}): Ins
     if (!moving.length) notes.push("This step lists no instances that exist: nothing moves.");
     if (moving.some((id) => (firstStep.get(id) ?? k) < k)) notes.push("Some of these parts also moved in an earlier explode step.");
     const verb = direction === "assemble" ? "Install" : "Remove";
-    const who = [...parts, ...fasteners.filter((f) => f.via === "moves")].map((x) => (x.quantity > 1 ? `${x.quantity} × ${x.name}` : x.name));
+    const loose = [...parts, ...fasteners.filter((f) => f.via === "moves")];
+    const who = (folderHead(asm.data, moving, live, loose) ?? loose).map((x) => (x.quantity > 1 ? `${x.quantity} × ${x.name}` : x.name));
     const head = who.length <= 3 ? who.join(", ") : `${who.slice(0, 2).join(", ")} and ${who.length - 2} more`;
     return {
       number: p + 1, of: n, step_id: step.id, title: `${verb} ${head || "nothing"}`,

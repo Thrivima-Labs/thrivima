@@ -29,7 +29,11 @@ export interface Instance {
   hidden: boolean;
   /** Display only (appearance.ts): absent is opaque. */
   appearance?: { opacity: number };
+  /** The list folder it sits in (an imported sub-assembly); the solver ignores it. */
+  folder?: string;
 }
+/** A list folder: an imported sub-assembly, nested by `parent`. */
+export interface AsmFolder { id: string; name: string; parent?: string | null }
 /**
  * `ref` and `attach` record what the connector was made from, so it can be found again after a design change: the web
  * app and the agents re-resolve `attach` against the part's faces at every rebuild with one shared resolver
@@ -87,6 +91,7 @@ export interface AssemblyData {
   groups: Record<string, unknown>;
   /** Conveyor belts and chains (pathDrive.ts); one entity each. */
   path_drives: Record<string, PathDrive>;
+  folders?: Record<string, AsmFolder>;
 }
 
 export interface MateResult { id: string; status: string; values?: { dof: Dof; value: number }[]; message?: string }
@@ -178,6 +183,7 @@ export function assemblyData(collections: Record<string, Record<string, unknown>
     explode_steps: (c.explode_steps ?? {}) as Record<string, ExplodeStep>,
     groups: (c.groups ?? {}) as Record<string, unknown>,
     path_drives: (c.path_drives ?? {}) as Record<string, PathDrive>,
+    folders: (c.folders ?? {}) as Record<string, AsmFolder>,
   };
 }
 
