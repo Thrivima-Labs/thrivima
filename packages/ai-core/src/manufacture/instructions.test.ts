@@ -52,11 +52,39 @@ describe("instruction steps", () => {
     a.instances.cover.folder = "f1";
     a.instances.scr1.folder = "f2";
     a.explode_steps = { e1: { id: "e1", instances: ["cover", "scr1"], translate: [0, 0, 30], order: "a" }, e2: { id: "e2", instances: ["cover", "scr1", "scr2"], translate: [0, 0, 10], order: "b" }, e3: { id: "e3", instances: ["cover", "brk"], translate: [0, 0, 5], order: "c" } };
-    // Lid is all of it, so its kits are not named; the second screw is outside any folder; f2 is not whole in e3.
+    // Lid is all of it, so its kits are not named; the second screw is outside any folder. In e3 the Lid's other
+    // kit takes no part, so only the kit that moves is named.
     expect(titles(plan(d).steps)).toEqual(["Install Cover kit, Bracket", "Install Lid, M3 × 8 socket head screw", "Install Lid"]);
     a.folders = { f1: { id: "f1", name: "Cover kit RS-25" }, f2: { id: "f2", name: "Cover kit RS-25 (1) 2" } };
     a.instances.scr1.folder = "f2";
     expect(titles(plan(d).steps)[2]).toBe("Install 2 × Cover kit RS-25");
+  });
+
+  it("keeps a part built onto a sub-assembly in the picture until the sub-assembly goes in with it", () => {
+    const d = fixture();
+    // Explode order: the cover lifts off with its screws (e1), the bracket comes off (e2), the screws come off the lifted cover (e3).
+    d.assemblies[0].data.explode_steps = {
+      e1: { id: "e1", instances: ["cover", "scr1", "scr2"], translate: [0, 0, 40], order: "a" },
+      e2: { id: "e2", instances: ["brk"], translate: [0, 0, 20], order: "b" },
+      e3: { id: "e3", instances: ["scr1", "scr2"], translate: [0, 0, 20], order: "c" },
+    };
+    const [screws, bracket, lid] = plan(d).steps;
+    expect(screws.state).toMatchObject({ scr1: "moving", brk: "hidden", base1: "base" });
+    // The screws are in (on the lifted cover): they stay in the picture while the bracket goes on, 40 mm up.
+    expect(bracket.state).toMatchObject({ brk: "moving", scr1: "installed", scr2: "installed" });
+    expect(bracket.offsets.scr1).toEqual([0, 0, 40]);
+    expect(lid.state).toMatchObject({ cover: "moving", scr1: "moving", brk: "installed" });
+  });
+
+  it("names a step after a folder whose other parts are not in yet", () => {
+    const d = fixture();
+    const a = d.assemblies[0].data;
+    a.folders = { lid: { id: "lid", name: "Lid" } };
+    for (const id of ["cover", "scr1", "scr2"]) a.instances[id].folder = "lid";
+    // The cover goes on first; its screws come after it (they come off first).
+    a.explode_steps = { e1: { id: "e1", instances: ["scr1", "scr2"], translate: [0, 0, 10], order: "a" }, e2: { id: "e2", instances: ["cover"], translate: [0, 0, 30], order: "b" } };
+    // Then the screws go into a cover already in place: they are named, not the Lid again.
+    expect(titles(plan(d).steps)).toEqual(["Install Lid", "Install 2 × M3 × 8 socket head screw"]);
   });
 
   it("keeps a long fastener list above the page footer", () => {

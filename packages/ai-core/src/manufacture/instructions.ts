@@ -109,7 +109,7 @@ const copyless = (n: string) => n.replace(/(?:\s+\(\d+\)|\s+\d+)+$/, "").trim() 
  * and 16 more" when the file names its bodies by number. Only when those
  * folders hold most of what moves; the parts outside them follow by name.
  */
-function folderHead(d: AssemblyData, moving: string[], live: (id: string) => Instance | null, items: StepItem[]): { name: string; quantity: number }[] | null {
+function folderHead(d: AssemblyData, moving: string[], live: (id: string) => Instance | null, items: StepItem[], away: (id: string) => boolean): { name: string; quantity: number }[] | null {
   const folders = d.folders ?? {};
   if (!Object.keys(folders).length || !moving.length) return null;
   const content = new Map<string, string[]>();
@@ -123,16 +123,28 @@ function folderHead(d: AssemblyData, moving: string[], live: (id: string) => Ins
     }
   }
   const movingSet = new Set(moving);
-  const whole = new Set([...content].filter(([, ids]) => ids.every((id) => movingSet.has(id))).map(([f]) => f));
-  const top = [...whole].filter((f) => !whole.has(folders[f].parent ?? ""));
-  const covered = new Set(top.flatMap((f) => content.get(f)!));
+  // Whole: all of it moves, but for parts not in the picture on this step (a gantry goes in before its belts), and
+  // every folder in it takes part: a Z assembly whose idlers wait is not what goes in with its drives.
+  const sub = new Map<string, string[]>();
+  for (const f of content.keys()) {
+    const up = folders[f].parent;
+    if (up) (sub.get(up) ?? sub.set(up, []).get(up)!).push(f);
+  }
+  const moves = (f: string) => content.get(f)!.some((id) => movingSet.has(id));
+  const whole = new Set([...content].filter(([f, ids]) => moves(f) && ids.every((id) => movingSet.has(id) || away(id)) && (sub.get(f) ?? []).every(moves)).map(([f]) => f));
+  const underWhole = (f: string) => {
+    for (let up = folders[f].parent, n = 0; up && folders[up] && n < 64; up = folders[up].parent, n++) if (whole.has(up)) return true;
+    return false;
+  };
+  const top = [...whole].filter((f) => !underWhole(f));
+  const covered = new Set(top.flatMap((f) => content.get(f)!.filter((id) => movingSet.has(id))));
   if (covered.size * 2 < moving.length) return null;
   const named = new Map<string, { name: string; quantity: number; size: number }>();
   for (const f of top) {
     const name = copyless(folders[f].name);
     const it = named.get(name) ?? named.set(name, { name, quantity: 0, size: 0 }).get(name)!;
     it.quantity++;
-    it.size += content.get(f)!.length;
+    it.size += content.get(f)!.filter((id) => movingSet.has(id)).length;
   }
   const rest = items.map((x) => ({ name: x.name, quantity: x.instances.filter((id) => !covered.has(id)).length })).filter((x) => x.quantity);
   return [...[...named.values()].sort((a, b) => b.size - a.size || a.name.localeCompare(b.name)), ...rest];
@@ -153,6 +165,7 @@ export function buildSteps(doc: ManufactureDoc, o: InstructionOptions = {}): Ins
   // Cumulative offsets after each explode step, per instance.
   const cum: Record<string, Vec3>[] = [{}];
   const firstStep = new Map<string, number>();
+  const lastStep = new Map<string, number>();
   explode.forEach((s, k) => {
     const prev = cum[k];
     const next: Record<string, Vec3> = { ...prev };
@@ -163,6 +176,7 @@ export function buildSteps(doc: ManufactureDoc, o: InstructionOptions = {}): Ins
       }
       next[id] = add(next[id] ?? [0, 0, 0], s.translate);
       if (!firstStep.has(id)) firstStep.set(id, k);
+      lastStep.set(id, k);
     }
     cum.push(next);
   });
@@ -189,7 +203,9 @@ export function buildSteps(doc: ManufactureDoc, o: InstructionOptions = {}): Ins
     const state: Record<string, InstanceState> = {};
     const offsets: Record<string, Vec3> = {};
     for (const i of all) {
-      const j = firstStep.get(i.id);
+      // Out of the picture only once no step at or after this one moves it: a part a later step carries along with its
+      // sub-assembly (an X axis, built on the gantry, then the gantry lowered into the frame) stays between the two.
+      const j = lastStep.get(i.id);
       if (movingSet.has(i.id)) state[i.id] = "moving";
       else if (j == null) state[i.id] = "base";
       else if (j < k) state[i.id] = "hidden";
@@ -225,7 +241,7 @@ export function buildSteps(doc: ManufactureDoc, o: InstructionOptions = {}): Ins
     if (moving.some((id) => (firstStep.get(id) ?? k) < k)) notes.push("Some of these parts also moved in an earlier explode step.");
     const verb = direction === "assemble" ? "Install" : "Remove";
     const loose = [...parts, ...fasteners.filter((f) => f.via === "moves")];
-    const who = (folderHead(asm.data, moving, live, loose) ?? loose).map((x) => (x.quantity > 1 ? `${x.quantity} × ${x.name}` : x.name));
+    const who = (folderHead(asm.data, moving, live, loose, (id) => state[id] === "hidden") ?? loose).map((x) => (x.quantity > 1 ? `${x.quantity} × ${x.name}` : x.name));
     const head = who.length <= 3 ? who.join(", ") : `${who.slice(0, 2).join(", ")} and ${who.length - 2} more`;
     return {
       number: p + 1, of: n, step_id: step.id, title: `${verb} ${head || "nothing"}`,
