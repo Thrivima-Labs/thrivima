@@ -181,6 +181,106 @@ button.sh-search:hover:not(:disabled) { border-color: var(--border-control); bac
   .sh-branch { max-width: 96px; }
   .sh-nav { margin-left: var(--sp-1); }
 }
+@media (max-width: 599px) {
+  /* A fourth page link needs the word's room on a phone; the logo stays, and the link keeps its name. */
+  .sh-brand:has(+ .sh-nav > :nth-child(4)) .sh-brand-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/*
+ * The phone's simple view (docs/design/mobile-chat.md §7; AppHeader.tsx SimpleHeader). No line under it: the page runs up
+ * into it. The right corner is the same on every screen, coins then ⋯, and the coins always end 48 px from the edge.
+ */
+:root .sh-header.is-simple {
+  gap: 0;
+  padding: env(safe-area-inset-top, 0px) calc(4px + env(safe-area-inset-right, 0px)) 0 calc(4px + env(safe-area-inset-left, 0px));
+  border-bottom: 0;
+}
+/* In a design the shell already keeps clear of the sides, and the header is the top of the canvas. */
+:root .sh-doc > .sh-header.is-simple { padding-right: 4px; padding-left: 4px; background: var(--viewport-top); }
+:root .sh-header.is-simple .sh-header-start { gap: 0; margin-right: 8px; }
+.sh-header.is-simple .sh-brand { height: 44px; margin-left: 8px; font-size: 16px; line-height: 24px; }
+.sh-header.is-simple .sh-brand > svg { width: 24px; height: 24px; }
+/* Beside Sign in and the coins the name may have no room to be whole (a small phone, a language with long words): it
+   drops to a second line nobody sees, and the mark says it alone. */
+.sh-header.is-simple:has(.sh-simple-signin) .sh-header-start { flex: 1 1 0; min-width: 32px; }
+.sh-header.is-simple:has(.sh-simple-signin) .sh-brand { flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; min-width: 0; overflow: hidden; }
+.sh-header.is-simple:has(.sh-simple-signin) .sh-brand > * { flex: none; height: 44px; line-height: 44px; }
+/* As tall a line as the name's, but the mark keeps the size it has on every other page. */
+.sh-header.is-simple:has(.sh-simple-signin) .sh-brand > svg { height: 24px; margin-block: 10px; }
+:root .sh-header.is-simple .sh-header-more { width: 44px; height: 44px; color: var(--text); }
+.sh-header.is-simple .sh-header-more > svg { width: 24px; height: 24px; }
+/* Something unread: a dot at the corner of the three dots. Its name says how many. */
+.sh-header.is-simple .sh-header-more { position: relative; }
+.sh-header-more.has-news::after { content: ""; position: absolute; top: 6px; right: 5px; width: 9px; height: 9px; border-radius: var(--r-full); background: var(--accent-solid); box-shadow: 0 0 0 1px var(--accent-border); }
+.sh-simple-signin, .sh-simple-name { min-width: 0; height: 44px; margin: 0; border: 0; background: transparent; color: var(--text); font-family: var(--font-ui); font-size: 16px; line-height: 24px; font-weight: var(--weight-medium); -webkit-tap-highlight-color: transparent; }
+.sh-simple-signin { flex: 0 1 auto; overflow: hidden; padding: 0 8px; border-radius: var(--r-full); text-overflow: ellipsis; white-space: nowrap; }
+.sh-simple-doc { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+.sh-simple-back { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: var(--r-full); color: var(--text); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.sh-simple-name { display: flex; flex: 0 1 auto; flex-direction: column; align-items: flex-start; justify-content: center; padding: 0 4px 0 0; border-radius: 8px; text-align: left; }
+.sh-simple-name > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-simple-name > .sh-simple-note { color: var(--text-secondary); font-size: 14px; line-height: 18px; font-weight: var(--weight-regular); }
+.sh-simple-name:has(> .sh-simple-note) > span:first-child { line-height: 20px; }
+button.sh-simple-signin:hover:not(:disabled), button.sh-simple-name:hover:not(:disabled) { background: transparent; }
+button.sh-simple-signin:active, button.sh-simple-name:active, .sh-simple-back:active { background: var(--bg-active); }
+
+/*
+ * The dialogs the simple view shares with the rest of the product (Settings, "Something went wrong", feedback,
+ * Notifications). They keep their markup and fill the screen, and wear what the sheets wear (ui/components/ActionSheet.css):
+ * its surface, corners, 16 px sides, close button, field and one wide button, so nobody seems to have left the app.
+ */
+:root:has(.sh-header.is-simple) .ui-dialog {
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 16px;
+  background: var(--bg-panel);
+  --ui-badge-ring: var(--bg-panel);
+}
+:root:has(.sh-header.is-simple) .ui-dialog-header { padding: 16px 64px 0 16px; }
+:root:has(.sh-header.is-simple) .ui-dialog > .ui-dialog-close { top: calc(6px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); width: 44px; height: 44px; border-radius: var(--r-full); color: var(--text-secondary); }
+:root:has(.sh-header.is-simple) .ui-dialog > .ui-dialog-close > svg { width: 22px; height: 22px; }
+:root:has(.sh-header.is-simple) .ui-dialog-body { padding: 16px 16px 4px; }
+:root:has(.sh-header.is-simple) .ui-dialog-footer { gap: 8px; padding: 12px 16px; }
+:root:has(.sh-header.is-simple) .ui-dialog-footer > .ui-btn { flex: 1 1 0; height: 48px; font-weight: var(--weight-semibold); }
+:root:has(.sh-header.is-simple) .ui-dialog-footer > .ui-btn--secondary { border-color: transparent; background: var(--bg-active); }
+:root:has(.sh-header.is-simple) .ui-dialog :is(.ui-input, .ui-select) { height: 48px; padding: 0 15px; }
+:root:has(.sh-header.is-simple) .ui-dialog .ui-textarea { padding: 11px 15px; }
+/* As the message box: the edge says it is listening, and lime stays for the button. */
+:root:has(.sh-header.is-simple) .ui-dialog .ui-input:has(.ui-input-field:focus-visible),
+:root:has(.sh-header.is-simple) .ui-dialog .ui-textarea:focus-visible { border-color: var(--text); outline: 1px solid var(--text); outline-offset: 0; }
+/* A list opened from a field there is read at the field's size. */
+:root:has(.sh-header.is-simple) .ui-select-content { --r-md: 12px; border-color: var(--border-subtle); border-radius: 16px; font-size: 16px; line-height: 24px; }
+:root:has(.sh-header.is-simple) .ui-select-item { padding-left: 11px; }
+/* Notices: the size everything else is read at, and a button a thumb can find. */
+:root:has(.sh-header.is-simple) .ui-toast { align-items: center; padding: 5px 5px 5px 15px; border-color: var(--border-subtle); border-radius: 16px; font-size: 16px; line-height: 22px; }
+/* A long word for Undo goes under the text instead of breaking it inside its words. The button keeps the room of the
+   × beside it (44 px and the gap), so the two go down together and the × never stands on a row of its own. */
+:root:has(.sh-header.is-simple) .ui-toast { display: flex; flex-wrap: wrap; }
+:root:has(.sh-header.is-simple) .ui-toast-body { flex: 1 1 116px; }
+:root:has(.sh-header.is-simple) .ui-toast-action { margin-right: calc(44px + var(--sp-2)); margin-left: auto; }
+:root:has(.sh-header.is-simple) .ui-toast-action + .ui-toast-close { margin-left: calc(-44px - var(--sp-2)); }
+/* "Deleted" is only news: lime is for the button that goes on. */
+:root:has(.sh-header.is-simple) .ui-toast[data-tone="neutral"] .ui-toast-icon { color: var(--text-secondary); }
+:root:has(.sh-header.is-simple) .ui-toast :is(.ui-toast-icon, .ui-toast-action, .ui-toast-close) { margin-top: 0; }
+:root:has(.sh-header.is-simple) .ui-toast .ui-btn { height: 44px; padding: 0 16px; border-color: transparent; border-radius: var(--r-full); background: var(--bg-active); box-shadow: none; font-size: 16px; line-height: 24px; font-weight: var(--weight-semibold); }
+:root:has(.sh-header.is-simple) .ui-toast .ui-iconbtn { width: 44px; height: 44px; border-radius: var(--r-full); }
+:root:has(.sh-header.is-simple) .ui-toast-description { font-size: 14px; line-height: 20px; }
+/* On its side a phone is wide: a line of words and a button keep the width they have upright. */
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
+  :root:has(.sh-header.is-simple) .ui-dialog :is(.ui-dialog-header, .ui-dialog-body, .ui-dialog-footer) { padding-right: max(16px, calc((100% - 560px) / 2)); padding-left: max(16px, calc((100% - 560px) / 2)); }
+}
+/* Light or dark: three rows of one height with the page's fields. */
+:root:has(.sh-header.is-simple) .sh-prefs-themes .ui-radio-cards-list { gap: 8px; }
+:root:has(.sh-header.is-simple) .sh-prefs-themes .ui-radio-card { gap: 12px; min-height: 56px; padding: 8px 15px; }
+:root:has(.sh-header.is-simple) .sh-prefs-themes .ui-radio-card-icon > svg { width: 22px; height: 22px; }
+
+/* The expert view on a phone: with the coins in the bar its page links are rows of the ⋯ panel, or they lie under each other. */
+.sh-nav-panel { display: none; }
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  :root .sh-header.is-compact:has(> .coin-btn) .sh-nav { display: none; }
+  .sh-header.is-compact:has(> .coin-btn) .sh-header-overflow.is-open .sh-nav-panel { display: grid; }
+  .sh-nav-panel > a { display: flex; align-items: center; min-height: 44px; padding: 0 var(--sp-3); border-radius: var(--r-md); color: var(--text); font-weight: var(--weight-medium); text-decoration: none; }
+  .sh-nav-panel > a[aria-current="page"] { background: var(--bg-active); }
+}
 
 /* ================= document layout (W1) ================= */
 /* The open tab's content, then the right dock and its rail (C5). The content shrinks when a docked panel pushes it, and clips. */
@@ -558,15 +658,17 @@ button.tab.sh-etab.is-active:hover:not(:disabled) { background: var(--bg-panel);
   font-family: var(--font-ui);
   font-size: var(--text-sm);
   line-height: var(--text-sm-lh);
-  box-shadow: var(--shadow-md);
   transform: translateY(calc(-100% - var(--sp-2)));
 }
-.sh-skip:focus-visible { transform: none; }
+/* The shadow only with it: on a light page it hung down from the top edge under nothing. */
+.sh-skip:focus-visible { box-shadow: var(--shadow-md); transform: none; }
 /* Wraps the kit's rail only to hear right-clicks; it takes no box of its own. */
 .sh-dock-rail { display: contents; }
 /* The open tab's content takes focus after navigation; the canvas inside shows the work, not a ring around it. */
 .sh-doc-main:focus { outline: none; }
 .sh-doc-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The simple view has nothing to skip past: there it only framed the page of a design opened from a link. */
+.sh-doc[data-simple] .sh-doc-main:focus-visible { outline: none; }
 
 /* ================= legacy ================= */
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: 0.2px; }

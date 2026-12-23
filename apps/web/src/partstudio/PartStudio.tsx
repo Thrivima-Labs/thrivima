@@ -27,7 +27,7 @@
  * its own from its menus (exportBody.ts), and the sketcher's Project tool
  * picks the model through this canvas (projectFromHit).
  */
-import { Eye as EyeIcon, FolderPlus, ListTree, Undo2, Redo2, Eraser, Maximize2, Check, X, Variable, MousePointerClick, Play, Pause } from "lucide-react";
+import { Eye as EyeIcon, FolderPlus, ListTree, Undo2, Redo2, Eraser, Maximize2, Check, X, Variable, MoreHorizontal, MousePointerClick, Play, Pause } from "lucide-react";
 import { featureKindIcon } from "../ui/icons/cad/core/catalog";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -37,19 +37,21 @@ import { VoiceLauncher } from "../ai/voice/VoiceLauncher";
 import { askAssistant, askPrompt } from "../ai/ask";
 import { studioMentions } from "../ai/agent/studioMentions";
 import { agentExtras, forwardAgent, previewRegen, type AgentHost as AssistantApi } from "../ai/agent/host";
-import { aiPreviewKey, rebuiltUnderAiPreview, setAiPreview, settleAiPreview, useAiPreview } from "../ai/agent/previewStore";
+import { isOutline } from "../ai/agent/delivered";
+import { aiPreviewKey, peekAiPreview, rebuiltUnderAiPreview, setAiPreview, settleAiPreview, useAiPreview } from "../ai/agent/previewStore";
 import { partProperties, MATERIALS } from "../tabs/bomData";
 import type { DocSession } from "../doc/session";
 import { orderedFeatures, type CameraState, type Collaborator, type Document, type Feature, type Op, type ParamValue, type PartStudio as PS } from "../doc/types";
 import { local } from "../kernel/local";
 import { openHelp } from "../learn/help";
 import {
-  formatMass, friendlyError, IconButton, isAbortError, lastToast, Menu, openContextMenuAt, Panel, plural, ProgressBar, relativeTime, ResizableDock, runCommand, Segmented, Select, StudioLayout, useMediaQuery, usePhone, toast, useCommands, useDock, useDockPanel, usePersistentState,
+  Button, formatMass, friendlyError, IconButton, isAbortError, lastToast, Menu, openContextMenuAt, Panel, plural, ProgressBar, relativeTime, ResizableDock, runCommand, Segmented, Select, StudioLayout, useMediaQuery, usePhone, useSimpleView, toast, useCommands, useDock, useDockPanel, usePersistentState,
   type Command, type LengthUnit, type MenuItem, type ResizableDockHandle,
 } from "../ui";
 import { Configuration, Part } from "../ui/icons/cad/core";
 import { SketchLayer } from "../viewport/sketch/SketchLayer";
-import { Viewport, type OverlayContext, type ViewportHandle, type ViewportHit } from "../viewport/Viewport";
+import { LaterViewport } from "../viewport/LaterViewport";
+import type { OverlayContext, ViewportHandle, ViewportHit } from "../viewport/Viewport";
 import type { Highlight, PickKind, SketchVisibility, ViewBody, ViewportProps } from "../viewport/types";
 import { PickLabel, type PickLabelContent } from "./PickLabel";
 import { buildViewContext, presetMessage, type ViewContextInput } from "@graphicad/ai-core";
@@ -75,6 +77,7 @@ import { FilterIsland, MiniToolbar, PhoneStart, PickHint, StartCard, ValueLabels
 import { ActionDock } from "./ActionDock";
 import { PHONE_CHAT_HIDE_ATTR } from "../ai/phoneChat";
 import { cardInsets, createRunFit, type RunView } from "../viewport/phoneFraming";
+import { type SimpleDesignUse, useSimpleDesign } from "./SimpleDesign";
 import { busyTabIds, subscribeRuns } from "../ai/agent/runs";
 import { announceSheet } from "../ui/dock/sheets";
 import "./phone.css";
@@ -124,7 +127,7 @@ import { toolGhosts } from "./toolGhost";
 import { PLANE_PICK_FILTER, PlanePickPrompt } from "./PlanePick";
 import { useSectionView } from "../section/useSectionView";
 import { formatVolume } from "./measure";
-import { modelKeyOf, publishVerdictBand, useStrength, type VerdictCell } from "../shell/verdictBand";
+import { modelKeyOf, publishVerdictBand, useStrength, type VerdictCell } from "../shell/verdictBandState";
 import { useAppearance } from "../appearance/useAppearance";
 import { opacityOp } from "../appearance/opacity";
 import { appearanceFor } from "../viewport/materials";
@@ -216,6 +219,7 @@ const newId = () => `f${Date.now().toString(36)}${Math.random().toString(36).sli
 const ROLLBACK_START = "\u0000start";
 const EMPTY_RESULT: RegenResult = { bodies: [], features: {}, planes: {} };
 const NO_REFS: ReadonlySet<string> = new Set();
+const NO_BODIES: RegenBody[] = [];
 const PROJECT_PICK: ReadonlySet<PickKind> = new Set(["face", "edge", "body", "vertex"]);
 
 /** In context, point fields also take another part's round edges (hole rims), R6. */
@@ -520,6 +524,8 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
   const leftRef = useRef<HTMLDivElement>(null);
   // Phones: the chat-first canvas (docs/design/mobile-chat.md §4.5).
   const phone = usePhone();
+  // The phone's simple view (docs/design/mobile-chat.md §7): the design and the chat; sketch planes and tools stay away.
+  const simple = useSimpleView();
   // In a phone's half-height tree sheet an open Parts pane left room for one feature: it starts closed
   // there, under its own key, so a desktop's choice stays its own.
   const [partsOpen, setPartsOpen] = usePersistentState<boolean>(phone ? "partstudio.parts.open.phone" : "partstudio.parts.open", !phone, isBool);
@@ -535,12 +541,17 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
   const [stripFull, setStripFull] = usePersistentState("partstudio.strip.full", false);
   const [stripHints, setStripHints] = usePersistentState("partstudio.strip.next", true);
   // The feature list (IA.md section 3): under stage headers, or the rebuild list itself.
-  const [treeView, setTreeView] = usePersistentState<"progress" | "order">("partstudio.tree.view", "progress", (v): v is "progress" | "order" => v === "progress" || v === "order");
+  const [treeView, setTreeView] = usePersistentState<"progress" | "order">(phone ? "partstudio.tree.view.phone" : "partstudio.tree.view", phone ? "order" : "progress", (v): v is "progress" | "order" => v === "progress" || v === "order");
   const [reveal, setReveal] = useState<{ id: string; n: number; with?: string[] } | null>(null);
   // At 1280 px and wider the feature list is docked beside the stage; below that it is a flyout (ResizableDock).
   const listDocked = useMediaQuery("(min-width: 1280px)");
   // When an Assistant run frames its work on a phone: its first body and its end, unless the camera moved.
   const [runFit] = useState(createRunFit);
+  const simpleRef = useRef<SimpleDesignUse | null>(null);
+  /** Nothing was made here yet when the run began: what it leaves is the first version. */
+  const madeNothing = useRef(false);
+  const featuresRef = useRef(features);
+  featuresRef.current = features;
   // The run's camera is the one at Send (§4.5), not at its first preview: a pinch while the model thinks is kept.
   useEffect(() => {
     if (!phone) return;
@@ -551,6 +562,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
       running = now;
       const v = viewport.current;
       if (!v) return;
+      if (now) madeNothing.current = featuresRef.current.every(isOutline);
       const view = { camera: v.getCamera(), navigatedAt: v.navigatedAt() };
       // settlePreview has had the run's end by now: this only drops a run that drew nothing.
       if (now) runFit.begin(view, performance.now());
@@ -893,6 +905,11 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
     idleWaiters.current = [];
     for (const fn of waiting) fn();
   }, [busy]);
+  // Left in the middle of a rebuild, which goes with it: a request that carries on (runs.ts) must not wait for it.
+  useEffect(() => () => {
+    busyRef.current = false;
+    for (const fn of idleWaiters.current.splice(0)) fn();
+  }, []);
 
   // The feature being edited and what it needs.
   const draftDef = draft ? featureDef(draft.kind) ?? null : null;
@@ -2586,6 +2603,9 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
   }, [shown, propsOf, sctx.ghosts, looks.preview, featureColors, toolGhostBodies]);
   const partsKey = JSON.stringify(ps.collections?.[PARTS_COLLECTION] ?? null);
   const bodies = useMemo(() => withPartNames(result?.bodies ?? [], doc, tabId), [result, partsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Assistant's finished work is drawn from its own rebuild until the document's has come: what is on the screen is
+  // what Save saves, so Save need not wait for a slow server and then push the row aside.
+  const drawnParts = useMemo(() => (aiPreview ? withPartNames(aiPreview.bodies, doc, tabId) : bodies), [aiPreview, bodies, partsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // A part's id is the id of the feature that started it: that is how a row knows it is a Base, and which part it made.
   const bodyIds = useMemo(() => new Set(bodies.map((b) => b.id)), [bodies]);
   const namedShown = useMemo(() => withPartNames(shownBodies, doc, tabId), [shownBodies, partsKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2992,7 +3012,10 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
       settlePreview: () => {
         settleAiPreview(aiKey);
         const view = runView();
-        if (view && runFit.end(true, view)) fitForRun();
+        const fit = view && runFit.end(true, view);
+        // The first version of a design on the simple view gets its moment; every other change is framed as it is.
+        if (simple && madeNothing.current && peekAiPreview<RegenResult>(aiKey)?.value.bodies.length) simpleRef.current?.firstLook();
+        else if (fit) fitForRun();
       },
       // A phone's tree is a closed sheet: Show in tree opens it.
       revealTree: phone ? () => leftDock.current?.expand() : undefined,
@@ -3347,7 +3370,9 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
     return { body: b, material, density, mass: massInvalid ? undefined : massGrams(b.mass?.volume, density), color: own?.color ? rgbToHex(own.color) : undefined, fixed: !!own?.fixed };
   });
   useMassPropertiesPanel({
-    rows: partRows, selection, units, offline: isLocal ? OFFLINE_MESSAGE : null, rebuildErrors: errorIds.length, overlay, theme: theme === "light" ? "light" : "dark", describe,
+    rows: partRows, selection, units, offline: isLocal ? OFFLINE_MESSAGE : null, rebuildErrors: errorIds.length,
+    // The simple view marks a picked face and nothing else: no centre of gravity over it.
+    overlay: simple ? null : overlay, theme: theme === "light" ? "light" : "dark", describe,
     // A typed density overrides the material's; clearing it goes back to the material's.
     onDensity: readOnly ? undefined : (id, density) => {
       const value = serializePartProps({ ...(parts[id] ?? {}), density: density ?? undefined });
@@ -3679,10 +3704,45 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
     />
   );
 
+  const folderItems = () =>
+    [
+      commandItem(cmdIndex, "folder.new", { feature: [...selection].filter((r) => r.startsWith("feature:")).map((r) => r.slice(8)) }, { label: [...selection].some((r) => r.startsWith("feature:")) ? "New folder from selection" : "New folder" }),
+      commandItem(cmdIndex, "folder.groupByType"),
+      Object.keys(folders).length > 0 && ({ kind: "separator" } as const),
+      Object.keys(folders).length > 0 && commandItem(cmdIndex, "folder.ungroup", { folder: ["*"] }, { label: "Ungroup all" }),
+    ].filter((i): i is NonNullable<typeof i> & MenuItem => !!i);
+  const replayOff = !replay.playing && (draft ? `Finish or cancel ${draft.name} first.` : sketching ? "Finish or cancel the sketch first." : null);
+  // A phone's sheet is called Steps: its one action has its word, and the rest are rows of one menu, in words too. What
+  // the desktop's list keeps about its toolbar has no place there.
+  const stepsActions = phone && (
+    <>
+      {features.length > 1 && (
+        <Button variant="ghost" icon={replay.playing ? Pause : Play} className="ps-replay-toggle" aria-pressed={replay.active ? true : undefined} {...why(replayOff)} onClick={replay.playing ? replay.pause : replay.play}>
+          {replay.playing ? "Pause" : "Replay"}
+        </Button>
+      )}
+      <Menu
+        align="end"
+        label="Steps"
+        items={(): MenuItem[] => [
+          { kind: "radio", group: "steps-view", value: "order", label: "In the order they were made", checked: treeView === "order", onSelect: () => setTreeView("order") },
+          { kind: "radio", group: "steps-view", value: "progress", label: "Grouped by what they do", checked: treeView === "progress", onSelect: () => setTreeView("progress") },
+          ...(readOnly || treeView !== "order" ? [] : [{ kind: "separator" } as const, ...folderItems()]),
+          { kind: "separator" },
+          { kind: "checkbox", label: "Show feature types", checked: treeLabels, onCheckedChange: setTreeLabels },
+          { label: "What do the colours mean?", onSelect: legend.show },
+        ]}
+        trigger={<IconButton icon={MoreHorizontal} label="How the steps are listed" />}
+      />
+    </>
+  );
+
   // An empty Component's start card: in the feature list where the list is docked, over the stage where it is not.
   const showStart = !features.length && !sketching && !draft && !planePick && !startCardHidden;
   const left = (
     <ResizableDock ref={leftDock} side="left" label="Features and parts" persistKey="partstudio.left" collapsible defaultWidth={264} minWidth={200}
+      phoneLabel="Steps"
+      phoneActions={stepsActions}
       // A phone keeps the pill to the one button that opens the sheet (Features and Parts are both in it).
       rail={phone ? undefined : (
         <>
@@ -3693,7 +3753,8 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
     >
       <div ref={leftRef} className={`ps-left${splitting ? " is-splitting" : ""}`} style={{ "--ps-bodies-h": `${bodiesH}px` } as CSSProperties}>
         <Panel
-          title={phrase("Features")}
+          // On a phone the sheet's own title row is this one (ResizableDock).
+          title={phone ? undefined : phrase("Features")}
           count={features.length}
           grow
           className="ps-features"
@@ -3708,7 +3769,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
                 description={replay.playing ? undefined : "Steps through every feature in order, from an empty model"}
                 pressed={replay.active ? true : undefined}
                 className="ps-replay-toggle"
-                {...why(!replay.playing && (draft ? `Finish or cancel ${draft.name} first.` : sketching ? "Finish or cancel the sketch first." : null))}
+                {...why(replayOff)}
                 onClick={replay.playing ? replay.pause : replay.play}
               />
             )}
@@ -3717,14 +3778,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
               <Menu
                 align="end"
                 label="Folders"
-                items={() =>
-                  [
-                    commandItem(cmdIndex, "folder.new", { feature: [...selection].filter((r) => r.startsWith("feature:")).map((r) => r.slice(8)) }, { label: [...selection].some((r) => r.startsWith("feature:")) ? "New folder from selection" : "New folder" }),
-                    commandItem(cmdIndex, "folder.groupByType"),
-                    Object.keys(folders).length > 0 && ({ kind: "separator" } as const),
-                    Object.keys(folders).length > 0 && commandItem(cmdIndex, "folder.ungroup", { folder: ["*"] }, { label: "Ungroup all" }),
-                  ].filter((i): i is NonNullable<typeof i> & MenuItem => !!i)
-                }
+                items={folderItems}
                 trigger={<IconButton size={24} icon={FolderPlus} label="Folders: new folder, group by type" />}
               />
             )}
@@ -3742,7 +3796,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
               />
             </div>
           )}
-          {features.length > 0 && (
+          {features.length > 0 && !phone && (
             <div className="ps-tree-view">
               <Segmented
                 size={24}
@@ -3971,14 +4025,43 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
     return { title: pickName(hoverCands.pick), detail: `1 of ${hoverCands.refs.length} here · ${how}` };
   }
 
+  const simpleState = !features.length ? "none" : (shown?.bodies.length ?? 0) > 0 ? "ready" : busy || !result ? "opening" : result.offline ? "failed" : "ready";
+  // Not drawn for want of the internet: drawn as soon as that is back, without a tap (docs/design/mobile-chat.md §7).
+  // An older drawing may still stand there, as after an undo without internet.
+  const undrawn = simple && !busy && !!result?.offline;
+  useEffect(() => {
+    if (!undrawn) return;
+    const again = () => setServerTick((t) => t + 1);
+    addEventListener("online", again);
+    return () => removeEventListener("online", again);
+  }, [undrawn]);
+  const simpleDesign = useSimpleDesign({
+    on: simple && !sketching && !draft && !planePick,
+    tabId,
+    name: doc.name,
+    viewport,
+    canvas: canvasBox,
+    state: simpleState,
+    parts: drawnParts,
+    partName: (b) => displayPartName(b.name, parts[b.id]),
+    drawn: shown,
+    canSave: exportAllowed && drawnParts.some(canMeshExport),
+    session,
+    again: () => setServerTick((t) => t + 1),
+    chatOpen: phone && dock.active === "assistant",
+  });
+  simpleRef.current = simpleDesign;
+
   const canvas = (
     <>
       {/* data-view-keys: arrow keys on a dialog over the view orbit it (viewInput.ts steersView). */}
       <div className="ps-canvas" ref={canvasBox} data-view-keys="">
         {!replay.active && <VoiceLauncher />}
-        <Viewport
+        <LaterViewport
+          later={simple}
           ref={viewport}
-          bodies={shownBodies}
+          // Nothing made yet: the middle of the screen says what is happening, and the work in progress would stand behind the words.
+          bodies={simple && !features.length ? NO_BODIES : shownBodies}
           hidden={viewportHidden}
           onOriginPlanes={setOriginPlanesShown}
           selected={sketching && sketchMeasureRefs.length ? sketchMeasureSelected : draft ? NO_REFS : viewSelected}
@@ -3991,14 +4074,14 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
           onSectionFlip={section.flipSide}
           onSectionSlide={section.slide}
           pickPrefer={draft && !sketching && activeField?.select === "sketch_regions" ? "sketch-region" : undefined}
-          pickFilter={sketching && sketchMeasure ? SKETCH_MEASURE_PICK : projectMode || trimPicking ? PROJECT_PICK : draft?.kind === "sketch3d" && placing3d && !sketching ? PROJECT_PICK : sketching || (draft && !activeField) ? "none" : draft ? withContextKinds(pickFilterFor(activeField?.select ?? null), !!sctx.id) : planePick ? PLANE_PICK_FILTER : section.picking ? SECTION_PICK : FILTER_KINDS[layFlatPick ? "face" : filter]}
+          pickFilter={sketching && sketchMeasure ? SKETCH_MEASURE_PICK : projectMode || trimPicking ? PROJECT_PICK : draft?.kind === "sketch3d" && placing3d && !sketching ? PROJECT_PICK : sketching || (draft && !activeField) ? "none" : draft ? withContextKinds(pickFilterFor(activeField?.select ?? null), !!sctx.id) : planePick ? PLANE_PICK_FILTER : section.picking ? SECTION_PICK : FILTER_KINDS[layFlatPick || simple ? "face" : filter]}
           pickingEnabled={!sketching || projectMode || sketchMeasure}
           onPick={onPick}
           onHover={onHover}
           onHoverCandidates={onHoverCandidates}
-          onContextMenu={onCanvasMenu}
+          onContextMenu={simple ? undefined : onCanvasMenu}
           onPlaneDoubleClick={(ref) => void createSketchOnPlane(ref)}
-          onDoubleClick={onCanvasDoubleClick}
+          onDoubleClick={simple ? undefined : onCanvasDoubleClick}
           // Select other: Alt-click everywhere; a repeated click too, except in a dialog, where it takes a pick back.
           selectOther={sketching ? undefined : draft ? (activeField ? "alt" : undefined) : "alt+repeat"}
           onPickCycle={(c) => setPickCycle(c && { hits: c.hits, index: c.index })}
@@ -4006,7 +4089,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
           pickThroughKinds={draft ? undefined : SKETCH_PICK_KINDS}
           sketchVisibility={sketchVis}
           onSketchVisibility={setSketchVis}
-          originPlanes={sketching ? "never" : planePick && !draft ? "always" : "auto"}
+          originPlanes={sketching ? "never" : planePick && !draft ? "always" : simple ? "never" : "auto"}
           featurePlanes={featurePlanes}
           pickingPlane={!sketching && (draft ? activeField?.select === "plane" : planePick)}
           navPreset={navPreset}
@@ -4019,6 +4102,9 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
           pickModel={pickModel}
           onBodiesDrawn={onBodiesDrawn}
           showViewControls
+          plain={simple && !sketching && !draft}
+          blank={simple && !sketching && !draft && simpleState !== "ready"}
+          onFit={simple ? simpleDesign.onFit : undefined}
         />
         {overlay && !isLocal && (
           <MediaLayerSlot
@@ -4031,10 +4117,10 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
             onParams={setParams}
           />
         )}
-        <PickLabel dom={overlay?.dom ?? null} content={pickLabelContent()} />
+        {!simple && <PickLabel dom={overlay?.dom ?? null} content={pickLabelContent()} />}
         <ValueLabels overlay={overlay} labels={labels} onDrag={readOnly ? undefined : dragParam} />
-        {chip?.anchor && overlay && <MeasureChip overlay={overlay} anchor={chip.anchor} text={chip.text} />}
-        {showPair && pairRefs && (
+        {!simple && chip?.anchor && overlay && <MeasureChip overlay={overlay} anchor={chip.anchor} text={chip.text} />}
+        {!simple && showPair && pairRefs && (
           <MeasurePanel
             measure={showPair}
             names={[measureName(pairRefs[0]), measureName(pairRefs[1])]}
@@ -4049,7 +4135,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
         {planePick && !sketching && !draft && <PlanePickPrompt onPlane={(ref) => void createSketchOnPlane(ref)} onCancel={() => setPlanePick(false)} />}
         {planePick && !sketching && !draft && phone && <span hidden {...HIDES_CHAT} />}
         {/* An Assistant's preview is a start already: the row would sit over what it is building. */}
-        {phone && !features.length && !aiPreview && !sketching && !draft && !planePick && !readOnly && (
+        {phone && !simple && !features.length && !aiPreview && !sketching && !draft && !planePick && !readOnly && (
           <PhoneStart
             onSketch={(pl) => void createSketchOnPlane(`plane:${pl}`)}
             onImport={() => void runCommand("feature.import")}
@@ -4221,7 +4307,8 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
         )}
         {/* A phone keeps it only as the picking prompt, above the bottom-docked dialog; the filter is in the long-press menu. */}
         {!sketching && !replay.active && (draft ? !!activeField : !phone && features.length > 0) && <FilterIsland filter={filter} onChange={setFilter} picking={pickingInfo} bottom={phone || dialogDocked ? insets?.bottom : undefined} />}
-        {miniAt && miniItems.length > 0 && (
+        {simpleDesign.overlay}
+        {!simple && miniAt && miniItems.length > 0 && (
           <MiniToolbar
             at={miniAt}
             items={miniItems}

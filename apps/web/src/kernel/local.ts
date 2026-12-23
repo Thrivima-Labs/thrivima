@@ -18,6 +18,8 @@ export function loadLocalKernel(): Promise<void> {
     .then(() => {
       loaded = true;
     });
+  // Lost on the way: the next one who needs it asks again.
+  ready.catch(() => (ready = null));
   return ready;
 }
 

@@ -13,17 +13,22 @@
  * is never animated; only the overlay fades in.
  *
  * Phones (mobile pass): an open dock is a BottomSheet (drag handle, peek,
- * half and full) instead of a side frame, and a collapsible dock's rail
- * floats over the canvas's top-left corner. Phones and tablets show one
- * overlaid dock at a time: opening one closes the others (sheets.ts).
+ * half and full) instead of a side frame, and a collapsible dock's rail is a
+ * pill with its word over the canvas's top corner; its sheet has that word as
+ * its title, and a Close at the right. Phones and tablets show one overlaid
+ * dock at a time: opening one closes the others (sheets.ts).
  */
-import { PanelLeftOpen, PanelRightOpen } from "lucide-react";
+import { phrase } from "../../i18n";
+import { ListTree, PanelLeftOpen, PanelRightOpen, X } from "lucide-react";
 import { type CSSProperties, forwardRef, type KeyboardEvent, type PointerEvent, type ReactNode, useContext, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { DockStack, DockTopContext } from "./DockTop";
 import { BottomSheet, openingSnap, type SheetSnap } from "../components/BottomSheet";
+import { Button } from "../components/Button";
 import { IconButton } from "../components/IconButton";
+import { useBackCloses } from "../../shell/phone/back";
+import type { IconComponent } from "../icons/types";
 import { usePersistentState } from "../lib/persist";
-import { useCompact, useMediaQuery, usePhone } from "../lib/media";
+import { PHONE_LANDSCAPE_QUERY, useCompact, useMediaQuery, usePhone } from "../lib/media";
 import { clampWidth, DOCK_SIZES, type DockSide, dragWidth, keyResize, PUSH_BREAKPOINT } from "./resize";
 import { announceSheet, onOtherSheet } from "./sheets";
 import { useScreenLayout } from "../layout/screenLayout";
@@ -52,6 +57,11 @@ export interface ResizableDockProps {
   onCollapsedChange?: (collapsed: boolean) => void;
   /** Extra rail content under the expand button while collapsed (icons for the panel's sections). */
   rail?: ReactNode;
+  /** Phones, a collapsible dock: the word on its pill and the title of its sheet ("Steps"). Without it, the label. */
+  phoneLabel?: string;
+  phoneIcon?: IconComponent;
+  /** Phones: what stands between the sheet's title and its Close. */
+  phoneActions?: ReactNode;
   /** Esc inside an overlay dock; collapsible overlays collapse by default. */
   onEscape?: () => void;
   /**
@@ -87,6 +97,9 @@ export const ResizableDock = /* @__PURE__ */ forwardRef<ResizableDockHandle, Res
   defaultCollapsed = false,
   onCollapsedChange,
   rail,
+  phoneLabel = label,
+  phoneIcon = ListTree,
+  phoneActions,
   onEscape,
   onSheetDismiss,
   className,
@@ -117,6 +130,9 @@ export const ResizableDock = /* @__PURE__ */ forwardRef<ResizableDockHandle, Res
   const compact = useCompact();
   const sheet = phone && overlay;
   const [snap, setSnap] = useState<SheetSnap>(openingSnap);
+  // A phone that is turned gets the height that suits its new side, not the one it was opened with.
+  const sideways = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  useEffect(() => setSnap(openingSnap()), [sideways]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -166,6 +182,13 @@ export const ResizableDock = /* @__PURE__ */ forwardRef<ResizableDockHandle, Res
     if (collapsedProp === undefined) setStoredCollapsed(next);
     onCollapsedChange?.(next);
   };
+
+  // A phone's sheet covers the model like a page does, so Back puts it away before it leaves the design.
+  const closeSheet = () => {
+    if (collapsible) setCollapsed(true, null);
+    else (onSheetDismiss ?? onEscape)?.();
+  };
+  useBackCloses(sheet && !collapsed && (collapsible || !!(onSheetDismiss ?? onEscape)), closeSheet);
 
   useImperativeHandle(ref, () => ({
     toggle: () => setCollapsed(!collapsed, null),
@@ -259,16 +282,22 @@ export const ResizableDock = /* @__PURE__ */ forwardRef<ResizableDockHandle, Res
     >
       {showRail && (
         <div className="ui-dock-rail-slot">
-          <IconButton
-            ref={expandRef}
-            label={`Show ${label}`}
-            icon={ExpandIcon}
-            size={32}
-            tooltipSide={side === "left" ? "right" : "left"}
-            aria-expanded={!collapsed}
-            aria-controls={collapsed ? undefined : frameId}
-            onClick={() => setCollapsed(!collapsed, collapsed ? "frame" : null)}
-          />
+          {sheet ? (
+            <Button ref={expandRef} variant="ghost" icon={phoneIcon} className="ui-dock-pill" aria-expanded={!collapsed} aria-controls={collapsed ? undefined : frameId} onClick={() => setCollapsed(!collapsed, collapsed ? "frame" : null)}>
+              {phoneLabel}
+            </Button>
+          ) : (
+            <IconButton
+              ref={expandRef}
+              label={`Show ${label}`}
+              icon={ExpandIcon}
+              size={32}
+              tooltipSide={side === "left" ? "right" : "left"}
+              aria-expanded={!collapsed}
+              aria-controls={collapsed ? undefined : frameId}
+              onClick={() => setCollapsed(!collapsed, collapsed ? "frame" : null)}
+            />
+          )}
           {rail}
         </div>
       )}
@@ -280,11 +309,15 @@ export const ResizableDock = /* @__PURE__ */ forwardRef<ResizableDockHandle, Res
           className="ui-dock-sheet"
           snap={snap}
           onSnapChange={setSnap}
-          onDismiss={() => {
-            if (collapsible) setCollapsed(true, null);
-            else (onSheetDismiss ?? onEscape)?.();
-          }}
+          onDismiss={closeSheet}
         >
+          {collapsible && (
+            <div className="ui-dock-sheet-head">
+              <h2>{phrase(phoneLabel)}</h2>
+              {phoneActions}
+              <IconButton label="Close" icon={X} onClick={() => setCollapsed(true, "expand")} />
+            </div>
+          )}
           <div className="ui-dock-body">{body}</div>
         </BottomSheet>
       )}

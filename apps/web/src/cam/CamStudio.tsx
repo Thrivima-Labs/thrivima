@@ -45,7 +45,7 @@ import { stepSimPlayback } from "./simPlayback";
 import { toRegenView } from "../tabs/manufacture/load";
 import { readTabState } from "../tabs/scad/tabState";
 import { setupSheetHtml } from "./setupSheet";
-import { publishVerdictBand, type VerdictCell } from "../shell/verdictBand";
+import { publishVerdictBand, type VerdictCell } from "../shell/verdictBandState";
 import { useAgentSurfacePanel } from "../ai/AssistantPanel";
 import { camSurface, type CamSurfaceHost } from "../ai/agent/cam/surface";
 import { VoiceLauncher } from "../ai/voice/VoiceLauncher";
@@ -1125,7 +1125,7 @@ export function CamStudio({ session, tabId, theme, navPreset, mode, docId, branc
       className="cam-studio"
       toolbar={<Toolbar aria-label={phrase("Manufacture tools")} persistKey="cam" groups={groups} />}
       left={
-        <ResizableDock side="left" label="Setups and operations" persistKey="cam.left" collapsible defaultWidth={288} minWidth={220}>
+        <ResizableDock side="left" label="Setups and operations" phoneLabel="Setups" persistKey="cam.left" collapsible defaultWidth={288} minWidth={220}>
           <Panel title={phrase("Setups")} count={setups.length} grow className="cam-browser"
             actions={<IconButton icon={Plus} size={24} label="New setup" {...offWhen(roReason ?? (draft ? "Finish the open dialog first" : null))} onClick={newSetup} />}>
             {setups.length ? tree : (

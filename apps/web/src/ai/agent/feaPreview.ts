@@ -30,7 +30,7 @@ import {
   type FeaPreviewSet,
 } from "../../partstudio/analysis/feaStore";
 import { recordLocalFeaRun } from "../../partstudio/analysis/feaHistory";
-import { modelKeyOf } from "../../shell/verdictBand";
+import { modelKeyOf } from "../../shell/verdictBandState";
 
 const SHORT_LABEL: Record<FeaFieldName, string> = {
   safety_factor: "Safety factor",

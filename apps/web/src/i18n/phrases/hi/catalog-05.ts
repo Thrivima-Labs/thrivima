@@ -156,5 +156,14 @@ const part: Record<string, string> = {
   // Top-down design: Remove parts.
   "Remove parts": "पार्ट हटाएँ",
   "Drop parts from this point in the tree, such as scaffold geometry you derived and used.": "ट्री के इस बिंदु से पार्ट हटाएँ, जैसे स्कैफ़ोल्ड ज्यामिति जिसे आपने डिराइव करके इस्तेमाल किया।",
+  // GraphiScript: where the script's origin sits.
+  "Flip normal": "नॉर्मल पलटें",
+  "Offset X": "ऑफ़सेट X",
+  "Offset Y": "ऑफ़सेट Y",
+  "Offset Z": "ऑफ़सेट Z",
+  "Optional axis or sketch point setting the origin on the placement plane.": "वैकल्पिक अक्ष या स्केच बिंदु, जो प्लेसमेंट प्लेन पर ओरिजिन तय करता है.",
+  "Optional planar face or plane for the script's XY plane.": "स्क्रिप्ट के XY प्लेन के लिए वैकल्पिक सपाट फ़ेस या प्लेन.",
+  "Origin axis / point": "ओरिजिन अक्ष / बिंदु",
+  "Placement plane": "प्लेसमेंट प्लेन",
 };
 export default part;

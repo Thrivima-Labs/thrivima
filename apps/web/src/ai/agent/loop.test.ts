@@ -8,6 +8,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { ApiError } from "../../api/http";
+import { madeSomething } from "./delivered";
 import { diagnoseNoChange, runAgent } from "./loop";
 import { textOf, type LlmMessage } from "./llm";
 import { blankDoc, fakeStudio, loadWasm, TAB } from "./fakeStudio";
@@ -286,12 +287,124 @@ describe("verification, rollback and safety", () => {
     expect(studio.session.history()).toHaveLength(1);
   });
 
+  describe("a long job on the simple view, stopped at its price part by part", () => {
+    const quote = () => new ApiError(402, "This is a bigger job.", { error: { details: { kind: "quote", tier: "guest", coins: 5 } } });
+    const LOOK: ScriptTurn = { calls: [{ name: "list_features" }] };
+    const POCKET: ScriptTurn = { calls: [{ name: "create_sketch", args: { plane: "plane:top", name: "Pocket sketch", entities: [{ type: "rectangle", id: "p", center: [0, 0], width: 8, height: 6, fixed: true }] } }] };
+    const EXTRUDE: ScriptTurn = { calls: [{ name: "add_extrude", args: { profiles: ["region:Plate sketch"], depth: 10, name: "Plate" } }] };
+    /** `turns`, and then its coins are used up. */
+    const part = (studio: ReturnType<typeof fakeStudio>, turns: ScriptTurn[], plain = true) => {
+      const model = scriptedModel(turns);
+      let n = 0;
+      return runAgent({ host: studio.host, history: [], prompt: "a long job", plain, model: async (r) => (n++ < turns.length ? model(r) : Promise.reject(quote())) });
+    };
+
+    it("keeps lines as a start, which are nothing made yet, and the next part goes on from them", async () => {
+      const studio = fakeStudio();
+      const first = await part(studio, [LOOK, PLATE[0]]);
+      expect(first).toMatchObject({ limit: { kind: "quote" }, outline: true });
+      expect(first.rolledBack).toBeUndefined();
+      expect([!!first.changes, madeSomething(first)]).toEqual([true, false]);
+      expect(studio.features().map((f) => f.name)).toEqual(["Plate sketch"]);
+      const second = await part(studio, [LOOK, EXTRUDE]);
+      expect(second.outline).toBeUndefined();
+      expect(madeSomething(second)).toBe(true);
+      expect(studio.features().map((f) => f.kind)).toEqual(["sketch", "extrude"]);
+      // Another outline on a design that is there changes nothing anyone sees, and is kept all the same.
+      const third = await part(studio, [LOOK, POCKET]);
+      expect([third.outline, madeSomething(third)]).toEqual([true, false]);
+      expect(studio.features()).toHaveLength(3);
+      // An old outline made another size is a change to the shape.
+      expect((await part(studio, [{ calls: [{ name: "edit_sketch", args: { sketch: "Plate sketch", set_dimensions: [{ name: "plate.width", value: 80 }] } }] }])).outline).toBeUndefined();
+    });
+
+    it("has nothing to keep when it only looked, so the refusal is all there is", async () => {
+      const studio = fakeStudio();
+      await expect(part(studio, [LOOK])).rejects.toThrow("bigger job");
+      expect(studio.features()).toEqual([]);
+    });
+
+    it("is work like any other in the expert view", async () => {
+      const out = await part(fakeStudio(), [LOOK, PLATE[0]], false);
+      expect([out.outline, madeSomething(out)]).toEqual([undefined, true]);
+    });
+  });
+
+  it("leaves the earlier chat out and asks once more when it got too long, on the simple view only", async () => {
+    const tooLong = () => new ApiError(402, "This chat has become too long to go on. Start a new one.", { error: { details: { kind: "too_long", tier: "free" } } });
+    const history = [
+      { role: "user" as const, content: "x".repeat(50_000) },
+      { role: "assistant" as const, content: "Done." },
+      { role: "user" as const, content: `Thicker? ${"y".repeat(50_000)}` },
+      { role: "assistant" as const, content: "How thick should it be?" },
+    ];
+    const asked: { roles: string[]; id?: string; said: string }[] = [];
+    const go = (plain: boolean, refusals: number, h: typeof history = history) => {
+      asked.length = 0;
+      const studio = fakeStudio();
+      const scripted = scriptedModel([...PLATE, { say: "Here is your plate." }]);
+      const out = runAgent({
+        host: studio.host, history: h, prompt: "10 mm", plain,
+        model: async (req) => {
+          asked.push({ roles: req.messages.map((m) => m.role), id: req.requestId, said: textOf(req.messages.at(-1)!.content) });
+          if (asked.length <= refusals) throw tooLong();
+          return scripted(req);
+        },
+      });
+      return { studio, out };
+    };
+    const once = go(true, 1);
+    expect((await once.out).changes).not.toBeNull();
+    expect(once.studio.features().map((f) => f.kind)).toEqual(["sketch", "extrude"]);
+    // The question stays for the answer to make sense; it is one request, paid once; and the design goes along again.
+    expect(asked[0].roles).toEqual(["system", "user", "assistant", "user", "assistant", "user"]);
+    expect(asked[1].roles).toEqual(["system", "user", "assistant", "user"]);
+    expect(new Set(asked.map((a) => a.id)).size).toBe(1);
+    expect(asked[1].said).toBe(asked[0].said);
+    // Refused again: once is enough.
+    await expect(go(true, 9).out).rejects.toThrow("too long");
+    expect(asked).toHaveLength(2);
+    // Nothing to leave out, so nothing to ask again.
+    await expect(go(true, 9, []).out).rejects.toThrow("too long");
+    expect(asked).toHaveLength(1);
+    // The expert view says so, and leaves it to the person.
+    await expect(go(false, 9).out).rejects.toThrow("too long");
+    expect(asked).toHaveLength(1);
+  });
+
   it("a model failure before anything was built still reports the error", async () => {
     const studio = fakeStudio();
     await expect(
       runAgent({ host: studio.host, history: [], prompt: "plate", model: async () => { throw new Error("offline"); } }),
     ).rejects.toThrow("offline");
     expect(studio.session.history()).toHaveLength(0);
+  });
+
+  it("counts a lone sketch as nothing made for someone who does not draw in CAD, however the request ends", async () => {
+    const lines = PLATE.slice(0, 1);
+    const broken = (o: ScriptTurn[]) => {
+      const scripted = scriptedModel(o);
+      let n = 0;
+      return ((req) => (n++ < o.length ? scripted(req) : Promise.reject(new ApiError(502, "The model host ended the answer early.")))) as typeof scripted;
+    };
+    // Cut off after it: a failure like any other, not "started but not finished".
+    const cut = fakeStudio();
+    await expect(runAgent({ host: cut.host, model: broken(lines), history: [], prompt: "a plate", plain: true })).rejects.toThrow("ended the answer early");
+    expect(cut.features()).toEqual([]);
+    // Taken for done by the model itself.
+    const done = fakeStudio();
+    expect(await run(done, [...lines, { say: "Here is your plate." }], "a plate", { plain: true })).toMatchObject({ changes: null, rolledBack: "Nothing with a shape was made." });
+    expect(done.features()).toEqual([]);
+    // It drew, and then had to ask: the question stands, and nothing failed.
+    const asks = await run(fakeStudio(), [...lines, { say: "How thick should it be?" }], "a plate", { plain: true });
+    expect([asks.changes, asks.rolledBack, asks.reply]).toEqual([null, undefined, "How thick should it be?"]);
+    // With a shape it is work, and is kept.
+    const solid = fakeStudio();
+    const kept = await runAgent({ host: solid.host, model: broken(PLATE), history: [], prompt: "a plate", plain: true });
+    expect([!!kept.changes, kept.stoppedByLimit, solid.features().length]).toEqual([true, true, 2]);
+    // And in the expert view a sketch is one of the things to ask for.
+    const expert = fakeStudio();
+    expect((await run(expert, [...lines, { say: "Sketched." }])).changes).not.toBeNull();
   });
 
   it("Stop keeps the steps that finished, at once, as one undo step", async () => {

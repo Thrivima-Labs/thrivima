@@ -150,15 +150,35 @@ pub(super) async fn regenerate_branch(
     br: &Branch,
     req: PublicRegenReq,
 ) -> ApiResult<Json<Value>> {
+    allow_rebuild(st, ip).await?;
+    let (_, doc, doc_hash) = st.hub.head_shared(id, &br.id).await?;
+    // The branch's slot: a viewer reuses what its editors' rebuilds left in the cache.
+    regenerate_doc(st, doc, Some(doc_hash), &br.id, req).await
+}
+
+/// Count one public rebuild against `ip`. Its own step, so that a refused request
+/// costs nothing: call it before loading the state to rebuild.
+pub async fn allow_rebuild(st: &AppState, ip: &str) -> ApiResult<()> {
     RateLimiter::new(
         st.state.clone(),
         "public.regen",
         Limit::new(LIMIT.0, LIMIT.1),
     )
     .check(ip)
-    .await?;
-    let (_, doc, doc_hash) = st.hub.head_shared(id, &br.id).await?;
-    let _slot = tokio::time::timeout(Duration::from_secs(60), slots().acquire())
+    .await
+}
+
+/// Rebuild a tab of a given document state for someone who may only view it.
+/// Callers ask [`allow_rebuild`] first. `slot` names the regeneration cache's slot.
+/// Links to other documents are not followed: they may be private.
+pub async fn regenerate_doc(
+    st: &AppState,
+    doc: std::sync::Arc<gc_core::Document>,
+    doc_hash: Option<String>,
+    slot: &str,
+    req: PublicRegenReq,
+) -> ApiResult<Json<Value>> {
+    let _permit = tokio::time::timeout(Duration::from_secs(60), slots().acquire())
         .await
         .map_err(|_| ApiError::TooManyRequests {
             retry_after_secs: 5,
@@ -172,11 +192,10 @@ pub(super) async fn regenerate_branch(
             None,
             req.configuration.as_deref(),
             gc_features::regen::Sources::new(),
-            // The branch's slot: a viewer reuses what its editors' rebuilds left in the cache.
             crate::geometry::RegenOptions {
-                branch: Some(br.id.clone()),
+                branch: Some(slot.to_string()),
                 known_bodies: Vec::new(),
-                doc_hash: Some(doc_hash),
+                doc_hash,
                 time_limit: Some(Duration::from_secs(PUBLIC_REBUILD_SECS)),
                 ..Default::default()
             },

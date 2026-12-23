@@ -12,16 +12,15 @@
  * resize the canvas (plan §2.1).
  */
 import { phrase } from "../i18n";
-import { Lightbulb, MoreHorizontal, Sparkles, X } from "lucide-react";
+import { Lightbulb, MessageCircle, MoreHorizontal, Sparkles, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { Button, disabledOf, IconButton, Kbd, Segmented, Tooltip, type MenuActionItem } from "../ui";
+import { Button, disabledOf, IconButton, Kbd, Segmented, Tooltip, usePhone, type MenuActionItem } from "../ui";
 import { Sketch } from "../ui/icons/cad/core";
 import type { IconComponent } from "../ui/icons/types";
 import type { OverlayContext } from "../viewport/types";
 import { FILTERS, type SelectionFilter } from "./commands";
 import { dragDelta, snapSigned, snapValue } from "./dragValue";
 import type { ValueLabel } from "./previewLabels";
-import { why } from "./disabled";
 
 // ------------------------------------------------------------------ value labels
 
@@ -179,7 +178,10 @@ export function FilterIsland({ filter, onChange, picking, bottom }: {
 
 // ------------------------------------------------------------------ selection mini-toolbar
 
-/** Suggested actions next to a fresh selection (UX-C); "More" opens the full context menu. */
+/**
+ * Suggested actions next to a fresh selection (UX-C); "More" opens the full context menu. On a phone they stand in a
+ * row under Steps and View, in words: beside the pick they covered it, and icons there have no tooltip.
+ */
 export function MiniToolbar({ at, items, onMore, onDismiss, onAsk }: {
   /** Canvas-relative CSS px of the pick that made the selection. */
   at: { x: number; y: number };
@@ -189,9 +191,11 @@ export function MiniToolbar({ at, items, onMore, onDismiss, onAsk }: {
   /** Phones: the chat is how most work starts, so the selection can go straight into it. */
   onAsk?(): void;
 }) {
+  const phone = usePhone();
   const ref = useRef<HTMLDivElement>(null);
   // Above-right of the pick, kept inside the canvas.
   useLayoutEffect(() => {
+    if (phone) return;
     const el = ref.current;
     const box = el?.parentElement?.getBoundingClientRect();
     if (!el || !box) return;
@@ -202,6 +206,27 @@ export function MiniToolbar({ at, items, onMore, onDismiss, onAsk }: {
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   });
   if (!items.length) return null;
+  if (phone)
+    return (
+      <div className="ps-phone-row" role="toolbar" aria-label={phrase("Suggested actions")}>
+        {/* The words scroll; the way to everything else stands still beside them. */}
+        <div className="ps-phone-words">
+          {items.slice(0, 3).map((it) => (
+            <Button key={it.id ?? it.label} variant="subtle" icon={it.icon} onClick={() => it.onSelect()}>{it.label}</Button>
+          ))}
+          {onAsk && <Button variant="subtle" icon={MessageCircle} onClick={onAsk}>Ask about this</Button>}
+        </div>
+        <IconButton
+          variant="subtle"
+          icon={MoreHorizontal}
+          label="More actions"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            onMore({ x: r.left, y: r.bottom + 4 });
+          }}
+        />
+      </div>
+    );
   return (
     <div ref={ref} className="ps-island ps-mini" role="toolbar" aria-label={phrase("Suggested actions")}>
       {items.map((it) => (
@@ -319,17 +344,17 @@ export function StartCard({ local, readOnly, onSketch, onDismiss, docked }: { lo
 }
 
 /**
- * A phone's empty Component: one row under the canvas's top corners instead
- * of the card, since the chat's example prompts are the main way in there.
+ * A phone's empty Component: one row under the canvas's top corners instead of the card, since the chat's example
+ * prompts are the main way in there. Import is in it only where it can be used; Tools has it with its reason.
  */
 export function PhoneStart({ onSketch, onImport, importReason }: { onSketch(plane: "top" | "front" | "right"): void; onImport(): void; importReason: string | null }) {
   return (
-    <div className="ps-island ps-phone-start" role="group" aria-label={phrase("Start your part")}>
-      <span className="ps-phone-start-lead">{phrase("Start:")}</span>
-      <Button size="sm" variant="ghost" onClick={() => onSketch("top")}>{phrase("Sketch on Top")}</Button>
-      <Button size="sm" variant="ghost" onClick={() => onSketch("front")}>{phrase("Front")}</Button>
-      <Button size="sm" variant="ghost" onClick={() => onSketch("right")}>{phrase("Right")}</Button>
-      <Button size="sm" variant="ghost" onClick={onImport} {...why(importReason)}>{phrase("Import")}</Button>
+    <div className="ps-phone-row ps-phone-start" role="group" aria-label={phrase("Start your part")}>
+      <span className="ps-phone-start-lead">{phrase("Sketch on")}</span>
+      <Button variant="subtle" aria-label={phrase("Sketch on Top")} onClick={() => onSketch("top")}>Top</Button>
+      <Button variant="subtle" aria-label={phrase("Sketch on Front")} onClick={() => onSketch("front")}>Front</Button>
+      <Button variant="subtle" aria-label={phrase("Sketch on Right")} onClick={() => onSketch("right")}>Right</Button>
+      {!importReason && <Button variant="subtle" onClick={onImport}>Import</Button>}
     </div>
   );
 }

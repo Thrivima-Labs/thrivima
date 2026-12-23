@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useMediaQuery } from "../ui/lib/media";
+import { useMediaQuery, usePhone } from "../ui/lib/media";
 import { NAV_PRESETS, type NavPreset } from "../viewport/navPresets";
 
 export type Theme = "dark" | "light";
@@ -12,8 +12,8 @@ export type ThemePreference = Theme | "system" | Palette;
 
 /**
  * Preferences live in localStorage as JSON under `graphicad.pref.<name>`.
- * index.html reads the theme key before any JS runs, so the first paint is
- * already themed, and the visual harness writes it: keep the key and its
+ * index.html reads the theme keys before any JS runs, so the first paint is
+ * already themed, and the visual harness writes them: keep the keys and their
  * values ("dark", "light", "system", and the palette names) as they are.
  */
 export const prefKey = (name: string) => `graphicad.pref.${name}`;
@@ -57,6 +57,16 @@ export function readAmbientOcclusionPref(): boolean {
   return read("ao", true, isBool);
 }
 
+/**
+ * The theme this person chose, or null: then a phone shows its own setting, which is what every other app on it does and
+ * what can be read in the sun, and a computer shows Graphite. The app used to store Graphite for everyone, chosen or
+ * not, so "dark" counts only with the mark beside it. index.html decides the same before the first paint.
+ */
+export function chosenTheme(): ThemePreference | null {
+  const v = read<ThemePreference | null>("theme", null, isThemePreference);
+  return v === "dark" && !read("themeChosen", false, isBool) ? null : v;
+}
+
 export interface AppPrefs {
   /** The theme on screen: the preference, with System resolved; a tinted theme is "light". */
   theme: Theme;
@@ -77,7 +87,9 @@ export interface AppPrefs {
 }
 
 export function usePrefs(): AppPrefs {
-  const [themePreference, setThemePreference] = useState<ThemePreference>(() => read("theme", "dark", isThemePreference));
+  const [chosen, setThemePreference] = useState(chosenTheme);
+  const phone = usePhone();
+  const themePreference: ThemePreference = chosen ?? (phone ? "system" : "dark");
   const [navPreset, setNavPreset] = useState<NavPreset>(() => read("nav", "graphicad", isNavPreset));
   const [units, setUnits] = useState<Units>(readUnitsPref);
   const [ambientOcclusion, setAmbientOcclusion] = useState<boolean>(readAmbientOcclusionPref);
@@ -91,7 +103,11 @@ export function usePrefs(): AppPrefs {
     if (palette) root.dataset.palette = palette;
     else delete root.dataset.palette;
   }, [theme, palette]);
-  useEffect(() => write("theme", themePreference), [themePreference]);
+  useEffect(() => {
+    if (!chosen) return;
+    write("theme", chosen);
+    write("themeChosen", true);
+  }, [chosen]);
   useEffect(() => write("nav", navPreset), [navPreset]);
   const first = useRef(true);
   useEffect(() => {

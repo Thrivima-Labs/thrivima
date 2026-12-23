@@ -215,6 +215,12 @@ export interface ViewportProps {
   /** Canvas area covered by floating UI, in CSS px. Affects framing only: fit, views and zoom to selection. */
   insets?: { top: number; right: number; bottom: number; left: number };
   showViewControls?: boolean;
+  /** A phone's simple view: no axis lines, no corner triad, and no floor grid while there is nothing standing on it. */
+  plain?: boolean;
+  /** There is nothing to show yet, and words stand in the middle instead: the canvas draws nothing and is not seen. */
+  blank?: boolean;
+  /** The view framed the whole model (Fit, or a double tap on a touch screen). */
+  onFit?(): void;
   pickingEnabled?: boolean;
   onReady?(ctx: OverlayContext): void;
   /** Camera moved (throttled to about 10 Hz); for presence and follow mode. */
@@ -301,7 +307,16 @@ export interface ViewportHandle {
    * "Render PNG": the view as shown, at `scale` × its CSS size (default 2),
    * without the grid, triad, view cube or origin planes; transparent on request.
    */
-  renderImage?(o?: import("./renderImage").RenderImageOptions): Promise<import("./renderImage").RenderedImage>;
+  renderImage?(o?: import("./renderImage").RenderImageOptions & { /** The whole model in the middle of a 4:5 picture, however the view is zoomed or covered. */ whole?: boolean }): Promise<import("./renderImage").RenderedImage>;
+  /**
+   * The first look at a finished model: framed at once, `turn` radians aside, then turned slowly to where the camera
+   * was over `ms`, so it is seen to be solid. Any press stops it. With reduced motion it is framed and stays still.
+   */
+  present?(o: { turn: number; ms: number }): void;
+  /** Where the visible model is on the page, in CSS px; null with nothing to see. */
+  screenBox?(): { left: number; top: number; right: number; bottom: number } | null;
+  /** The picture on the canvas now, as a canvas of its own: to fade out over what replaces it. */
+  snapshot?(): HTMLCanvasElement | null;
   /** Where the camera is: for the assistant's model context (null when unmounted). */
   cameraPose?(): CameraPose | null;
   /**

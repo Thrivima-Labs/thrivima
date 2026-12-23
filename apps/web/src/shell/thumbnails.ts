@@ -6,8 +6,11 @@
  * sessions (including existing documents rendered on-demand server-side).
  */
 import { useEffect, useState } from "react";
+import { busyDocIds, subscribeRuns } from "../ai/agent/runs";
+import type { RegenBody } from "../partstudio/regen";
+import { isSimpleView } from "../ui/layout/simpleView";
 import { getActiveViewport, onViewportModelReady } from "../viewport/active";
-import { captureDue, captureSize, FULL, legacySchedule, SETTLE_MS, type ThumbnailState } from "./thumbnailSchedule";
+import { BLANK_RETRY_MS, captureDue, captureSize, FULL, legacySchedule, SETTLE_MS, type ThumbnailState } from "./thumbnailSchedule";
 
 const DB_NAME = "graphicad-thumbnails";
 const STORE = "thumbs";
@@ -171,6 +174,8 @@ async function fetchServerThumbnail(key: string, serverUrl: string, serverUpdate
       const r = await fetch(serverUrl, { credentials: "include" });
       if (r.status === 204 || r.status === 404) {
         serverEmpty.add(cacheKey);
+        // A card that waited for this can now look further (home/missingPicture.ts).
+        for (const l of [...listeners]) l(key);
         return null;
       }
       if (!r.ok) return null;
@@ -188,6 +193,31 @@ async function fetchServerThumbnail(key: string, serverUrl: string, serverUpdate
   })();
   inflightServerFetch.set(cacheKey, p);
   return p;
+}
+
+/** The server was asked for this document's picture and has none: there is nothing in it, or it could not be drawn just now. */
+export const serverHasNoPicture = (key: string): boolean => [...serverEmpty].some((k) => k.startsWith(`${key}|`));
+
+/** The key a document's picture is kept under: a guest's documents are this browser's own (local/localDocs.ts `newLocalId`). */
+export const thumbnailKeyOf = (docId: string): string => (docId.startsWith("local-") ? `local:${docId}` : docId);
+
+/**
+ * Pictures a design from its finished bodies when no view of it is open: a request that carried on after the design was
+ * left, or a picture that was lost. Returns whether there is one now; never throws.
+ */
+export async function savePictureOf(docId: string, result: { bodies: readonly RegenBody[] }): Promise<boolean> {
+  try {
+    const { pictureOfBodies } = await import("../viewport/bodyPicture");
+    const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    // Twice the size: a phone's renderer draws without smoothing, and the card scales it down.
+    const blob = await pictureOfBodies(result.bodies, { w: FULL.w * 2, h: FULL.h * 2 }, theme);
+    if (!blob) return false;
+    const key = thumbnailKeyOf(docId);
+    await saveThumbnail(key, blob, key === docId ? { upload: { docId, canEdit: true } } : undefined);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -330,24 +360,54 @@ export function useThumbnailCapture(
     sched.dirty = true;
     sched.lastChangeAt = performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let blanks = 0;
+    const running = () => isSimpleView() && busyDocIds().includes(bareId(key));
+    sched.held = running();
+    // A phone's design with no picture at all is owed one as soon as there is something to see.
+    let pictured = true;
+    let seen = false;
+    const owe = () => {
+      if (pictured || !seen || !isSimpleView()) return;
+      sched.owed = true;
+      check();
+    };
+    void loadThumbnail(key).then((blob) => {
+      pictured = !!blob;
+      if (current) owe();
+    });
+
+    /** Draws it now and keeps it. The change counts as pictured only when nothing has changed since. */
+    const shoot = (scheduled: boolean): Promise<Blob | null> => {
+      const changeAt = sched.lastChangeAt;
+      const t0 = performance.now();
+      const pending = captureActiveThumbnail(isSimpleView() ? FULL : captureSize(sched.cost));
+      const t1 = performance.now();
+      return pending.then((blob) => {
+        // A try that found nothing is no picture: were it to count as one, a design made right after it was opened
+        // would wait 20 s or more for its first, and by then its maker has left.
+        if (!blob) return null;
+        if (scheduled) {
+          sched.cost = t1 - t0;
+          sched.lastAt = t1;
+        }
+        if (sched.lastChangeAt === changeAt) {
+          sched.dirty = false;
+          sched.owed = false;
+        }
+        pictured = true;
+        void saveThumbnail(key, blob, { upload: uploadTarget });
+        return blob;
+      });
+    };
 
     const runCapture = () => {
       if (!current) return;
-      const t0 = performance.now();
-      const pending = captureActiveThumbnail(captureSize(sched.cost));
-      sched.cost = performance.now() - t0;
-      sched.lastAt = performance.now();
-      void pending.then((blob) => {
-        if (blob) {
-          // Got a real non-blank picture: only re-capture on further edits/geometry updates.
-          sched.dirty = false;
-          void saveThumbnail(key, blob, { upload: uploadTarget });
-        } else if (current && performance.now() - opened[key] < 45_000) {
-          // Model was still empty/loading: retry once geometry settles.
-          sched.dirty = true;
-          clearTimeout(timer);
-          timer = setTimeout(check, 2500);
-        }
+      void shoot(true).then((blob) => {
+        if (blob || !current || performance.now() - opened[key] >= 45_000) return;
+        // The model was still empty or loading: again once its geometry settles (onModelReady), or in a while.
+        sched.dirty = true;
+        clearTimeout(timer);
+        timer = setTimeout(check, BLANK_RETRY_MS * 2 ** Math.min(blanks++, 4));
       });
     };
 
@@ -362,6 +422,8 @@ export function useThumbnailCapture(
         return;
       }
       if (document.visibilityState !== "visible") return;
+      // Owed: whoever made it may be gone before the browser is idle.
+      if (sched.owed) return runCapture();
       idle(() => {
         if (!current || !captureDue(sched, performance.now()).due) return check();
         runCapture();
@@ -372,30 +434,44 @@ export function useThumbnailCapture(
       if (!current) return;
       sched.dirty = true;
       sched.lastChangeAt = performance.now();
+      seen = true;
       clearTimeout(timer);
       timer = setTimeout(check, SETTLE_MS);
+      owe();
+    };
+    // The request that was making it has ended: what is there now is what the person gets.
+    const onRuns = () => {
+      const held = running();
+      if (held === sched.held) return;
+      sched.held = held;
+      if (held) return;
+      sched.dirty = true;
+      sched.owed = true;
+      sched.lastChangeAt = performance.now();
+      check();
     };
 
     timer = setTimeout(check, SETTLE_MS);
-    const onShow = () => document.visibilityState === "visible" && check();
+    const last = () => {
+      if (sched.dirty && !sched.held && getActiveViewport()) void shoot(false);
+    };
+    const onShow = () => {
+      if (document.visibilityState === "visible") check();
+      // A phone puts the page away and may never bring it back: this is the last chance.
+      else if (isSimpleView()) last();
+    };
     document.addEventListener("visibilitychange", onShow);
     const unsubModelReady = onViewportModelReady(onModelReady);
+    const unsubRuns = subscribeRuns(onRuns);
 
     return () => {
       // Best-effort capture before leaving the document/tab if edits haven't been pictured yet.
-      if (sched.dirty && document.visibilityState === "visible" && getActiveViewport()) {
-        const snap = captureActiveThumbnail(captureSize(sched.cost));
-        void snap.then((blob) => {
-          if (blob) {
-            sched.dirty = false;
-            void saveThumbnail(key, blob, { upload: uploadTarget });
-          }
-        });
-      }
+      if (document.visibilityState === "visible") last();
       current = false;
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onShow);
       unsubModelReady();
+      unsubRuns();
     };
   }, [key, version, tabId, uploadDocId, uploadBranch, uploadCanEdit]);
 }

@@ -1,0 +1,11 @@
+/* The key ring tag's "Your name" (NameBox.tsx): a line to write on and its button side by side, one under the other where the words are long. */
+.ex-name { margin-top: 10px; }
+/* The card is no button here, only what is in it. */
+.ai-card.is-said:has(.ex-name) { cursor: auto; -webkit-tap-highlight-color: transparent; }
+.ex-name-row { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 16 px: an iPhone zooms the page in on anything smaller. */
+.ex-name input { flex: 1 1 144px; min-width: 0; height: 48px; padding: 0 16px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--bg-input); color: var(--text); font: inherit; font-size: 16px; }
+.ex-name input::placeholder { color: var(--text-secondary); opacity: 1; }
+.ex-name input:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.ai-agent.is-simple .ex-name .ai-card-act { flex: 1 0 auto; width: auto; max-width: 100%; }
+.ai-card .ex-name-why { margin-top: 8px; color: var(--text-secondary); font-size: 14px; line-height: 20px; }

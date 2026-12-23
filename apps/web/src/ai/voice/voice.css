@@ -39,6 +39,22 @@
 .ai-voice-heard { display: flex; align-items: baseline; gap: var(--sp-1); color: var(--text-secondary); }
 .ai-voice-heard > svg { flex: none; }
 .ai-voice-said { color: var(--text); }
+/* The photo sent in the request in progress: small, so the words beside it stay readable. */
+.ai-voice-photo { flex: none; align-self: center; width: 32px; height: 32px; object-fit: cover; border-radius: 4px; border: 1px solid var(--border-subtle); }
+
+/* A photo for Gemini (photo.ts): a chip above the box before it is sent, then a picture in the user's bubble. */
+.ai-photo-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+.ai-photo-chip > img { flex: none; width: 48px; height: 48px; object-fit: cover; border-radius: 6px; }
+.ai-photo-chip-name { flex: 1; min-width: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.ai-msg-photo { display: block; max-width: min(100%, 220px); max-height: 220px; border-radius: 8px; object-fit: cover; }
 
 @media (prefers-reduced-motion: reduce) {
   .ai-voice-meter-fill { transition: none; }

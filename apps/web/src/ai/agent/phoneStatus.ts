@@ -3,6 +3,8 @@
  * the screen so the model stays in view, and this one line above it says what the Assistant is doing, what it did,
  * or what it needs. Derived from the conversation and the running request alone; no React here, so vitest covers it.
  */
+import { phrase } from "../../i18n";
+import { refusalText } from "../limitWords";
 import type { ChatEntry } from "./conversation";
 import type { LiveRun } from "./runs";
 
@@ -92,6 +94,10 @@ export function needsSheet(e: ChatEntry): boolean {
 export interface Seen {
   dismissed?: string;
   opened?: string;
+  /** What went wrong and was closed by hand (simpleTalk.ts). */
+  closed?: ReadonlySet<string>;
+  /** The last reply read to its end, in its card or in the open chat (the simple view): a later one puts a dot on Show chat. */
+  read?: string;
 }
 
 // Outside the panel: on a phone it remounts with each element, and a reply that landed while another element was
@@ -101,8 +107,21 @@ const seenByChat = new Map<string, Seen>();
 /** The chat's record; the first time in this page, the reply already there is not news, so it counts as both. */
 export function seenIn(key: string, entries: readonly ChatEntry[]): Seen {
   let s = seenByChat.get(key);
-  if (!s) seenByChat.set(key, (s = { dismissed: entries.at(-1)?.id, opened: entries.at(-1)?.id }));
+  if (!s) seenByChat.set(key, (s = { dismissed: entries.at(-1)?.id, opened: entries.at(-1)?.id, read: entries.at(-1)?.id }));
   return s;
+}
+
+const UNDO_TOLD = "graphicad.undoTold";
+/** Whether to say now that undoing does not give coins back: the first time that a change which cost some is undone here. */
+export function tellUndoOnce(e: Pick<ChatEntry, "coins">): boolean {
+  if (!e.coins?.used || e.coins.refunded) return false;
+  try {
+    if (localStorage.getItem(UNDO_TOLD)) return false;
+    localStorage.setItem(UNDO_TOLD, "1");
+  } catch {
+    /* storage off: said each time */
+  }
+  return true;
 }
 
 /** Whether the chat opens by itself for its last entry: a reply that needs the sheet, once, and not one the person closed. */
@@ -112,6 +131,29 @@ export function opensChat(last: ChatEntry | undefined, seen: Seen): boolean {
 
 /** Each chat's unsent words on a phone: the bar looks the same in every element, so leaving one must not lose them. */
 export const phoneDrafts = new Map<string, string>();
+
+const DRAFT_KEY = "graphicad.phone.draft.";
+/** Signed out (shell/signedOut.ts). */
+export function forgetMemory(): void {
+  phoneDrafts.clear();
+  seenByChat.clear();
+}
+/** The words left in a chat's box before this page was reloaded (a phone drops pages it needs the memory of). */
+export function storedDraft(key: string): string {
+  try {
+    return sessionStorage.getItem(DRAFT_KEY + key) ?? "";
+  } catch {
+    return "";
+  }
+}
+export function storeDraft(key: string, draft: string): void {
+  try {
+    if (draft.trim()) sessionStorage.setItem(DRAFT_KEY + key, draft);
+    else sessionStorage.removeItem(DRAFT_KEY + key);
+  } catch {
+    /* storage off: they last until the reload, as before */
+  }
+}
 
 export type DraftEdit = (draft: string) => string;
 /** Phone panels showing each chat now, by what takes an edit to their box. */
@@ -124,7 +166,10 @@ const draftEditors = new Map<string, Set<(edit: DraftEdit) => void>>();
  * sending panel, when still mounted, applies them itself as well.
  */
 export function editChatDraft(key: string, edit: DraftEdit): void {
-  phoneDrafts.set(key, edit(phoneDrafts.get(key) ?? ""));
+  const draft = edit(phoneDrafts.get(key) ?? storedDraft(key));
+  phoneDrafts.set(key, draft);
+  // No panel may be there to keep it: words given back while the home was in front went with a page the phone dropped.
+  storeDraft(key, draft);
   for (const f of [...(draftEditors.get(key) ?? [])]) f(edit);
 }
 
@@ -158,22 +203,22 @@ export function imeEnter(e: { isComposing: boolean; keyCode: number }): boolean 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function phoneStatus(i: StatusInput): PhoneStatus | null {
-  if (i.live) return { kind: "working", title: liveTitle(i.live) };
-  if (i.waiting) return { kind: "working", title: "Connecting to the model" };
+  if (i.live) return { kind: "working", title: phrase(liveTitle(i.live)) };
+  if (i.waiting) return { kind: "working", title: phrase("Connecting to the model") };
   const last = i.entries.at(-1);
   if (last?.role === "assistant" && last.id !== i.dismissed) {
     const { id } = last;
-    if (last.limit) return { kind: "error", id, text: plainLine(last.limit.message), retry: false };
+    if (last.limit) return { kind: "error", id, text: plainLine(refusalText(last.limit).text), retry: false };
     if (last.error) return { kind: "error", id, text: plainLine(last.error), retry: !!last.retryPrompt };
     const said = plainLine(last.content);
-    if (last.confirm || last.continuePrompt) return { kind: "answer", id, text: said || "The assistant needs your answer", confirm: !!last.confirm, resume: !!last.continuePrompt };
+    if (last.confirm || last.continuePrompt) return { kind: "answer", id, text: said || phrase("The assistant needs your answer"), confirm: !!last.confirm, resume: !!last.continuePrompt };
     const change = last.changes && last.changes.items.length ? sentence(last.changes.title.replace(/^Assistant: /, "")) : "";
-    const text = last.undone ? "Undone" : change || said || plainLine(last.rolledBack ?? "");
+    const text = last.undone ? phrase("Undone") : change || said || plainLine(last.rolledBack ?? "");
     if (text) return { kind: "done", id, text, undo: !!change && !last.undone, undone: !!last.undone };
   }
   if (i.readOnly) return null;
   const chips = !i.entries.length && i.emptyModel ? (i.noKernel ? SKETCH_CHIPS : SOLID_CHIPS) : [];
   const setup = i.model === "none";
   if (!chips.length && !setup) return null;
-  return { kind: "idle", chips, send: !setup, setup, note: chips.length && i.noKernel ? "Solids need a Thrivima server." : null };
+  return { kind: "idle", chips, send: !setup, setup, note: chips.length && i.noKernel ? phrase("Solids need a Thrivima server.") : null };
 }

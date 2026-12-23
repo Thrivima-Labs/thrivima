@@ -389,6 +389,18 @@ export interface CreateDocumentRequest {
   folder?: string;
   /** Default `part_studio` (Component 1 only); `part_studio_scad` adds main.scad. */
   template?: DocumentTemplate;
+  /** A copy of one of the app's own samples. */
+  sample?: boolean;
+  /**
+   * One more tab the document starts with, whole: its initial state, not an edit, so undo does not take it away.
+   * Checked like `create_tab`.
+   */
+  tab?: Tab;
+}
+
+export interface CreateDocumentResponse extends DocDetail {
+  /** The id of the request's `tab`. Missing after a request with one: an older server, which ignored it. */
+  tab?: string;
 }
 
 export interface DocInfo {
@@ -1369,8 +1381,8 @@ export interface AiChatRequest {
   /** Default: `anthropic` for `*.anthropic.com`, else `openai`. */
   dialect?: "openai" | "anthropic";
   max_tokens?: number;
-  /** Anthropic dialect: `output_config.effort`. */
-  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** How hard to think, sent as the host documents it (services/gc-server ai_thinking.rs); left out, the host's default. */
+  effort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
   /** R7-G: the model takes images (default true); otherwise attachments and tool images are described in text. */
   vision?: boolean;
   /** Sent upstream as `anthropic-workspace-id`, for an Anthropic key not scoped to a workspace. Letters, digits, `_` and `-`. */
@@ -1822,7 +1834,68 @@ export interface DxfImport {
 
 // ---------------------------------------------------------------- Platform AI (README "Platform AI")
 
-/** What the browser is told of its AI allowance: percentages, never dollars. */
+export type AiRequestSize = "small" | "medium" | "large";
+
+/** What a request of each size costs at most, in coins (for a guest, exactly). */
+export type AiPrices = Record<AiRequestSize, number>;
+
+/** What someone has to spend on the platform's AI (`GET /ai/allowance`, `GET /ai/coins`). Absent: they have no coins, and nothing is refused for them. */
+export interface AiCoins {
+  /** Can be spent now: the smaller of what is left of the period and of today. */
+  left: number;
+  total: number;
+  period: "month" | "day";
+  period_left: number;
+  resets_at: number;
+  /** Today's share of a month; null without one. */
+  today_left: number | null;
+  today_total: number | null;
+  today_resets_at: number | null;
+  /** A guest: every request costs exactly its price. */
+  fixed: boolean;
+  /** On the caller's default model. */
+  prices: AiPrices & { picture: number; talk: number };
+  /** Guests: what a new account made now has as `left` on its first day (null: its plan has no limit). */
+  signup_total?: number | null;
+  /** Guests: a new account's coins each day (null: its month has no daily share) and in a month (null: no limit), the free plan's where it starts on a trial. */
+  signup_day?: number | null;
+  signup_month?: number | null;
+}
+
+/** One request, as the one who sent it sees it. */
+export interface AiCoinUse {
+  request: string;
+  at: number;
+  size: AiRequestSize;
+  price: number;
+  used: number;
+  refunded: boolean;
+  /** `used` is final, unless another step follows. */
+  settled: boolean;
+}
+
+/** `GET /ai/coins`: the latest 20, newest first; `?request=<id>`: that one. */
+export interface AiCoinsResponse {
+  coins?: AiCoins;
+  recent: AiCoinUse[];
+}
+
+/** `POST /ai/coins/refund {request}`: how many coins came back. */
+export interface AiRefund {
+  request: string;
+  returned: number;
+  coins?: AiCoins;
+}
+
+/** `details` of the 409 when coins do not come back. */
+export interface AiRefundRefusal {
+  reason: "already" | "late" | "daily" | "monthly";
+  /** `daily`: it was others at the same address. */
+  shared?: boolean;
+  resets_at?: number;
+}
+
+/** What the browser is told of its AI allowance: percentages and coins, never dollars. */
 export interface AiAllowance {
   tier: "guest" | "free" | "trial" | "paid";
   metered: boolean;
@@ -1835,6 +1908,9 @@ export interface AiAllowance {
   messages?: { left: number; total: number; resets_at: number };
   talk?: boolean;
   turnstile_site_key?: string | null;
+  coins?: AiCoins;
+  /** Why the next request would be refused, however small: what its 402 would say. Absent: it would start. */
+  refusal?: AiLimitDetails & { message: string };
 }
 
 export interface PlatformModelInfo {
@@ -1846,11 +1922,19 @@ export interface PlatformModelInfo {
   provider_label: string;
   free: boolean;
   default: boolean;
+  /** On this model; absent for people without coins. */
+  prices?: AiPrices;
 }
 
-/** `POST /platform/chat`: the `/ai/chat` shape without a key or base URL. */
+/**
+ * `POST /platform/chat`: the `/ai/chat` shape without a key or base URL. Headers: `x-gc-request` (the message's id: all
+ * its steps carry it and share one price), `x-gc-size` (AiRequestSize) and `x-gc-price` (the coins the person was shown;
+ * a higher price is refused with "quote" first). The answer's `x-gc-quote` is the price. A stream that was cut off ends
+ * with `data: {"error":{"message":…}}`.
+ */
 export interface PlatformChatRequest {
   model: string;
+  /** Text, pictures as `data:image/…` and `gc_attachment` parts. A picture or file by its web address is refused (400). */
   messages: unknown[];
   tools?: unknown[];
   temperature?: number;
@@ -1860,7 +1944,7 @@ export interface PlatformChatRequest {
   turnstile?: string;
 }
 
-export type AiLimitKind = "monthly" | "daily" | "site" | "guest_budget" | "guest_messages" | "guest_talk" | "busy" | "paused" | "model" | "unavailable" | "turnstile";
+export type AiLimitKind = "monthly" | "daily" | "site" | "guest_budget" | "guest_messages" | "guest_talk" | "busy" | "paused" | "model" | "unavailable" | "turnstile" | "coins" | "quote" | "too_long";
 
 /** `details` of a 402 `payment_required` from the platform AI endpoints. */
 export interface AiLimitDetails {
@@ -1869,6 +1953,17 @@ export interface AiLimitDetails {
   resets_at?: number;
   signup?: boolean;
   site_key?: string | null;
+  /** An account could go on with a key of its own. */
+  own_key?: boolean;
+  /** `guest_messages`: it was others at the same address. */
+  shared?: boolean;
+  /** `guest_budget`, `monthly`: the coins ran out before they were all spent, because the person's requests cost more than their price. */
+  early?: boolean;
+  /** `coins`: what the request needs, and what is left. */
+  needed?: number;
+  left?: number;
+  /** `quote`: what carrying on costs, under a new request id. */
+  coins?: number;
 }
 
 // ---------------------------------------------------------------- ElevenLabs voice (api/eleven.rs)

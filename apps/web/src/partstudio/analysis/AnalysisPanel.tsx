@@ -14,7 +14,7 @@ import { f32, u32 } from "../../api/http";
 import { why } from "../disabled";
 import { AnalysisLayer, tokenColor, type CombLine, type OverlayBody, type ProbeHit } from "./analysisLayer";
 import { analysisState, setAnalysisState, type AnalysisMode } from "./state";
-import { modelKeyOf } from "../../shell/verdictBand";
+import { modelKeyOf } from "../../shell/verdictBandState";
 import { saveScreenshot, type AnalysisContext } from "./useAnalysisPanels";
 import "./analysis.css";
 

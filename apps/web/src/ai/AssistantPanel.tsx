@@ -4,7 +4,7 @@
  */
 import { phrase } from "../i18n";
 import { Camera, CircleAlert, Eraser, Gauge, ImagePlus, Mic, Pencil, Settings2, Sparkles } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { requestVoice } from "./voice/launch";
 import { requestAd } from "./ads/adRequest";
 import { clearActiveStudio, setActiveStudio } from "./activeStudio";
@@ -20,6 +20,7 @@ import type { StudioApi } from "./tools";
 import type { AgentSurface } from "./agent/AgentPanel";
 import { usePhoneChat } from "./phoneChat";
 import { COMPACT_QUERY } from "../ui/lib/media";
+import { part, partsHeldUp, watchLine } from "../ui/lib/parts";
 
 const MODEL_ERROR: Parameters<typeof friendlyError>[1] = {
   upstream_error: (info) =>
@@ -30,7 +31,7 @@ const MODEL_ERROR: Parameters<typeof friendlyError>[1] = {
 };
 
 // The agent (validated tools, verified transactions, change cards) loads with the panel, not with the Component.
-const AgentPanel = lazy(() => import("./agent/AgentPanel"));
+const AgentPanel = lazy(part(() => import("./agent/AgentPanel")));
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/[.!?]*$/, (p) => p || ".");
 
@@ -41,11 +42,12 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/[.!?]
  */
 function AssistantLoading() {
   const phone = usePhoneChat();
+  const held = useSyncExternalStore(watchLine, partsHeldUp, () => false);
   if (!phone) return <div className="ai-panel"><p className="ai-thinking"><Spinner size={12} label="Loading the assistant" /></p></div>;
   return (
     <div className="ai-panel" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, height: 64, padding: "8px 10px", boxSizing: "border-box" }}>
       {phone.lead}
-      <textarea className="ui-textarea" rows={1} disabled aria-label={phrase("Message the assistant")} placeholder={phrase("Loading the assistant…")} style={{ flex: 1, height: 48, resize: "none", borderRadius: 24, padding: "12px 16px" }} />
+      <textarea className="ui-textarea" rows={1} disabled aria-label={phrase("Message the assistant")} placeholder={phrase(held ? "Waiting for the internet" : "Loading the assistant…")} style={{ flex: 1, height: 48, resize: "none", borderRadius: 24, padding: "12px 16px" }} />
     </div>
   );
 }

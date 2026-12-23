@@ -1,7 +1,7 @@
 /** Context trimming: what a shortened tool result keeps, and what is never touched. */
 import { describe, expect, it } from "vitest";
 import type { LlmMessage } from "./llm";
-import { compactResult, messagesSize, TRIM_TO, trimMessages } from "./trim";
+import { compactResult, lastExchange, messagesSize, TRIM_TO, trimMessages } from "./trim";
 
 const big = (n: number) => "x".repeat(n);
 
@@ -64,5 +64,22 @@ describe("R7-G: attachments count at their cost", () => {
     trimMessages(messages, 3, 240_000);
     expect(messages.map((m) => m.role)).toEqual(["system", "user"]);
     expect(JSON.stringify(messages[1].content)).toContain('"a2"');
+  });
+
+  it("cuts a chat down to its last question and answer, so a yes still says yes to something", () => {
+    const chat: LlmMessage[] = [
+      { role: "user", content: "a box" },
+      { role: "assistant", content: "Here is your box." },
+      { role: "user", content: [{ type: "text", text: `Without the lid. ${big(9000)}` }, { type: "image_url", image_url: { url: big(9000) } }] },
+      { role: "assistant", content: `${big(9000)} Shall I take the lid away?` },
+    ];
+    const kept = lastExchange(chat);
+    expect(kept.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(kept[0].content).toMatch(/^Without the lid\./);
+    expect(kept[1].content).toMatch(/Shall I take the lid away\?$/);
+    expect(messagesSize(kept)).toBeLessThan(2100);
+    // Nothing answered yet, or nothing at all: nothing to keep, and it would have to open with the user.
+    expect(lastExchange([{ role: "assistant", content: "Hello" }])).toEqual([]);
+    expect(lastExchange([])).toEqual([]);
   });
 });

@@ -37,7 +37,7 @@
   .tour-card { left: calc(8px + env(safe-area-inset-left, 0px)); bottom: calc(var(--ui-chat-clear, 0px) + 8px); z-index: var(--z-dock-overlay); width: calc(100vw - 16px); max-height: calc(100dvh - var(--ui-chat-clear, 0px) - var(--header-h) - env(safe-area-inset-top, 0px) - var(--sp-4)); }
 }
 /* On its side: beside the chat's pill (shell/phone/phone.css), which keeps its Talk in reach. */
-@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
   .tour-card { width: auto; right: calc(min(50vw, 400px) + var(--sp-4) + env(safe-area-inset-right, 0px)); }
 }
 .tour-head { display: flex; align-items: center; gap: 8px; }

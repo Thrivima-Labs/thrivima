@@ -6,7 +6,8 @@
  */
 import { useEffect } from "react";
 
-export type Topic = "comments" | "reviews" | "releases" | "versions" | "branches" | "history" | "share" | "notifications" | "teams";
+/** "notifications": they were all marked read. "notifications-read": the list was looked at, so none is new any more, but it still shows which were. */
+export type Topic = "comments" | "reviews" | "releases" | "versions" | "branches" | "history" | "share" | "notifications" | "notifications-read" | "teams";
 
 const subs = new Map<Topic, Set<() => void>>();
 

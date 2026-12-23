@@ -1,6 +1,6 @@
 /**
  * Minimal open-core fallback for 402 `payment_required` events (e.g. a Desktop
- * or open-core web client connected to https://thrivima.com whose trial ended).
+ * or open-core web client connected to https://thrivima.com whose free documents are used up).
  * Cloud builds replace this via `@cloud.PlanRequiredModal`.
  */
 import { cloud } from "./registry";
@@ -11,7 +11,7 @@ import { Button, Dialog } from "../ui";
 
 interface Refusal {
   message?: string;
-  details?: { paid_workspace_elsewhere?: boolean };
+  details?: { paid_workspace_elsewhere?: boolean; trial_days?: number };
 }
 
 export function PlanRequiredFallback({ go }: { go: (path: string) => void }) {
@@ -30,7 +30,7 @@ export function PlanRequiredFallback({ go }: { go: (path: string) => void }) {
     <Dialog
       open={refusal != null}
       onOpenChange={(o) => !o && close()}
-      title={elsewhere ? "This workspace has no plan" : "Your free trial has ended"}
+      title={elsewhere ? "This workspace has no plan" : refusal?.details?.trial_days ? "Your free trial has ended" : "You have no room for another document"}
       description={refusal?.message ?? "Choose a plan to create more documents. Your existing documents stay open."}
       size={400}
       footer={

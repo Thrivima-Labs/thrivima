@@ -54,7 +54,7 @@ import { SectionPlaneDialog, type PlaneChoice } from "./SectionPlaneDialog";
 import { characteristics, drawingTools, holeTableAnnotations, inspectionBalloons, inspectionCsv, viewBounds, type ToolResult } from "@graphicad/ai-core";
 import { sectionParent, snapSectionLine } from "./sectionLine";
 import { SheetCanvas, useSheetView } from "./SheetCanvas";
-import { publishVerdictBand, type VerdictCell } from "../shell/verdictBand";
+import { publishVerdictBand, type VerdictCell } from "../shell/verdictBandState";
 import { useAgentSurfacePanel } from "../ai/AssistantPanel";
 import { drawingSurface, type DrawingSurfaceHost } from "../ai/agent/drawing/surface";
 import { VoiceLauncher } from "../ai/voice/VoiceLauncher";
@@ -1939,7 +1939,7 @@ export function DrawingStudio({ session, tabId, docId, views: serverViews, regen
         />
       }
       left={
-        <ResizableDock side="left" label="Sheets and views" persistKey="drawing.left" collapsible defaultWidth={240} minWidth={200}>
+        <ResizableDock side="left" label="Sheets and views" phoneLabel="Sheets" persistKey="drawing.left" collapsible defaultWidth={240} minWidth={200}>
           <Panel title={phrase("Sheets")} count={sheets.length} className="dt-sheets"
             actions={<IconButton label="Add sheet" icon={Plus} size={28} disabled={readOnly} disabledReason={READ_ONLY} onClick={() => addSheet()} />}>
             <ul className="list dt-list" aria-label={phrase("Sheets")}>

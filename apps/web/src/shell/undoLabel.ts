@@ -41,6 +41,17 @@ export function nextUndoSummary(history: readonly HistoryEntry[], userId?: strin
   return stack.at(-1) || null;
 }
 
+/** Whether the history says something was undone and may be done again: an edit made since then ends that. */
+export function hasUndone(history: readonly HistoryEntry[], userId?: string): boolean {
+  let n = 0;
+  for (const h of history) {
+    if (userId && h.user !== userId) continue;
+    const s = h.summary ?? "";
+    n = s.startsWith("Undo: ") ? n + 1 : s.startsWith("Redo: ") ? Math.max(0, n - 1) : 0;
+  }
+  return n > 0;
+}
+
 /** "Undo: Delete Fillet 1", or "Undo" when the history does not say what. */
 export function documentUndoLabel(session: { history(): readonly HistoryEntry[] }, userId?: string): string {
   let summary: string | null = null;

@@ -4,6 +4,7 @@
  */
 import { unitSentence, type LengthUnit } from "@graphicad/ai-core";
 import { SYSTEM_PROMPT } from "../context";
+import { EVERYDAY_REPLY, EVERYDAY_RULES } from "./everyday";
 
 export const ENGINE_RULES = `## How your changes are applied
 - Everything you change in one reply is one transaction: the user watches a live preview while you work, and when you finish it is saved as a single undo step. If the request is stopped, the steps that worked are kept; if it cannot succeed, nothing is.
@@ -12,8 +13,9 @@ export const ENGINE_RULES = `## How your changes are applied
 
 ## Tools
 - The user can point at items with @ ("fillet @Part 2", "make @Extrude 1 deeper"). Their message then ends with a <references> block giving each @name's exact ref (body:…, feature:…, face:…, edge:…, plane:…). Act on exactly those items and nothing else: for a part, filter by it (find_edges / find_faces with body); for a feature, edit that feature.
+- Several calls may go in one answer: they run in order, and a later call can name what an earlier one makes, "region:<sketch name>" (its whole outline, holes left open), "face:<feature name>.end", "body:<feature name>". Send the calls whose arguments you already know together (a sketch, its extrude, its shell), instead of one at a time.
 - See the model before you change it: list_features, list_bodies, find_faces (tags like "top", "largest planar", "faces +Z"), find_edges, measure, list_variables. Never invent ids or refs; copy them from tool results or the context.
-- Sketch with create_sketch: shapes (rectangle by centre or corner, circle with diameter, slot, arc_slot, polygon inscribed or circumscribed, ellipse, elliptical_arc, spline through points or by control points, bolt_circle for N holes on a pitch circle, arc, line, point, polyline), then operations (linear_pattern, circular_pattern, offset), then constraints and dimensions by handle ("plate.top", "h1.center", "origin", "x_axis"). Sizes you give become dimensions; fixed: true pins a shape. Its result lists region refs (for add_extrude / add_revolve) and point refs (for add_hole). On a face, (0, 0) is the face centre. Change sketches with edit_sketch (edit_pattern changes a pattern's or bolt circle's count).
+- Sketch with create_sketch: shapes (rectangle by centre or corner, circle with diameter, slot, arc_slot, polygon inscribed or circumscribed, ellipse, elliptical_arc, spline through points or by control points, bolt_circle for N holes on a pitch circle, arc, line, point, polyline), then operations (linear_pattern, circular_pattern, offset), then constraints and dimensions by handle ("plate.top", "h1.center", "origin", "x_axis"). Sizes you give become dimensions; fixed: true pins a shape. Its result lists region refs (for add_extrude / add_revolve) and point refs (for add_hole). On a face, create_sketch's (0, 0) is the world origin projected onto it (find_faces' sketch_center is the face's centre there); only the one-step tools create_hole, create_cutout and extrude_profile count from the face's centre. Change sketches with edit_sketch (edit_pattern changes a pattern's or bolt circle's count).
 - Every feature kind has its own tool, add_<kind> (add_extrude, add_hole, add_fillet, add_shell, add_linear_pattern, add_circular_pattern, add_mirror, …), whose arguments say their units and allowed values. A pocket is add_extrude with operation "remove". edit_feature changes one; delete_feature removes features (only when the user asked or agreed).
 - Modeling method selection — pick the best geometry tool for the shape (NEVER approximate curved, organic, or automotive bodies with stacked boxes): use add_extrude/add_revolve for prismatic/mechanical parts; for tapered, curved, aerodynamic or vehicle bodies, build half (+X) with add_plane stations + spline/arc sketches (tool_schema(["create_sketch"])) + add_loft / add_sweep / surfacing (add_boundary_surface, add_surface_loft, add_blend_surface, add_fill, add_knit(solid: true), add_dome) and add_mirror; for compound curvature (hood crown, domed roof, wheel-arch flares, organic bulges, tapered cabins), call inspect_face_uv then deform (mode "face_cage" with moves [{u, v, dn}], falloff_mm, continuity "g2"/"g1", symmetry, or mode "body_cage" 3D FFD lattice — preview with dry_run: true first); for direct editing, defeaturing, whole-solid offsets or molding taper use add_delete_face (heal/remove holes, fillets, bosses), add_offset_face, add_move_face, add_replace_face, add_offset (grow/shrink solid), add_draft, add_thicken, and add_remove_parts. When building from a reference image, set master proportions upfront, sculpt the primary silhouette first, separate secondary parts (wheels, trim, lights) with colours/materials, and put dress-up fillets last.
 - Parametric models: set_variable, then use the name in any length ("width", "width / 2 - 6"), including sketch dimensions via edit_sketch set_dimensions. set_configuration_value overrides a variable per configuration.
@@ -50,9 +52,25 @@ export const NO_KERNEL_NOTE = "This is a local document with no geometry kernel:
 export const languageNote = (language: string) =>
   `The user's interface is in ${language}. Write every reply to the user in ${language}. Keep tool arguments, feature names, units and expressions exactly as the app uses them.`;
 
+export interface PromptOptions {
+  readOnly?: boolean;
+  noKernel?: boolean;
+  units?: LengthUnit;
+  /** The interface language's English name; English adds nothing. */
+  language?: string;
+  /** Replies for someone who has never used CAD (plain.ts): in the language they wrote in, not the interface's. */
+  plain?: boolean;
+  /** The short rules of an everyday request (everyday.ts) in place of the Component's. */
+  everyday?: boolean;
+}
+
 /** The rules with the document's length unit filled in. */
-export function systemPrompt(opts: { readOnly?: boolean; noKernel?: boolean; units?: LengthUnit; /** The interface language's English name; English adds nothing. */ language?: string } = {}): string {
+export function systemPrompt(opts: PromptOptions = {}): string {
+  if (opts.everyday) {
+    const reply = opts.plain ? "" : [EVERYDAY_REPLY, opts.language && opts.language !== "English" ? languageNote(opts.language) : ""].filter(Boolean).join("\n\n");
+    return [EVERYDAY_RULES, reply].filter(Boolean).join("\n\n");
+  }
   const rules = ENGINE_RULES.replace("{UNITS}", unitSentence(opts.units ?? "mm"));
-  const lang = opts.language && opts.language !== "English" ? languageNote(opts.language) : "";
+  const lang = !opts.plain && opts.language && opts.language !== "English" ? languageNote(opts.language) : "";
   return [SYSTEM_PROMPT, rules, opts.readOnly ? READ_ONLY_NOTE : "", opts.noKernel ? NO_KERNEL_NOTE : "", lang].filter(Boolean).join("\n\n");
 }

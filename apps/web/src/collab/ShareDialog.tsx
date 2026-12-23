@@ -139,7 +139,7 @@ export default function ShareDialog({ docId, me: given, onClose, readOnly }: Sha
       setFresh(l);
       if (l.token) {
         await (navigator.clipboard?.writeText(linkUrl(l.token)) ?? Promise.reject(new Error("no clipboard"))).then(
-          () => say("Link created and copied. Anyone with it can view the document without an account, and copy it to their own workspace to edit."),
+          () => say(`Link created and copied. Anyone with it can view the document without an account${canExport ? ", and copy it to their own workspace to edit" : ", but not copy it or download files"}.`),
           () => say("Link created. Copy it from the list below."),
         );
       }
@@ -323,7 +323,7 @@ export default function ShareDialog({ docId, me: given, onClose, readOnly }: Sha
               ))}
             </ul>
           ) : (
-            links && <p className="co-hint">No links yet. Anyone with a link can view the document without an account, but not change it; they can copy it to their own workspace to edit.</p>
+            links && <p className="co-hint">No links yet. Anyone with a link can view the document without an account, but not change it. Allow copies and downloads if they should have their own to edit.</p>
           )}
         </section>
       )}
@@ -352,7 +352,7 @@ function LinkMaker({ onMake }: { onMake: (canExport: boolean) => Promise<void> }
       >
         {phrase("Create and copy link")}
       </Button>
-      <Checkbox checked={canExport} onCheckedChange={setCanExport} label="Allow export" />
+      <Checkbox checked={canExport} onCheckedChange={setCanExport} label="Allow copies and downloads" />
     </div>
   );
 }

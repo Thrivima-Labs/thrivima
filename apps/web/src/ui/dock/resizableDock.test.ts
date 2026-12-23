@@ -12,6 +12,7 @@ vi.mock("../layout/screenLayout", () => ({
 }));
 
 vi.mock("../lib/media", () => ({
+  PHONE_LANDSCAPE_QUERY: "(orientation: landscape)",
   usePhone: () => usePhoneSpy(),
   useCompact: () => useCompactSpy(),
   useMediaQuery: (query: string) => useMediaQuerySpy(query),

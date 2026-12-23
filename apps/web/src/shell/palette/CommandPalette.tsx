@@ -33,6 +33,7 @@ import {
   Settings2,
   Shapes,
   Sparkles,
+  X,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { GUIDES } from "../../learn/content";
@@ -40,7 +41,7 @@ import { LESSON_INDEX } from "../../learn/lessons/index";
 import { askAssistant } from "../../ai/ask";
 import { openHelp } from "../../learn/help";
 import { catalog } from "../../partstudio/catalog";
-import { type Command, type CommandGroup, detectPlatform, getSuggestions, Icon, type IconComponent, Kbd, readPersisted, runSuggestion, useCommandList, writePersisted } from "../../ui";
+import { type Command, type CommandGroup, detectPlatform, getSuggestions, Icon, IconButton, type IconComponent, Kbd, readPersisted, runSuggestion, useCommandList, usePhone, writePersisted } from "../../ui";
 import { featureKindIcon } from "../../ui/icons/cad/core";
 import { descriptionOf, needsArguments } from "../commandMeta";
 import { focusIsLost, focusMainContent } from "../focus";
@@ -308,6 +309,7 @@ export default function CommandPalette() {
 }
 
 function Palette({ initialQuery }: { initialQuery: string }) {
+  const phone = usePhone();
   const [q, setQ] = useState(initialQuery);
   const commands = useCommandList(listed);
   const [recent, setRecent] = useState<string[]>(() => readPersisted(RECENT_KEY, [] as string[], isStringArray));
@@ -439,6 +441,7 @@ function Palette({ initialQuery }: { initialQuery: string }) {
                 className="sh-palette-input"
                 aria-describedby="sh-palette-hint"
               />
+              {phone && <IconButton label="Close" icon={X} onClick={closePalette} />}
             </div>
             <Cmdk.List className="sh-palette-list" label="Commands">
               {sections.length === 0 && (

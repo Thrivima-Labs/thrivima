@@ -1,9 +1,21 @@
 import { phrase } from "../../i18n";
 import { useEffect, useState } from "react";
-import { Button, Dialog, Input } from "../../ui";
+import { Button, Dialog, Input, useSimpleView } from "../../ui";
+import { NameSheet } from "./NameSheet";
 
-/** Rename document on a phone (More): the header has no room for the name, so it is typed here, never in prompt(). */
-export function RenameDialog({ open, name, onClose, onRename }: { open: boolean; name: string; onClose: () => void; onRename: (name: string) => void }) {
+export interface RenameDialogProps {
+  open: boolean;
+  name: string;
+  onClose: () => void;
+  onRename: (name: string) => void;
+}
+
+/** Rename document on a phone (More): the header has no room for the name, so it is typed here, never in prompt(). In the simple view it is a sheet, in that view's words. */
+export function RenameDialog(props: RenameDialogProps) {
+  return useSimpleView() ? <NameSheet {...props} /> : <FullRenameDialog {...props} />;
+}
+
+function FullRenameDialog({ open, name, onClose, onRename }: RenameDialogProps) {
   const [value, setValue] = useState(name);
   useEffect(() => {
     if (open) setValue(name);

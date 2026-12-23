@@ -3,10 +3,12 @@
  * the open tab registers, so only formats that apply are offered. A tab that
  * registers none yet gets `fallback`, today's export actions for it, so
  * nothing is lost while the tabs move their exports into commands.
+ * A phone lists the same items in a sheet (phone/ExportSheet.tsx).
  */
 import { phrase } from "../i18n";
 import { ChevronDown, Download } from "lucide-react";
-import { Button, type Command, Menu, type MenuActionItem, type MenuItem, runCommand, useCommandList } from "../ui";
+import { Button, type Command, Menu, type MenuActionItem, type MenuItem, runCommand, useCommandList, usePhone } from "../ui";
+import { ExportSheet } from "./phone/ExportSheet";
 import type { TabKindType } from "./tabs";
 
 const isExport = (c: Command) => c.group === "export";
@@ -77,6 +79,7 @@ export function ExportMenu({ fallback }: { fallback: () => MenuItem[] }) {
   const commands = useCommandList(isExport);
   const make = useCommandList(isMake);
   const items = () => exportMenuEntries(commands, make, fallback);
+  if (usePhone()) return <ExportSheet items={items} />;
   return (
     <Menu
       trigger={

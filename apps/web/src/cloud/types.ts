@@ -70,7 +70,29 @@ export interface CloudNotificationMeta {
   text: string;
   detail?: string | null;
   path: string;
+  /** Who did it, before `text`, when the account's own name is not to be shown (default: the actor's name). */
+  who?: string;
+  /** What it is about, as the list's heading, for a notification about no document of the reader's. */
+  group?: string;
 }
+
+/** Whether more coins can be bought now: `later` when paying is not open yet, `none` where nothing is sold. */
+export type CoinSales = "open" | "later" | "none";
+
+/** How a free account stands with the number of designs it may make. */
+export interface DesignRoom {
+  full: boolean;
+  /** Deleted ones count, ready-made ones that `examples` allows do not. */
+  created: number;
+  limit: number;
+  /** Ready-made designs it can still open without one counting; null when the server has not said. */
+  examples: number | null;
+  /** Whether a plan can be bought now. */
+  plans: boolean;
+}
+
+/** `unknown`: no school or company with this email's domain has single sign-on set up here. `unavailable`: its sign-in page did not answer. */
+export type SsoRefusal = "unknown" | "unavailable";
 
 /**
  * Optional commercial/SaaS and enterprise SSO/SCIM extensions plugged in via the
@@ -86,19 +108,29 @@ export interface CloudExtensions {
   isBillingReturnPath?: (pathname: string) => boolean;
   sitePageFor?: (pathname: string) => string | null;
   SiteApp?: ComponentType<{ initial: string }>;
+  /** A separate app on its own paths (its own chrome and router), or null when `pathname` is not one. */
+  standaloneApp?: (pathname: string) => ComponentType | null;
   CheckoutReturn?: ComponentType<{ go: (p: string) => void }>;
   PlanRequiredModal?: ComponentType<{ go: (p: string) => void }>;
   openBilling?: (go: (p: string) => void) => void;
+  /** Asked by the coins page of someone signed in: it offers to buy only what can be bought. */
+  coinSales?: () => Promise<CoinSales>;
+  /** Asked by the simple view's home of someone signed in, to say it before a tap; null where nothing limits them. */
+  designRoom?: () => Promise<DesignRoom | null>;
   DashboardBanners?: ComponentType<{ go: (p: string) => void; account: { name: string; email?: string } }>;
   DocumentHeaderExtras?: ComponentType<DocumentHeaderExtrasProps>;
   GuestTopBarExtras?: ComponentType;
+  /** Links after Documents, Learn and Team in the signed-in pages' header. */
+  ShellNavExtras?: ComponentType;
   accountTabs?: AccountCloudTab[];
   AuthNavExtras?: ComponentType;
   AuthFooter?: ComponentType;
   AuthTourVideo?: ComponentType<{ variant: "card" | "line" }>;
   AuthPricingLine?: ComponentType<{ variant?: "hero" | "card" }>;
   useAuthReferral?: () => AuthReferralState;
-  SsoLoginButton?: ComponentType<{ email: string; emphasized?: boolean }>;
+  SsoLoginButton?: ComponentType<{ onStart: () => void; emphasized?: boolean }>;
+  /** Leaves for the sign-in page of the email's school or company (null), or says why there is none to go to. */
+  startSso?: (email: string, signal?: AbortSignal) => Promise<SsoRefusal | null>;
   orgEnterpriseTabs?: OrgCloudTab[];
   notifyCloudMeta?: (n: Notification) => CloudNotificationMeta | null;
   supportEmail?: string;

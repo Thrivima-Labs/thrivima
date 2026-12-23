@@ -16,7 +16,7 @@ import { useCallback, type KeyboardEvent, useEffect, useMemo, useRef, useState }
 import { api } from "../api/http";
 import { Avatar, Button, EmptyState, friendlyError, toast } from "../ui";
 import { RelTime, RowSkeletons } from "./bits";
-import { useOnChanged } from "./bus";
+import { changed, useOnChanged } from "./bus";
 import { cx } from "./cx";
 import { currentDocId, requestDeepLink } from "./deepLink";
 import { presenceColor } from "./format";
@@ -44,9 +44,11 @@ export interface NotificationCenterProps {
   onRefreshCount?: () => void;
   /** Closes the popover (before navigating). */
   onClose: () => void;
+  /** Showing the list is reading it (a phone): there is no "Mark all read" to find first. The title is the dialog's. */
+  readOnShow?: boolean;
 }
 
-export default function NotificationCenter({ go, onUnread, totalUnread, onRefreshCount, onClose }: NotificationCenterProps) {
+export default function NotificationCenter({ go, onUnread, totalUnread, onRefreshCount, onClose, readOnShow }: NotificationCenterProps) {
   const [items, setItems] = useState<Notification[] | null>(null);
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +60,8 @@ export default function NotificationCenter({ go, onUnread, totalUnread, onRefres
       const ns = await api<Notification[]>("GET", "/notifications?limit=50");
       if (!alive) return;
       setItems(ns);
+      // The rows keep their dots while the list is open: they say which are new. If the server doesn't hear it, the count stays.
+      if (readOnShow && ns.some((n) => !n.read_at)) void api("POST", "/notifications/read-all").then(() => changed("notifications-read"), () => undefined);
       // Mentions and reviews do not carry the document's name; the documents list does.
       if (ns.some((n) => n.document_id && typeof n.data?.document_name !== "string")) {
         const docs = await api<{ id: string; name: string }[]>("GET", "/documents?limit=200").catch(() => []);
@@ -71,6 +75,7 @@ export default function NotificationCenter({ go, onUnread, totalUnread, onRefres
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const groups = useMemo(() => (items ? groupNotifications(items, names) : []), [items, names]);
@@ -118,17 +123,21 @@ export default function NotificationCenter({ go, onUnread, totalUnread, onRefres
 
   const open = (n: Notification) => {
     onClose();
-    if (!n.read_at) {
+    let read: Promise<unknown> = Promise.resolve();
+    if (!n.read_at && !readOnShow) {
       setItems((xs) => xs && xs.map((x) => (x.id === n.id ? { ...x, read_at: Date.now() } : x)));
       onUnread((c) => Math.max(0, c - 1));
-      void api("POST", `/notifications/${n.id}/read`)
+      read = api("POST", `/notifications/${n.id}/read`)
         .then(() => onRefreshCount?.())
         .catch(() => undefined);
     }
     const target = notificationTarget(n);
     if (!target) return;
     if ("page" in target) {
-      go(target.page);
+      // A path of its own (a standalone cloud app), not a page of this one.
+      // Leaving the page drops requests on their way: "read" goes first, for a second at most.
+      if (target.page.startsWith("/")) void Promise.race([read, new Promise((r) => setTimeout(r, 1000))]).then(() => window.location.assign(target.page));
+      else go(target.page);
       return;
     }
     // A page already showing the document takes the link at once; another opens it and takes it on mount.
@@ -138,12 +147,14 @@ export default function NotificationCenter({ go, onUnread, totalUnread, onRefres
 
   return (
     <div className="co-notif" ref={list} onKeyDown={onKeyDown}>
-      <header className="co-notif-head">
-        <h2 className="co-notif-title">{phrase("Notifications")}</h2>
-        <Button variant="ghost" size="sm" icon={CheckCheck} disabled={!hasUnread} disabledReason="Everything is read" onClick={() => void markAll()}>
-          {phrase("Mark all read")}
-        </Button>
-      </header>
+      {!readOnShow && (
+        <header className="co-notif-head">
+          <h2 className="co-notif-title">{phrase("Notifications")}</h2>
+          <Button variant="ghost" size="sm" icon={CheckCheck} disabled={!hasUnread} disabledReason="Everything is read" onClick={() => void markAll()}>
+            {phrase("Mark all read")}
+          </Button>
+        </header>
+      )}
       {error && (
         <p className="co-error" role="alert">
           {error}
@@ -154,10 +165,10 @@ export default function NotificationCenter({ go, onUnread, totalUnread, onRefres
       ) : groups.length ? (
         <div className="co-notif-groups">
           {groups.map((g) => (
-            <section key={g.key || "none"} className="co-notif-group" aria-label={g.key ? (g.title ?? "A document") : "Your organisation"}>
+            <section key={g.key || "none"} className="co-notif-group" aria-label={g.key ? (g.title ?? phrase("A document")) : phrase("Your organisation")}>
               <h3 className="co-notif-doc">
                 {g.key ? <FileBox size={14} aria-hidden="true" /> : <Building2 size={14} aria-hidden="true" />}
-                <span className="co-notif-doc-name">{g.key ? (g.title ?? "A document") : "Your organisation"}</span>
+                <span className="co-notif-doc-name">{g.key ? (g.title ?? phrase("A document")) : phrase("Your organisation")}</span>
               </h3>
               <ul className="co-notif-list">
                 {g.items.map((n) => (
@@ -180,21 +191,22 @@ export default function NotificationCenter({ go, onUnread, totalUnread, onRefres
 
 function NotificationRow({ n, onOpen }: { n: Notification; onOpen: () => void }) {
   const { action, detail } = notificationText(n);
-  const Glyph = cloud.notifyCloudMeta?.(n)?.icon ?? glyphOf(n.kind);
-  const who = n.actor?.name ?? "Thrivima";
+  const meta = cloud.notifyCloudMeta?.(n);
+  const Glyph = meta?.icon ?? glyphOf(n.kind);
+  const who = meta?.who ?? n.actor?.name ?? "Thrivima";
   return (
     <button type="button" className={cx("notif-row co-notif-row", !n.read_at && "unread")} onClick={onOpen}>
       <span className="co-notif-who" aria-hidden="true">
-        <Avatar name={who} size={28} color={n.actor ? presenceColor(n.actor.id) : undefined} />
+        <Avatar name={who.replace(/^@/, "")} size={28} color={n.actor ? presenceColor(n.actor.id) : undefined} />
         <span className="co-notif-glyph">
           <Glyph size={12} />
         </span>
       </span>
       <span className="co-notif-main">
         <span className="co-notif-line">
-          <b>{who}</b> {action}
+          <b>{who}</b> {phrase(action)}
         </span>
-        {detail && <span className="co-notif-detail">{detail}</span>}
+        {detail && <span className="co-notif-detail">{phrase(detail)}</span>}
         <RelTime t={n.created_at} className="co-notif-time" />
       </span>
       {!n.read_at && <span className="co-notif-dot" role="img" aria-label={phrase("Unread")} />}

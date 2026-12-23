@@ -3,6 +3,7 @@
  * the key never goes in the document, the Git repo or the server; the
  * browser sends it straight to Google when a voice session starts.
  */
+import { serverHealth } from "../../api/http";
 import { platformState } from "../platform";
 import { tourHeaders } from "../tourFlag";
 import { prefKey } from "../../shell/prefs";
@@ -87,9 +88,8 @@ let probe: Promise<boolean> | null = null;
 
 /** Whether the server lends Talk its Gemini key; asked once per page load. */
 export function probeServerGemini(): Promise<boolean> {
-  probe ??= fetch("/api/health", { credentials: "omit" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j: { gemini?: unknown; elevenlabs?: unknown } | null) => {
+  probe ??= serverHealth()
+    .then((j) => {
       serverGemini = j?.gemini === true;
       serverEleven = j?.elevenlabs === true;
       for (const f of serverListeners) f();

@@ -275,8 +275,53 @@ pub async fn expand(
     if !has_attachments(&messages) {
         return Ok(messages);
     }
+    let files = read(st, user_id, &messages).await?;
+    render(messages, &files, dialect, vision)
+}
+
+/// About how many input tokens the attached files add once [`expand`]ed, for
+/// whoever must know what a call may cost before it is made.
+pub async fn tokens(
+    st: &AppState,
+    user_id: &str,
+    messages: &[Value],
+    dialect: Dialect,
+) -> ApiResult<u64> {
+    if !has_attachments(messages) {
+        return Ok(0);
+    }
+    let files = read(st, user_id, messages).await?;
+    Ok(messages
+        .iter()
+        .filter_map(|m| m.get("content").and_then(Value::as_array))
+        .flatten()
+        .filter(|p| is_attachment(p))
+        .filter_map(|part| Some(part_tokens(files.get(&key_of(part))?, part, dialect)))
+        .sum())
+}
+
+/// Of a PDF, only the pages the part asks for, and as many as are sent.
+fn part_tokens(p: &Parsed, part: &Value, dialect: Dialect) -> u64 {
+    let (native, text) = p.tokens("a1");
+    let (whole, most) = match dialect {
+        Dialect::Anthropic => (native, NATIVE_PAGES),
+        Dialect::OpenAi => (text, usize::MAX),
+    };
+    let total = p.pdf.as_ref().map_or(0, |i| i.pages);
+    if total == 0 {
+        return whole;
+    }
+    let (first, last) = part["pages"]
+        .as_str()
+        .and_then(|spec| pdf::page_range(spec, total).ok())
+        .unwrap_or((1, total));
+    whole * (last + 1 - first).min(most) as u64 / total as u64
+}
+
+/// Reads every file the messages attach, once each.
+async fn read(st: &AppState, user_id: &str, messages: &[Value]) -> ApiResult<Files> {
     let mut files: Files = HashMap::new();
-    for m in &messages {
+    for m in messages {
         let parts: Vec<&Value> = m
             .get("content")
             .and_then(Value::as_array)
@@ -304,7 +349,7 @@ pub async fn expand(
             files.insert(key, parsed(st, user_id, doc, hash).await?);
         }
     }
-    render(messages, &files, dialect, vision)
+    Ok(files)
 }
 
 /// [`expand`] once every file is read: each attachment becomes its blocks
@@ -443,6 +488,18 @@ mod tests {
             .decode(one[0]["block"]["source"]["data"].as_str().unwrap())
             .unwrap();
         assert_eq!(attach::pdf::parse(&cut).unwrap().pages, 1);
+    }
+
+    #[test]
+    fn a_pdf_counts_the_pages_it_is_asked_for() {
+        let p = pdf();
+        let count = |part: Value| part_tokens(&p, &part, Dialect::Anthropic);
+        let all = count(json!({}));
+        assert!(all > 2 * 1600, "two pages, each seen as an image: {all}");
+        assert_eq!(count(json!({ "pages": "2" })), all / 2);
+        assert_eq!(count(json!({ "pages": "nonsense" })), all);
+        let text = part_tokens(&p, &json!({}), Dialect::OpenAi);
+        assert!((1..1600).contains(&text), "{text}");
     }
 
     #[test]

@@ -12,9 +12,10 @@
  * rename, new, open, duplicate and delete tabs, and the document-level Undo.
  * Nothing in it scrolls sideways: the root clips and every region may shrink.
  */
-import { phrase, t as tr } from "../i18n";
-import { ArrowLeft, ArrowRight, ChevronDown, CopyPlus, FileCog, FileUp, Library, ListFilter, Pencil, Redo2, Search, Trash2, Undo2 } from "lucide-react";
+import { phrase, phraseWith, t as tr } from "../i18n";
+import { ArrowLeft, ArrowRight, ChevronDown, CopyPlus, FileCog, FileUp, Library, ListFilter, LogIn, Pencil, Redo2, Search, Trash2, Undo2 } from "lucide-react";
 import { Children, isValidElement, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { api } from "../api/http";
 import type { DocSession } from "../doc/session";
 import { orderedTabs } from "../doc/types";
 import { isLibraryTab } from "./tabGroups";
@@ -30,20 +31,23 @@ import { ManufactureHost } from "../tabs/manufacture/ManufactureHost";
 import { GenerativeHost } from "../tabs/generative/GenerativeHost";
 import { AssemblyTab } from "../tabs/AssemblyTab";
 import { local } from "../kernel/local";
-import { dismissToast, DockHost, DockProvider, DockRail, effectiveShortcut, Icon, IconButton, InlineEdit, type MenuItem, StudioNavContext, toast, Tooltip, useCommands, useCompact, useDock, useKeymap, usePhone } from "../ui";
+import { Button, dismissToast, DockHost, DockProvider, DockRail, effectiveShortcut, Icon, IconButton, InlineEdit, type MenuItem, StudioNavContext, toast, Tooltip, useCommands, useCompact, useDock, useKeymap, usePhone, useSimpleView } from "../ui";
 import { NumericKeypadHost } from "../ui/components/NumericKeypad";
 import { ResponsiveTablesHost } from "../ui/components/ResponsiveTables";
 import { elementKindIcon } from "../ui/icons/cad/core";
 import { AccountMenu, type AccountUser } from "./AccountMenu";
-import { AppHeader, Brand, ConnChip, type ConnStatus, HeaderSearch, HelpMenu, UndoRedo } from "./AppHeader";
+import { AppHeader, Brand, ConnChip, type ConnStatus, HeaderSearch, HelpMenu, SimplePlace, UndoRedo } from "./AppHeader";
+import { endGuest, useGuestSession } from "./guest";
+import { sayDeleted } from "./home/deletedToast";
+import { localDocName, markLocalDoc } from "./local/localDocs";
 import { VerdictBand } from "./VerdictBand";
-import { useVerdictBand } from "./verdictBand";
+import { useVerdictBand } from "./verdictBandState";
 import { useUnsavedWork } from "./unsavedWork";
 import type { ShellCommand } from "./commandMeta";
 import { DockRailMenus } from "./DockRailMenus";
 import { AddTabMenu, type AddTabOption, ElementFinder, ElementTabs } from "./ElementTabs";
 import { elementFacts, elementReport, elementStates, useElementReports } from "./elementState";
-import { busyTabIds, documentOpened, onOpenRunTab, stopRunsOf, subscribeRuns } from "../ai/agent/runs";
+import { busyTabIds, documentLeft, documentOpened, onOpenRunTab, stopRunsOf, subscribeRuns } from "../ai/agent/runs";
 import { setActiveBranch } from "../ai/agent/previewStore";
 import { ExportMenu } from "./ExportMenu";
 import { focusMainContent, focusMainContentSoon } from "./focus";
@@ -54,7 +58,7 @@ import { openPalette, setPaletteSelection } from "./palette/state";
 import type { AppPrefs } from "./prefs";
 import { duplicateTab, moveOrderKey, neighbourTab, newTab, type TabKindType } from "./tabs";
 import { useThumbnailCapture, type ThumbnailUploadTarget } from "./thumbnails";
-import { documentUndoLabel } from "./undoLabel";
+import { documentUndoLabel, hasUndone } from "./undoLabel";
 import { registerActiveDocTitle } from "./docTitle";
 import { stopNameTypeahead, takeNameTypeahead } from "./nameTypeahead";
 import { askTarget } from "./phone/chatModel";
@@ -68,6 +72,8 @@ export interface DocumentShellProps {
   name: string;
   onRename?: (name: string) => void;
   renameReadOnlyReason?: string;
+  /** Server mode: whether this person may delete the document. Without it, whoever may rename it is offered to, and the server decides. */
+  canDelete?: boolean;
   /** Opens the name for editing once: a document that was just made (D-14). */
   editNameOnOpen?: boolean;
   /** Server mode: the project, shown before the name. */
@@ -162,6 +168,7 @@ function Shell(p: DocumentShellProps) {
     return () => clearTimeout(t);
   }, [p.editNameOnOpen]);
   const phone = usePhone();
+  const simpleView = useSimpleView();
   const compact = useCompact();
   // Phones & tablets: the document is renamed in a dialog (the compact header keeps the switcher clean).
   const [renaming, setRenaming] = useState(false);
@@ -230,8 +237,8 @@ function Shell(p: DocumentShellProps) {
   }, [doc.id, branch]);
   useLayoutEffect(() => documentOpened(doc.id), [doc.id]);
   // On a server a running request keeps its connection and carries on (server/heldSessions.ts). A document kept in
-  // this browser has none, and reopening reads it from storage: the request saves what it finished and ends here.
-  useEffect(() => (p.importServer ? undefined : () => stopRunsOf(doc.id, branch)), [doc.id, branch, !p.importServer]);
+  // this browser has none on desktop (on a phone's simple view, shell/heldSessions.ts keeps it).
+  useEffect(() => (p.importServer ? undefined : () => documentLeft(doc.id, branch)), [doc.id, branch, !p.importServer]);
   // "Open" on the notice of a request that ended in another tab: that tab, with its chat.
   const dock = useDock();
   const openRunTab = useRef((_: string) => {});
@@ -248,7 +255,7 @@ function Shell(p: DocumentShellProps) {
   // ---------------------------------------------------------------- tab edits
 
   const between = local.orderKeyBetween;
-  const failed = (what: string) => toast({ tone: "danger", title: `Couldn't ${what}`, description: "Nothing was changed. Try again in a moment." });
+  const failed = (what: string) => toast({ tone: "danger", title: phrase(`Couldn't ${what}`), description: "Nothing was changed. Try again in a moment." });
   const openTab = (id: string) => go(p.tabPath(id));
   const addTab = (kind: TabKindType) => {
     const tab = newTab(kind, tabs, between);
@@ -275,7 +282,7 @@ function Shell(p: DocumentShellProps) {
     if (active?.id === id && next) openTab(next.id);
     // The deleted tab, content and all, is the exact inverse (plan section 2.6: Undo toast, no confirmation).
     const t = toast({
-      title: `Deleted “${tab.name}”`,
+      title: phraseWith("Deleted “{name}”", { name: tab.name }),
       action: {
         label: "Undo",
         run: () => {
@@ -420,6 +427,9 @@ function Shell(p: DocumentShellProps) {
       shortcut: "Alt+Digit0",
       keywords: ["tab", "all tabs", "list", "search", "element", "navigator"],
       description: "List every tab with its kind, what is in it and its state, and filter by name.",
+      // A phone has the switcher, where the list opens, only with a second tab.
+      enabled: () => !phone || tabs.length > 1,
+      disabledReason: () => "This document has one tab",
       run: () => setFindRequest((n) => n + 1),
     },
     {
@@ -430,6 +440,8 @@ function Shell(p: DocumentShellProps) {
       shortcut: "Mod+Shift+F",
       keywords: ["search", "find", "feature", "instance", "sheet", "module", "element", "navigator"],
       description: "Search element names and what is inside them (features, instances, sheets, modules) in the Document list.",
+      enabled: () => !phone || tabs.length > 1,
+      disabledReason: () => "This document has one tab",
       run: () => {
         // The list is out of sight when the left dock is folded, overlaid or a phone sheet: the switcher then searches names.
         const nav = document.querySelector<HTMLElement>(".sh-docnav");
@@ -465,6 +477,7 @@ function Shell(p: DocumentShellProps) {
         if (!t) return;
         const name = (args as { name?: unknown } | undefined)?.name;
         if (typeof name === "string" && name.trim()) renameTab(t.id, name.trim());
+        else if (phone && tabs.length < 2) toast({ title: "This is the only tab", description: "Change name, under the three dots, names the whole design." });
         else if (t.id === active?.id) setRenameRequest((n) => n + 1);
       },
     },
@@ -540,7 +553,9 @@ function Shell(p: DocumentShellProps) {
       })),
     [tabs, states],
   );
-  const navigator = strip ? null : (
+  // A phone lists the elements only when there are several to go between; what can be added is in Tools.
+  const one = phone && tabs.length < 2;
+  const navigator = strip || one ? null : (
     <DocumentNavigator
       tabs={elementTabs}
       activeId={active?.id ?? null}
@@ -559,6 +574,45 @@ function Shell(p: DocumentShellProps) {
       docKey={doc.id}
     />
   );
+
+  // The simple view is for making one thing by describing it: it covers Components, whose Assistant does the work.
+  // Any other element keeps its own bars, or there would be no way to use it. Several elements keep the switcher.
+  // Until the server has sent the design there is no element to ask: the expert header showed for that moment, and took an open Menu with it.
+  const simple = simpleView && (active ? active.kind.type === "part_studio" : session.status() === "connecting");
+  const guest = useGuestSession();
+  // "Back to simple view" on an element without one: the design's Component has it, and so has the home. A design somebody
+  // else shared stays open, or its link would be lost.
+  const toSimple = () => {
+    const component = tabs.find((t) => t.id === lastStudio.current) ?? tabs.find((t) => t.kind.type === "part_studio");
+    if (component) return openTab(component.id);
+    if (!p.readOnlyReason) go("");
+    toast({ title: "This design has no simple view", description: "It always opens with all the tools." });
+  };
+  const canDelete = p.mode === "local" ? localDocName(doc.id) != null : (p.canDelete ?? !!p.onRename);
+  // From the Menu, which has asked once. Undo opens the design again: that is where the person was.
+  const deleteDesign = async () => {
+    const [id, server, here] = [doc.id, p.mode === "server", p.tabPath(active?.id ?? "")];
+    const set = async (gone: boolean) => {
+      if (!server) return markLocalDoc(id, { trashed: gone ? Date.now() : null });
+      await (gone ? api("DELETE", `/documents/${id}`) : api("POST", `/documents/${id}/restore`));
+    };
+    try {
+      await set(true);
+    } catch {
+      toast({ tone: "danger", title: "This design was not deleted", description: "Only the person who made it can delete it. If that is you, try again in a minute." });
+      return;
+    }
+    // Leaving lets a request finish on the simple view; a deleted design has no use for it.
+    stopRunsOf(id);
+    go("");
+    sayDeleted(id, {
+      title: "Deleted",
+      action: {
+        label: "Undo",
+        run: () => void set(false).then(() => go(here), () => toast({ tone: "danger", title: "This design did not come back", description: "Try again in a minute." })),
+      },
+    });
+  };
 
   // Phones & tablets: the switcher is the title, with the document, branch and access on a line above the element.
   const caption = [p.name, p.importServer && p.importServer.branch !== "main" ? p.importServer.branch : null, p.accessLabel ?? (p.readOnlyReason ? "View only" : null)].filter(Boolean).join(" · ");
@@ -626,30 +680,72 @@ function Shell(p: DocumentShellProps) {
 
   return (
     <ImportHost server={p.importServer} session={session} readOnlyReason={p.readOnlyReason} openTab={openTab}>
-    <div className="sh-doc">
+    <div className="sh-doc" data-simple={simple ? "" : undefined}>
       {/* The first Tab stop: past the header, straight to the open tab's content. */}
       <button type="button" className="sh-skip" onClick={() => focusMainContent()}>
         {phrase("Skip to content")}
       </button>
-      <AppHeader
+      {simple ? <AppHeader
+        label="Design"
+        start={
+          <SimplePlace
+            name={tabs.length > 1 ? undefined : p.name}
+            note={p.readOnlyReason ? (p.accessLabel ?? "View only") : undefined}
+            onRename={p.onRename && (() => setRenaming(true))}
+          >
+            {tabs.length > 1 && title}
+          </SimplePlace>
+        }
+        end={null}
+        coins={guest || !!p.user}
+        simple={{
+          guest,
+          account: p.user && { name: p.user.name, email: p.user.email, signOut: p.onSignOut },
+          // A server's session cannot tell whether there is anything to put back, and says it always could.
+          design: { rename: p.onRename && (() => setRenaming(true)), undone: session.kind === "local" || hasUndone(session.history(), p.userId), remove: canDelete ? () => void deleteDesign() : undefined },
+        }}
+      /> : <AppHeader
         label="Document"
+        coins={guest || !!p.user}
+        onSimple={active?.kind.type === "part_studio" ? undefined : toSimple}
         start={
           <>
-            <Brand />
-            {title}
+            {phone ? (
+              // As in the simple view: the way back, and the design's name, which changes at a tap.
+              <SimplePlace name={one ? p.name : undefined} note={one && p.readOnlyReason ? (p.accessLabel ?? "View only") : undefined} onRename={p.onRename && (() => setRenaming(true))}>
+                {!one && title}
+              </SimplePlace>
+            ) : (
+              <>
+                <Brand />
+                {title}
+              </>
+            )}
             {!compact && p.headerStart}
             {band?.mode && !compact && <span className="sh-mode" title={phrase("What the open tab is doing")}>{phrase(band.mode)}</span>}
-            <ConnChip status={connStatus(session)} unsaved={unsaved} />
+            <ConnChip status={connStatus(session)} unsaved={unsaved} quiet={phone} />
             {/* Phones: Undo in one tap (Redo under More); tablets & desktops keep Undo + Redo in the bar. */}
             <UndoRedo only={phone ? "undo" : undefined} />
           </>
         }
-        center={band && band.cells.length > 0 ? <VerdictBand state={band} /> : <HeaderSearch onOpen={() => openPalette()} />}
-        end={
+        // A phone's panel is a list of things to do: the checks the band reports are under Check in Tools.
+        center={phone ? null : band && band.cells.length > 0 ? <VerdictBand state={band} /> : <HeaderSearch onOpen={() => openPalette()} />}
+        end={phone ? (
+          <>
+            {guest && <Button variant="ghost" icon={LogIn} className="sh-panel-go sh-panel-signin" onClick={() => endGuest()}>Sign in</Button>}
+            {p.headerEnd}
+            <ExportMenu fallback={p.exportFallback} />
+            {p.onRename && <Button variant="ghost" icon={Pencil} className="sh-panel-go" onClick={() => setRenaming(true)}>Change name</Button>}
+            {p.headerStart}
+            <UndoRedo only="redo" />
+            <HeaderSearch onOpen={() => openPalette()} />
+            <HelpMenu />
+            <AccountMenu prefs={prefs} user={p.user} onTeam={p.onTeam} onSignOut={p.onSignOut} />
+          </>
+        ) : (
           <>
             {compact && (
               <>
-                {phone && <UndoRedo only="redo" />}
                 <IconButton label="Rename document" icon={Pencil} disabled={!p.onRename} disabledReason={p.renameReadOnlyReason ?? "You can't rename this document"} onClick={() => setRenaming(true)} />
                 {p.headerStart}
               </>
@@ -661,8 +757,8 @@ function Shell(p: DocumentShellProps) {
             <HelpMenu />
             <AccountMenu prefs={prefs} user={p.user} onTeam={p.onTeam} onSignOut={p.onSignOut} />
           </>
-        }
-      />
+        )}
+      />}
       <div className="sh-doc-body">
         <div className="sh-doc-main" id={panelId} role={strip ? "tabpanel" : undefined} aria-labelledby={strip && active ? `etab-${active.id}` : undefined} data-sh-main="">
           <StudioNavContext.Provider value={navigator}>{p.children}</StudioNavContext.Provider>
@@ -689,6 +785,7 @@ function Shell(p: DocumentShellProps) {
                 ((active.kind.type === "assembly" || active.kind.type === "bom") && assemblyHere))
             }
             readOnlyReason={p.readOnlyReason}
+            simple={simple}
           />
         )}
         <NumericKeypadHost />

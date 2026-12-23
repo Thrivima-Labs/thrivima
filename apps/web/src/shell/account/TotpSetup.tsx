@@ -5,7 +5,7 @@
  * service), the key to type by hand, and the first code that confirms it.
  * Then the recovery codes, once, with Copy and Download.
  */
-import { phrase } from "../../i18n";
+import { phrase, phraseWith } from "../../i18n";
 import { Check, Copy, Download, RefreshCw, ShieldCheck, ShieldOff, Smartphone } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { copyText } from "../../collab/commands";
@@ -252,7 +252,7 @@ export function TwoFactorManage({
                 icon={ShieldOff}
                 onClick={() => setMode({ kind: "verify", next: "disable" })}
                 disabled={!!status.required_by}
-                disabledReason={status.required_by ? `${status.required_by} requires two-step verification` : ""}
+                disabledReason={status.required_by ? phraseWith("{org} requires two-step verification", { org: status.required_by }) : ""}
               >
                 {phrase("Turn off")}
               </Button>

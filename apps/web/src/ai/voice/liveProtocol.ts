@@ -85,7 +85,10 @@ export const activityMessage = (start: boolean) => ({ realtimeInput: start ? { a
 
 export const textMessage = (text: string) => ({ realtimeInput: { text } });
 
-/** A still of the screen (JPEG, base64), so the model can see what the user sees. */
+/**
+ * A still picture (JPEG, base64): the screen, so the model sees what the user sees, or a photo the user sent.
+ * The Live API takes stills as `video` frames; one frame is enough for the model to look at it.
+ */
 export const imageMessage = (base64Jpeg: string) => ({ realtimeInput: { video: { data: base64Jpeg, mimeType: "image/jpeg" } } });
 
 export interface FunctionResponse {

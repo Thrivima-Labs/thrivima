@@ -89,12 +89,47 @@
   background: var(--accent-soft);
   color: var(--accent-text);
 }
+/* A phone's bar, the expert view: an icon with its word under it, as in a tab bar. */
+.phone-chat-tab {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  /* Grows with its word: "Tools" fits, "Herramientas" and "Инструменты" need half as much again. */
+  width: auto;
+  min-width: 52px;
+  height: 48px;
+  padding: 0;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.phone-chat-tab.phone-chat-tools:hover:not([aria-disabled="true"]) { background: transparent; color: var(--text); }
+.phone-chat-tab:active, .phone-chat-tab.phone-chat-tools[aria-expanded="true"] { background: var(--bg-active); color: var(--text); }
+.ai-phone-row > .phone-chat-tab.phone-chat-tools { margin-bottom: 0; }
+/* The narrowest phones: the box needs the room for its hint. */
+@media (max-width: 374px) {
+  .phone-chat-tab { min-width: 46px; }
+  .phone-tools-grid { gap: var(--sp-1_5) 2px; }
+}
+.phone-chat-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .phone-chat-ask { flex: 1 1 auto; min-width: 0; border-radius: var(--r-full); }
 .phone-chat-wait { flex: 1 1 auto; height: 48px; border: 1px solid var(--border); border-radius: 24px; background: var(--bg-raised); }
 .phone-chat-note { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 
 /* With the classic element strip under the bar, the strip holds the safe area (it hides for the keyboard). */
-@media not all and (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+@media not all and (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
   html:not([data-kb])[data-layout-etabs="strip"] .phone-chat[data-compact="phone"] {
     --phone-chat-safe: 0px;
     --phone-chat-room: calc(100dvh - var(--ui-sheet-top, 0px) - var(--element-tabs-h) - env(safe-area-inset-bottom, 0px));
@@ -177,7 +212,7 @@ html:not([data-kb])[data-layout-etabs="strip"] .phone-chat[data-compact="tablet"
 }
 
 /* ================= Phone landscape: floating pill at bottom-right; expanded, a sheet over the right ================= */
-@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
   .phone-chat[data-compact="phone"] {
     position: fixed;
     right: calc(var(--sp-2) + env(safe-area-inset-right, 0px));
@@ -305,3 +340,103 @@ html:not([data-kb])[data-layout-etabs="strip"] .phone-chat[data-compact="tablet"
 .phone-tools-more[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 .phone-tools-more + .phone-tools-grid { margin-top: var(--sp-1_5); }
 .phone-tools-note { margin: 0 var(--sp-2); color: var(--text-secondary); font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+
+/*
+ * On a phone (the tablet's Tools sheet keeps its sizes): words to read at arm's length, tiles that are fills instead of
+ * outlines, and no line under 13 px.
+ */
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  /* The title row is pulled as well (BottomSheet.tsx), so the grip's strip is slim to look at and 44 px to hit. */
+  :root .phone-tools-sheet > .ui-sheet-handle { position: relative; height: 24px; }
+  .phone-tools-sheet > .ui-sheet-handle::before { content: ""; position: absolute; inset: -16px 0 auto; height: 44px; }
+  .phone-tools-head { min-height: 48px; padding: 0 var(--sp-1) var(--sp-1) var(--sp-4); }
+  .phone-tools-head h2 { font-size: 18px; line-height: 24px; }
+  .phone-tools-why { display: flex; align-items: center; gap: var(--sp-2); color: var(--text); font-size: 14px; line-height: 20px; }
+  .phone-tools-why:not(:empty) { padding: var(--sp-2) var(--sp-3); border-radius: 12px; background: var(--bg-active); }
+  .phone-tools-why > svg { flex: none; color: var(--text-secondary); }
+  .phone-tools-body h3 { margin-top: var(--sp-4); color: var(--text); font-size: 14px; line-height: 20px; }
+  .phone-tools-cell { padding-inline: 2px; font-size: 13px; line-height: 16px; }
+  .phone-tools-cell > span:last-child { max-width: 100%; overflow-wrap: break-word; hyphens: auto; }
+  .phone-tools-icon { border: 0; }
+  .phone-tools-caption { color: var(--text-secondary); font-size: 13px; line-height: 18px; }
+  .phone-tools-more { border: 0; font-size: 15px; }
+  .phone-tools-note { font-size: 14px; line-height: 20px; }
+}
+
+/* The chat's twin of Tools (ai/agent/ChatToggle.tsx): a dot only for a reply that came while it was closed. */
+.ai-phone-toggle-tab { position: relative; }
+.ai-phone-toggle-tab[aria-expanded="true"] { background: var(--bg-active); color: var(--text); }
+.ai-phone-toggle-tab[data-unseen]::after { content: ""; position: absolute; top: 4px; right: 11px; width: 8px; height: 8px; border-radius: var(--r-full); background: var(--accent-solid); }
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  /* The open chat's top line: its title, then what can be done with it, in words instead of three small drawings. */
+  .sh-doc:not([data-simple]) .ai-agent.is-phone .ai-toolbar { gap: 0; padding: 0 var(--sp-1) 0 var(--sp-4); }
+  .sh-doc:not([data-simple]) .ai-agent.is-phone .ai-toolbar > :is(.ai-phone-head-icon, .ai-context) { display: none; }
+  .sh-doc:not([data-simple]) .ai-agent.is-phone .ai-phone-head { margin-right: auto; font-size: 18px; line-height: 24px; }
+  .sh-doc:not([data-simple]) .ai-agent.is-phone .ai-toolbar > .ui-iconbtn:not(.ai-phone-close) { width: auto; padding: 0 var(--sp-2); box-shadow: none; border-radius: var(--r-full); color: var(--text); font-family: var(--font-ui); font-size: 14px; font-weight: var(--weight-medium); }
+  .sh-doc:not([data-simple]) .ai-agent.is-phone .ai-toolbar > .ui-iconbtn:not(.ai-phone-close) > svg { display: none; }
+  .sh-doc:not([data-simple]) .ai-agent.is-phone .ai-toolbar > .ui-iconbtn:not(.ai-phone-close)::after { content: attr(aria-label); }
+  .sh-doc:not([data-simple]) .ai-agent.is-phone .ai-toolbar > .ui-iconbtn[aria-disabled="true"] { color: var(--text-disabled); }
+  .ai-phone-model:empty { display: none; }
+  /* Settings with little in them still fill the sheet, or the message box would come up from its place. */
+  .sh-doc:not([data-simple]) .ai-agent.is-phone .ai-settings-screen { flex: 1 1 auto; padding-inline: var(--sp-4); }
+  .ai-setup .ai-settings-actions > .ui-btn { height: 44px; padding: 0 var(--sp-6); border-radius: var(--r-full); font-size: 16px; }
+  .ai-setup { font-size: 14px; line-height: 20px; }
+}
+
+/* Export's last row: why the other files can't be made now, in words (ExportSheet.tsx). */
+.phone-export-why, .phone-export-why .ui-asheet-icon { color: var(--text-secondary); }
+.phone-export-why[aria-expanded="true"] svg { transform: rotate(180deg); }
+.phone-export-later { display: grid; gap: 12px; margin: 0; padding: 4px 16px 12px 64px; list-style: none; }
+.phone-export-later > li { display: grid; }
+
+/*
+ * The simple view (docs/design/mobile-chat.md §7). DocumentShell marks the document; everything that opens a tool
+ * steps out of sight, so a finger on the canvas only ever turns the design. The expert view brings it all back.
+ */
+.sh-doc[data-simple] .ui-studio-pull,
+.sh-doc[data-simple] .studio-tree .ui-dock-rail-slot,
+.sh-doc[data-simple] .vp-phone-view,
+.sh-doc[data-simple] .vp-triad-label,
+.sh-doc[data-simple] .ui-studio-status.is-chip { display: none; }
+/* Its header is in styles/shell.css, with the header of every other page. */
+
+/*
+ * The simple view's chat: a bar that is part of the canvas (no line, the canvas's own foot behind it), and, open, a
+ * sheet as tall as what is in it, up to 60 % of the room. The panel inside is ai/agent/phone.css.
+ */
+.sh-doc[data-simple] .phone-chat { --phone-chat-row: 68px; background: var(--viewport-bottom); box-shadow: none; }
+.sh-doc[data-simple] .phone-chat-layer { background: transparent; }
+/* Where the box will stand, while the panel's code loads: the same height, the same edges. */
+.sh-doc[data-simple] .phone-chat-row { padding: 0 16px; }
+.sh-doc[data-simple] .phone-chat-wait { height: 52px; border-color: var(--border-control); border-radius: 26px; }
+.sh-doc[data-simple] .phone-chat[data-state="expanded"] .phone-chat-layer {
+  height: auto;
+  /* Never more than the room under the header: Android's keyboard can leave less than 300 px, and the title with its close button went under the bar. */
+  max-height: calc(min(var(--phone-chat-room), max(300px, var(--phone-chat-room) * 0.6)) + var(--phone-chat-safe));
+  border: 0;
+  border-radius: 24px 24px 0 0;
+  background: var(--bg-panel);
+  backdrop-filter: none;
+  transition: transform var(--dur-sheet) var(--ease-sheet);
+  animation: phone-chat-up var(--dur-sheet) var(--ease-sheet);
+}
+.sh-doc[data-simple] .phone-chat[data-state="expanded"][data-snap="full"] .phone-chat-layer { height: calc(var(--phone-chat-room) + var(--phone-chat-safe)); }
+.sh-doc[data-simple] .phone-chat[data-state="expanded"][data-snap="full"] .phone-chat-layer,
+.sh-doc[data-simple] .phone-chat[data-state="expanded"] .phone-chat-layer.is-dragging { max-height: calc(var(--phone-chat-room) + var(--phone-chat-safe)); }
+.sh-doc[data-simple] .phone-chat[data-state="expanded"] .phone-chat-layer.is-dragging { transition: none; animation: none; }
+.sh-doc[data-simple] .phone-chat-handle { height: 24px; border-radius: 24px 24px 0 0; }
+.sh-doc[data-simple] .phone-chat-handle .ui-sheet-grip { width: 40px; height: 4px; background: var(--border-control); }
+/* The strip is slim; the finger's target is not. */
+.sh-doc[data-simple] .phone-chat-handle::before { content: ""; position: absolute; inset: -12px 0 auto; height: 44px; }
+@keyframes phone-chat-up { from { transform: translateY(40%); } }
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
+  /* On its side: one column at the right, on the foot of the screen. */
+  .sh-doc[data-simple] .phone-chat[data-compact="phone"] { --phone-chat-row: 52px; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + var(--phone-chat-safe)); width: 360px; background: none; }
+  html[data-kb] .sh-doc[data-simple] .phone-chat[data-compact="phone"] { bottom: calc(var(--ui-kb-h) + var(--sp-2)); }
+  .sh-doc[data-simple] .phone-chat[data-compact="phone"][data-state="expanded"] { right: 0; bottom: 0; width: 392px; }
+  .sh-doc[data-simple] .phone-chat[data-compact="phone"][data-state="expanded"] .phone-chat-layer { height: auto; max-height: none; border-radius: 24px 0 0 0; animation-name: phone-chat-in; }
+}
+@keyframes phone-chat-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sh-doc[data-simple] .phone-chat[data-state="expanded"] .phone-chat-layer { animation: phone-chat-in var(--dur-1) var(--ease-out); }
+}

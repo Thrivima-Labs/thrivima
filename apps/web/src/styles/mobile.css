@@ -82,31 +82,9 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
   .sh-header.is-compact .sh-conn .ui-status-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .sh-header.is-compact .sh-header-more { flex: none; border-radius: var(--r-full); }
 
-  /* Closed: primary action (Share) shows cleanly; tablets keep its label as a sleek pill, phones show a refined circular icon. */
+  /* Closed: a tablet keeps the primary action (Share) in the bar as a pill; a phone has it, with its word, in the panel. */
   .sh-header-overflow { flex: none; }
   .sh-header-overflow:not(.is-open) > :not(.ui-btn--primary):not(:has(.ui-btn--primary)):not(.bug-recording) { display: none; }
-  .sh-header.is-compact:not(.is-tablet) .sh-header-overflow:not(.is-open) .ui-btn--primary {
-    width: var(--control-md);
-    min-width: 44px;
-    padding: 0;
-    justify-content: center;
-    border-radius: var(--r-full);
-    border: 1px solid var(--border-control);
-    background: var(--bg-raised);
-    color: var(--text);
-  }
-  .sh-header.is-compact:not(.is-tablet) .sh-header-overflow:not(.is-open) .ui-btn--primary:hover {
-    background: var(--bg-hover);
-    border-color: var(--accent-border);
-  }
-  .sh-header.is-compact:not(.is-tablet) .sh-header-overflow:not(.is-open) .ui-btn--primary .ui-btn-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
   .sh-header.is-tablet .sh-header-overflow:not(.is-open) .ui-btn--primary {
     border-radius: var(--r-full);
     padding: 0 var(--sp-3);
@@ -257,6 +235,120 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
   /* NumberInput sizes its field from a hidden copy of the text: the copy takes the same 16 px. */
   :root .ui-number-fit::after { font-size: max(16px, 1em); }
 
+  /*
+   * ---------- pages and dialogs people read: nothing under 13 px, sentences at 16 ----------
+   * The type scale is a desktop tool's (11, 12, 13 px). Re-pointed on the pages themselves, not on :root: the editor's
+   * bars and trees are measured for theirs.
+   */
+  :root .ui-dialog,
+  .ad-main,
+  .learn,
+  .sh-page-center,
+  .sh-notfound,
+  .sh-splash,
+  .sh-public-loading {
+    --text-xs: 13px;
+    --text-xs-lh: 18px;
+    --text-sm: 14px;
+    --text-sm-lh: 20px;
+    --text-md: 16px;
+    --text-md-lh: 24px;
+    --text-lg: 18px;
+    --text-lg-lh: 24px;
+  }
+  .ui-dialog .ui-btn, .ad-main .ui-btn, .learn .ui-btn, .sh-page-center .ui-btn { border-radius: var(--r-full); font-size: 16px; }
+  /* A page that is one message: its button is the way on, so it is the size of one. */
+  .sh-page-center .ui-empty-actions { flex-direction: column; align-items: stretch; width: min(320px, 100%); margin-top: var(--sp-3); }
+  .sh-page-center .ui-empty-actions .ui-btn { width: 100%; height: 48px; border-radius: var(--r-full); }
+  .sh-page-center .ui-empty-icon { width: 56px; height: 56px; border-radius: 16px; }
+  /* Keys nobody has: shortcuts in menus, "Enter: Done · Esc: Cancel", the palette's key line. */
+  .ui-menu-item .ui-kbd-text, .ps-dialog-keys, .sh-palette-footer { display: none; }
+  /* Notifications as a page of its own (NotificationsDialog). */
+  .co-notif-dialog .ui-dialog-body { padding: 0; }
+  .co-notif-row { min-height: 56px; }
+  .co-notif-time { color: var(--text-secondary); }
+  /* Team's sections: one line that scrolls sideways, not three lines of tabs over the page. */
+  .ad-nav { overflow-x: auto; scrollbar-width: none; }
+  .ad-nav::-webkit-scrollbar { display: none; }
+  .ad-nav-list { flex-wrap: nowrap; }
+  .ad-nav-link { white-space: nowrap; font-size: 15px; }
+
+  /* ---------- the expert view's header, and the panel under its three dots: every row the same, each with its words ---------- */
+  .sh-header.is-compact .sh-header-overflow:not(.is-open) > :not(.bug-recording) { display: none; }
+  /* Undo stands beside a design that has something to undo. */
+  .sh-header.is-compact .sh-undo-redo:has(> [aria-disabled="true"]) { display: none; }
+  .sh-header.is-compact .sh-header-more > svg { width: 24px; height: 24px; color: var(--text); }
+  .sh-header.is-compact .sh-simple-name { padding-left: 2px; }
+  /* Only trouble is said: "Not saved", "Offline". */
+  .sh-header.is-compact .sh-conn.is-worded { padding: 0 var(--sp-2); }
+  .sh-header.is-compact .sh-conn.is-worded .ui-status-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; color: var(--text); font-size: 13px; }
+  .sh-header-overflow.is-open { gap: 0; width: min(320px, calc(100vw - 2 * var(--sp-2))); border-color: var(--border-subtle); background: var(--bg-raised); backdrop-filter: none; }
+  :root .sh-header .sh-header-overflow.is-open :is(.ui-btn, .ui-iconbtn, .ui-avatar), .sh-header-overflow.is-open .sh-nav-panel > a {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--sp-3);
+    width: 100%;
+    height: 48px;
+    margin: 0;
+    padding: 0 var(--sp-3);
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text);
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: var(--weight-medium);
+  }
+  :root .sh-header .sh-header-overflow.is-open :is(.ui-btn, .ui-iconbtn, .ui-avatar):active, .sh-header-overflow.is-open .sh-nav-panel > a:active { background: var(--bg-active); }
+  :root .sh-header .sh-header-overflow.is-open :is(.ui-btn, .ui-iconbtn) svg:first-of-type, .sh-header-overflow.is-open .sh-nav-panel svg { flex: none; width: 20px; height: 20px; color: var(--text-secondary); }
+  /* A chevron says a menu follows; it stands at the end of the row, not after the word. */
+  :root .sh-header .sh-header-overflow.is-open .ui-btn > svg:last-child:not(:first-child) { width: 16px; height: 16px; margin-left: auto; }
+  .sh-header-overflow.is-open .ui-iconbtn::after { font-size: 16px; line-height: 24px; }
+  .sh-header-overflow.is-open .ui-avatar .ui-sr-only { font-size: 16px; }
+  /*
+   * What people come for stands at the top, telling us things at the end, whatever page puts them in the panel: the way
+   * back, signing in, Share, Export; then the page's own; then Report a bug and Feedback.
+   */
+  .sh-header-overflow.is-open > .sh-view-switch { order: -4; }
+  .sh-header-overflow.is-open > .sh-panel-signin { order: -3; }
+  /* The page's own Sign in button is the desktop bar's: here it is the plain row above. */
+  :root .sh-header .sh-header-overflow.is-open > .sh-panel-signin ~ .ui-btn.sh-guest-signin { display: none; }
+  .sh-header-overflow.is-open > .ui-btn--primary { order: -2; }
+  .sh-header-overflow.is-open > .sh-export { order: -1; }
+  .sh-header-overflow.is-open > .ui-iconbtn[aria-label="Report a bug"], .sh-header-overflow.is-open > .fb-trigger { order: 1; }
+
+  /*
+   * ---------- menus ----------
+   * Read at arm's length. A long press opens its menu at the foot of the screen, as wide as the screen: at the finger it
+   * ran off the side, and hid the very thing it was about.
+   */
+  :root .ui-menu { border-color: var(--border-subtle); border-radius: 16px; }
+  :root .ui-menu-text { font-size: 15px; line-height: 20px; }
+  :root .ui-menu-item { gap: var(--sp-3); padding: 0 var(--sp-3); border-radius: 12px; }
+  :root .ui-menu-label { padding: var(--sp-1_5) var(--sp-3) 0; font-size: 13px; line-height: 18px; font-weight: var(--weight-medium); }
+  :root .ui-menu-hint { max-width: 120px; color: var(--text-secondary); font-size: 13px; line-height: 18px; }
+  :root .ui-menu-header-subtitle { font-size: 13px; line-height: 18px; }
+  [data-radix-popper-content-wrapper]:has(> .ui-context-menu) { position: fixed !important; inset: auto 8px calc(8px + env(safe-area-inset-bottom, 0px)) !important; min-width: 0 !important; transform: none !important; }
+  :root .ui-menu.ui-context-menu { width: 100%; max-width: none; max-height: min(56dvh, 480px); --ui-menu-dx: 0px; --ui-menu-dy: 12px; transform-origin: bottom; }
+
+  /* ---------- the search over everything: as wide as the screen, with a way out that is not the Esc key ---------- */
+  :root .sh-palette { top: calc(8px + env(safe-area-inset-top, 0px)); width: calc(100vw - 16px); border-radius: 20px; }
+  :root .sh-palette-search { padding-right: var(--sp-1); }
+  :root .sh-palette-list { max-height: calc(100dvh - 88px - var(--ui-kb-h, 0px)); }
+  :root .sh-palette-item { min-height: 48px; gap: var(--sp-3); border-radius: 12px; font-size: 15px; }
+  :root .sh-palette-group [cmdk-group-heading] { font-size: 13px; line-height: 18px; }
+  :root .sh-palette-item-text { flex-direction: column; align-items: stretch; gap: 0; }
+  :root .sh-palette-item-label { max-width: 100%; }
+  :root .sh-palette-item-kbd { display: none; }
+  .sh-tabnav .ui-kbd, .sh-tabnav-row .ui-kbd { display: none; }
+
+  /* ---------- names in the view: the letters of the axes and the planes, to be read in light and dark ---------- */
+  .vp-triad-label { color: var(--text); font-size: 13px; }
+  .vp-plane-label { font-size: 13px; }
+  :root .sh-doc:not([data-simple]) :is(.ui-badge, .cg-marker) { font-size: 12px; }
+
   /* ---------- document layout: header, the tab's content, the chat bar, the element tabs ---------- */
   /* Sheets sit on the chat bar, whose height already holds the safe area (the strip below it holds its own). */
   .sh-doc {
@@ -339,6 +431,8 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
    */
   html[data-kb] .sh-doc { padding-bottom: var(--ui-kb-h); --ui-sheet-bottom: var(--ui-kb-h); }
   html[data-kb] .sh-etabs { display: none; }
+  /* The simple home's box sits on the keyboard, as a design's does (SimpleHome.tsx publishes it there). */
+  html[data-kb] .sh-simple { padding-bottom: var(--ui-kb-h); }
   :root[data-kb] .ui-dialog,
   :root[data-kb] .ui-dialog[data-size] { height: calc(100dvh - var(--ui-kb-h)); }
 
@@ -369,7 +463,7 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 }
 
 /* A phone on its side: no rail, and the chat is a pill over the canvas (shell/phone/phone.css); sheets sit beside the model, at the right. */
-@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
   /* 390 px of height: the bars give the model what they can, still 40 px or more under the finger. */
   :root {
     --header-h: 44px;

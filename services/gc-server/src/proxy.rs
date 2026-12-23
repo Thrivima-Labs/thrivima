@@ -11,7 +11,7 @@
 
 use crate::config::Config;
 use axum::http::HeaderMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 
 /// An address range in CIDR notation, such as `10.0.0.0/8` or `::1/128`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +67,20 @@ fn canonical(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
         v4 => v4,
+    }
+}
+
+/// What limits per address count a client by: its IPv4 address, or the /64 its
+/// IPv6 address is in. A home, or a class on one Wi-Fi, has a whole /64, and a
+/// single device can use a new address of it for every call.
+pub fn address_key(ip: &str) -> String {
+    match ip.parse::<IpAddr>().map(canonical) {
+        Ok(IpAddr::V6(v6)) => {
+            let [a, b, c, d, ..] = v6.segments();
+            format!("{}/64", Ipv6Addr::new(a, b, c, d, 0, 0, 0, 0))
+        }
+        Ok(v4) => v4.to_string(),
+        Err(_) => ip.to_string(),
     }
 }
 
@@ -193,6 +207,16 @@ mod tests {
 
     fn default_trust() -> ProxyTrust {
         trust(true, &DEFAULT_TRUSTED)
+    }
+
+    #[test]
+    fn a_limit_counts_an_ipv6_network_as_one_address() {
+        assert_eq!(address_key("203.0.113.7"), "203.0.113.7");
+        assert_eq!(address_key("::ffff:203.0.113.7"), "203.0.113.7");
+        assert_eq!(address_key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+        assert_eq!(address_key("2001:db8:1:2:a:b:c:d"), "2001:db8:1:2::/64");
+        assert_eq!(address_key("2001:db8:1:3::1"), "2001:db8:1:3::/64");
+        assert_eq!(address_key("unknown"), "unknown");
     }
 
     #[test]

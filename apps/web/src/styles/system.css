@@ -81,6 +81,8 @@
 /* A narrow bar keeps the cell that decides: mass goes first, then a clean build; hide before it crushes into unreadable 1-letter stubs. */
 @container (max-width: 680px) { :root .sh-verdict-cell[data-rank="3"] { display: none; } }
 @container (max-width: 480px) { :root .sh-verdict-cell[data-rank="2"] { display: none; } }
+/* The last cell left: its own padding goes before the words of its second line. */
+@container (max-width: 214px) { :root .sh-header-center .sh-verdict-cell { gap: var(--sp-1); padding: 0 var(--sp-1); } }
 @container (max-width: 190px) { :root .sh-verdict { display: none; } }
 :root[data-density="compact"] .sh-verdict-words { line-height: 14px; }
 :root[data-density="compact"] .sh-verdict-numbers { line-height: 14px; }
@@ -160,7 +162,7 @@
   }
 }
 /* Restore landscape-phone bottom-left filter placement (system.css loads after mobile.css). */
-@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
   :root .ps-filter {
     left: var(--sp-2);
     right: auto;

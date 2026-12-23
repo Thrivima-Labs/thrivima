@@ -2,6 +2,8 @@ import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { menuPointFor } from "./contextMenuInput";
+import { useBackCloses } from "../../shell/phone/back";
+import { usePhone } from "../lib/media";
 import { noteOverlayClosed, setMenuReturnTarget } from "./focusReturn";
 import { lastInputWasKeyboard } from "./inputModality";
 import { useOpenItems } from "./Menu";
@@ -60,7 +62,7 @@ export function ContextMenu({ items, children, disabled, onOpenChange, label }: 
       <ContextMenuPrimitive.Trigger asChild disabled={disabled} onContextMenu={placeKeyboardMenu}>
         {children}
       </ContextMenuPrimitive.Trigger>
-      <MenuPanel items={shown} label={label} />
+      <MenuPanel items={shown} label={label} open={open} />
     </ContextMenuPrimitive.Root>
   );
 }
@@ -73,6 +75,11 @@ function trackReturn(open: boolean): boolean {
 
 function MenuPanel({ items, label, open = false, focusFirst = false }: { items: MenuItem[]; label?: string; open?: boolean; focusFirst?: boolean }) {
   const panel = useRef<HTMLDivElement>(null);
+  // A long press opens the menu while the finger is still down, and on a phone the menu stands at the foot of the screen,
+  // perhaps under that finger: lifting it is not a choice. Only a press that began on the menu counts.
+  const pressed = useRef(false);
+  // Radix has no way to close a context menu from outside: a phone's Back is the Esc its own keyboard lacks.
+  useBackCloses(usePhone() && open, () => panel.current?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
   // Opened from the keyboard through openContextMenuAt: the first item takes focus, as it does when a trigger opens the menu.
   useEffect(() => {
     if (!open || !focusFirst) return;
@@ -88,7 +95,22 @@ function MenuPanel({ items, label, open = false, focusFirst = false }: { items: 
         loop
         aria-label={label}
         // Focus is about to go back: a tooltip there must not pop up on that focus.
-        onCloseAutoFocus={noteOverlayClosed}
+        onCloseAutoFocus={() => {
+          pressed.current = false;
+          noteOverlayClosed();
+        }}
+        onPointerDownCapture={() => {
+          pressed.current = true;
+        }}
+        onPointerUpCapture={(e) => {
+          if (e.pointerType === "touch" && !pressed.current) e.stopPropagation();
+        }}
+        onClickCapture={(e) => {
+          // A key's click has no detail; the browser's own, for the lifted finger, has.
+          if (pressed.current || !e.detail) return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         {...containMenuEvents}
       >
         <MenuEntries items={items} kit={contextKit} />

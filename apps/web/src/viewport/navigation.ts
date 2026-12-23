@@ -317,6 +317,8 @@ export class CadNavigation {
   ignore: ((e: PointerEvent) => boolean) | null = null;
   /** When true for a primary pen drag (Apple Pencil), dragging orbits the 3D view instead of doing nothing. */
   penOrbits: ((e: PointerEvent) => boolean) | null = null;
+  /** Set where a drag that starts beside the model turns about the model instead of the view's target (a simple view). */
+  centreOf: (() => THREE.Vector3 | null) | null = null;
   /** What an orbit turns about while one is under way; the view draws the pivot dot there. */
   pivot: THREE.Vector3 | null = null;
   /** True from the moment a second finger lands until every finger is up: none of that is a tap. */
@@ -593,7 +595,7 @@ export class CadNavigation {
       this.anim = null;
       this.userMoved = true;
       // Orbit about what was under the cursor when the press began, else about the target.
-      if (d.action === "orbit") this.pivot = this.surfaceAt?.(this.ndc(d.x0, d.y0)) ?? this.target.clone();
+      if (d.action === "orbit") this.pivot = this.surfaceAt?.(this.ndc(d.x0, d.y0)) ?? this.centreOf?.() ?? this.target.clone();
     }
     d.x = x;
     d.y = y;

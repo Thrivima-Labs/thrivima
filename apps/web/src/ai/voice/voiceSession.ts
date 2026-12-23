@@ -17,7 +17,7 @@ import type { Microphone, Speaker } from "./audio";
 import { toDeclaration, type GeminiFunctionDeclaration } from "./geminiSchema";
 import { SCHEMA_TOOL, schemaResult, tierTools, unwrapUse, USE_TOOL } from "./toolTiers";
 import { MARK_SKETCH_DESCRIPTION, MARK_SKETCH_PARAMS, MARK_SKETCH_TOOL, POINT_TOOL, POINT_TOOL_DESCRIPTION, POINT_TOOL_PARAMS, type MarkSketch } from "./mark";
-import { activityMessage, audioEndMessage, audioMessage, closeReason, frameText, liveTokenUrl, liveUrl, parseServerMessage, setupMessage, textMessage, toolResponseMessage, type FunctionCall, type FunctionResponse, type LiveEvent } from "./liveProtocol";
+import { activityMessage, audioEndMessage, audioMessage, closeReason, frameText, imageMessage, liveTokenUrl, liveUrl, parseServerMessage, setupMessage, textMessage, toolResponseMessage, type FunctionCall, type FunctionResponse, type LiveEvent } from "./liveProtocol";
 
 /** The parts of a WebSocket the session uses. */
 export interface LiveSocket {
@@ -61,6 +61,8 @@ export interface VoiceTurn {
   user: string;
   /** The user typed (some of) it rather than saying it. */
   typed?: boolean;
+  /** A photo the user sent with it: a small thumbnail (data URL) for the chat. */
+  photo?: string;
   reply: string;
   steps: Step[];
   changes: ChangeSummary | null;
@@ -99,6 +101,8 @@ export interface VoiceOptions {
 export interface VoiceLive {
   user: string;
   typed: boolean;
+  /** The thumbnail of a photo sent in this turn. */
+  photo?: string;
   reply: string;
   steps: Step[];
 }
@@ -168,6 +172,20 @@ export function throughAllUnasked(call: { name: string; args: Record<string, unk
 export const THROUGH_ALL_REFUSED =
   "Not done: this would cut through the whole part, and the user did not ask to go through. Cut through the marked wall only: add_hole with end up_to_next, or add_extrude with end blind and depth = the wall_thickness_mm sketch_at_mark gave. Or ask the user how deep.";
 
+/**
+ * How to read a photo. Kept apart from the spoken rules because every workspace's rules (the Part Studio's, an
+ * assembly's) get it: a photo means the same wherever it is sent.
+ */
+export const PHOTO_RULES = `## Photos
+The user can send a photo with a message: a real object (often a broken part, or the thing a new part must fit), a drawing or a screen.
+- First say in one short sentence what you see, so the user knows you looked at the right thing.
+- Take the shape, proportions and features from the photo: outline, rounded or square corners, holes, slots, ribs, where they are.
+- Take sizes only from the user's words. A photo has no scale: never invent an absolute size from it. When the user gave no measurement, ask for one (the length, or the size of one feature) before building, and scale the rest from the photo's proportions.
+- Build it with the tools as usual, then say the main sizes you used.`;
+
+/** What goes with a photo sent without words, so Gemini answers it. */
+export const PHOTO_ONLY_TEXT = "Here is a photo of it.";
+
 const EMPTY_TURN = (): VoiceLive => ({ user: "", typed: false, reply: "", steps: [] });
 
 /** A tool result as Gemini takes it: an object, without pictures. */
@@ -199,9 +217,9 @@ export class VoiceSession {
   private cancelled = new Set<string>();
   private muted = false;
   private micWanted = true;
-  /** Gemini has taken the setup: text can go now. Typed before that, it waits here. */
+  /** Gemini has taken the setup: text and photos can go now. Sent before that, they wait here, in order. */
   private ready = false;
-  private pendingText: string[] = [];
+  private pending: Array<{ text: string; photo?: string }> = [];
   private ended = false;
   private status: VoiceStatus = "closed";
   private n = 0;
@@ -271,7 +289,7 @@ export class VoiceSession {
     const functions = tiers.declared;
     this.more = tiers.more;
     this.declared = new Set(functions.map((f) => f.name));
-    const system = [probe.system, probe.voice?.rules ?? VOICE_RULES, tiers.catalogue, probe.context("The voice session has started. This is the model now; read it again with the tools before relying on it later.")].filter(Boolean).join("\n\n");
+    const system = [probe.system, probe.voice?.rules ?? VOICE_RULES, PHOTO_RULES, tiers.catalogue, probe.context("The voice session has started. This is the model now; read it again with the tools before relying on it later.")].filter(Boolean).join("\n\n");
     probe.rollback();
     return { system, functions };
   }
@@ -358,25 +376,29 @@ export class VoiceSession {
   }
 
   /** Text is not activity by itself with manual turns: outside a held turn it is a turn of its own. */
-  private sendTyped(t: string): void {
+  private sendTyped(t: string, photo?: string): void {
     const own = this.manual && !this.activity;
     if (own) this.send(activityMessage(true));
-    this.send(textMessage(t));
+    if (photo) this.send(imageMessage(photo));
+    this.send(textMessage(t || PHOTO_ONLY_TEXT));
     if (own) this.send(activityMessage(false));
   }
 
   /**
    * A typed message, into the same conversation as the spoken ones: Gemini answers it the same way (out
    * loud, with the tools), and it can come between spoken sentences. Typed before Gemini is ready, it waits.
+   * A photo goes first, so Gemini has seen it when the words arrive; a photo alone gets a short line so
+   * Gemini answers it rather than waiting for more.
    */
-  sendText(text: string): void {
+  sendText(text: string, photo?: { data: string; thumb?: string }): void {
     const t = text.trim();
-    if (!t || this.ended) return;
-    this.turn.user = this.turn.user ? `${this.turn.user} ${t}` : t;
+    if ((!t && !photo) || this.ended) return;
+    if (t) this.turn.user = this.turn.user ? `${this.turn.user} ${t}` : t;
+    if (photo?.thumb) this.turn.photo = photo.thumb;
     this.turn.typed = true;
     this.emitLive();
-    if (this.ready) this.sendTyped(t);
-    else this.pendingText.push(t);
+    if (this.ready) this.sendTyped(t, photo?.data);
+    else this.pending.push({ text: t, photo: photo?.data });
   }
 
   /** How loud the microphone is, 0–1. */
@@ -396,7 +418,7 @@ export class VoiceSession {
     switch (e.type) {
       case "setup_complete":
         this.ready = true;
-        for (const t of this.pendingText.splice(0)) this.sendTyped(t);
+        for (const m of this.pending.splice(0)) this.sendTyped(m.text, m.photo);
         void this.openAudio();
         break;
       case "audio":
@@ -591,8 +613,8 @@ export class VoiceSession {
       if (summary === false) rolledBack = "The document refused the changes (it may have been edited meanwhile), so nothing was saved.";
       else changes = summary;
     }
-    if (turn.user.trim() || turn.reply.trim() || turn.steps.length) {
-      this.events.onTurn?.({ user: turn.user.trim(), ...(turn.typed ? { typed: true } : {}), reply: turn.reply.trim(), steps: turn.steps, changes, ...(rolledBack ? { rolledBack } : {}), ...(confirm ? { confirm } : {}) });
+    if (turn.user.trim() || turn.reply.trim() || turn.steps.length || turn.photo) {
+      this.events.onTurn?.({ user: turn.user.trim(), ...(turn.typed ? { typed: true } : {}), ...(turn.photo ? { photo: turn.photo } : {}), reply: turn.reply.trim(), steps: turn.steps, changes, ...(rolledBack ? { rolledBack } : {}), ...(confirm ? { confirm } : {}) });
     }
     this.emitLive();
     if (!this.ended) this.setStatus(this.muted ? "muted" : "listening");

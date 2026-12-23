@@ -30,7 +30,7 @@ export const TRIM_TO = 0.7;
 
 // R7-G: an attachment costs what the server will send for it (about 4 characters a token), not its reference.
 const partsSize = (c: Exclude<LlmMessage["content"], string | null | undefined>) => c.reduce((n, p) => n + (p.type === "gc_attachment" ? (p.tokens ?? 1000) * 4 : JSON.stringify(p).length), 0);
-const size = (m: LlmMessage) => (typeof m.content === "string" ? m.content.length : m.content ? partsSize(m.content) : 0) + JSON.stringify(m.tool_calls ?? []).length + JSON.stringify((m as { anthropic_content?: unknown }).anthropic_content ?? "").length + JSON.stringify(m.reasoning_details ?? "").length;
+const size = (m: LlmMessage) => (typeof m.content === "string" ? m.content.length : m.content ? partsSize(m.content) : 0) + JSON.stringify(m.tool_calls ?? []).length + JSON.stringify((m as { anthropic_content?: unknown }).anthropic_content ?? "").length + JSON.stringify(m.reasoning_details ?? "").length + (m.reasoning_content?.length ?? 0);
 export const messagesSize = (ms: readonly LlmMessage[]) => ms.reduce((n, m) => n + size(m), 0);
 
 const MARK = '"trimmed":true';
@@ -95,4 +95,22 @@ export function trimMessages(messages: LlmMessage[], protect: number, budget = C
     }
   }
   return changed;
+}
+
+/** How much of each turn stays in `lastExchange`: enough for a question and what it was about. */
+const EXCHANGE_CHARS = 1000;
+
+/**
+ * An earlier chat cut down to its last question and answer, in words only: "Yes, go ahead" means nothing without what
+ * was asked. An answer keeps its end, where the question is, and a wish its beginning.
+ */
+export function lastExchange(chat: readonly LlmMessage[]): LlmMessage[] {
+  const at = chat.findLastIndex((m) => m.role === "assistant");
+  const wish = chat.slice(0, Math.max(0, at)).findLast((m) => m.role === "user");
+  // The conversation must still open with the user (Claude requires it).
+  if (!wish) return [];
+  return [
+    { role: "user", content: textOf(wish.content).slice(0, EXCHANGE_CHARS) },
+    { role: "assistant", content: textOf(chat[at].content).slice(-EXCHANGE_CHARS) },
+  ];
 }

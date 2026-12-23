@@ -827,11 +827,13 @@ export function studioCommands(api: StudioApi): StudioCommand[] {
   }
 
   // ------------------------------------------------ export one part (the canvas and Parts menus)
-  const partArg = schema({ part: str("Part id or name; defaults to the selected part") });
+  const partArg = schema({ part: str("Part id or name; defaults to the selected part, or to the only one") });
+  // With one part there is nothing to choose: asking to select it first was a riddle on a phone, where nothing says how.
+  const partToExport = (args: unknown) => targetParts(api, args)[0] ?? ((args as { part?: unknown } | undefined)?.part == null && api.bodies.length === 1 ? api.bodies[0] : undefined);
   const partExportReason = (kind: BodyExportKind, args: unknown) => {
     const blocked = blockedExportReason();
     if (blocked) return blocked;
-    const part = targetParts(api, args)[0];
+    const part = partToExport(args);
     if (!part) return api.bodies.length ? "Select a part first." : "Nothing to export yet: model a part first.";
     if (kind === "stl" || kind === "3mf") return canMeshExport(part) ? null : "This part has no mesh to export yet.";
     return api.exactExportReason;
@@ -849,7 +851,7 @@ export function studioCommands(api: StudioApi): StudioCommand[] {
       reason: () => partExportReason(kind, undefined),
       reasonFor: (a) => partExportReason(kind, a),
       run: (args) => {
-        const part = targetParts(api, args)[0];
+        const part = partToExport(args);
         if (part && !partExportReason(kind, args)) api.exportPart(part.id, kind);
       },
     });

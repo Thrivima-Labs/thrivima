@@ -16,6 +16,7 @@
  *   document (the server answers 404) or a guest (401) stays in this browser.
  */
 import { api } from "../../api/http";
+import { storedDraft } from "./phoneStatus";
 import { CONVERSATION_PREFIX, dropConversation, hasConversation, loadConversation, receiveConversation, setEvictHook, setPersistHook, type ChatEntry } from "./conversation";
 
 export interface ChatMeta {
@@ -68,6 +69,8 @@ function write(k: string, v: unknown): void {
 
 const lists = new Map<string, ChatMeta[]>();
 const opened = new Map<string, string>();
+/** Items whose open chat is only a blank one, made because this browser knew of none. */
+const blank = new Set<string>();
 const watchers = new Map<string, Set<() => void>>();
 const notify = (item: string) => {
   for (const f of [...(watchers.get(item) ?? [])]) f();
@@ -108,6 +111,7 @@ export function openChat(item: string): string {
   let id = read<string | null>(OPEN + item, null);
   if (!id) {
     id = newChatId();
+    blank.add(item);
     // A conversation from before chats were kept: it becomes the first chat.
     try {
       const raw = sessionStorage.getItem(OLD + item);
@@ -127,6 +131,7 @@ export function openChat(item: string): string {
 }
 
 function setOpen(item: string, id: string): void {
+  blank.delete(item);
   opened.set(item, id);
   write(OPEN + item, id);
   notify(item);
@@ -144,7 +149,8 @@ export function startNewChat(item: string): string {
 /** Documents the server has no chats for us on (local documents): skipped until auth or permissions change. */
 const localOnly = new Set<string>();
 const docOf = new Map<string, string>();
-const pending = new Map<string, number>();
+/** Saves to the account that wait for the words to settle. */
+const pending = new Map<string, { timer: number; save(): Promise<unknown> }>();
 
 /** Clears the local-only cache so server chat sync resumes after sign-in or permission changes. */
 export function clearLocalOnlyChats(docId?: string): void {
@@ -167,18 +173,31 @@ function upload(item: string, chat: string, entries: readonly ChatEntry[]): void
   const docId = docOf.get(item);
   if (!docId || localOnly.has(docId)) return;
   const k = chatKeyOf(item, chat);
-  window.clearTimeout(pending.get(k));
+  window.clearTimeout(pending.get(k)?.timer);
+  const save = () => {
+    pending.delete(k);
+    const body = { document_id: docId, key: item, title: chatTitle(entries), entries: forServer(entries) };
+    return api("PUT", `/ai/chats/${encodeURIComponent(chat)}`, body).catch((e: unknown) => {
+      if (offServer(e)) localOnly.add(docId);
+    });
+  };
   // Saved a moment after the last change: a reply streams in as many saves.
-  pending.set(
-    k,
-    window.setTimeout(() => {
-      pending.delete(k);
-      const body = { document_id: docId, key: item, title: chatTitle(entries), entries: forServer(entries) };
-      void api("PUT", `/ai/chats/${encodeURIComponent(chat)}`, body).catch((e: unknown) => {
-        if (offServer(e)) localOnly.add(docId);
-      });
-    }, 1200),
-  );
+  pending.set(k, { timer: window.setTimeout(() => void save(), 1200), save });
+}
+
+/** Saves what is waiting now: the person is about to sign out. */
+export async function flushChats(): Promise<void> {
+  const waiting = [...pending.values()];
+  for (const p of waiting) window.clearTimeout(p.timer);
+  await Promise.all(waiting.map((p) => p.save()));
+}
+
+/** Signed out (shell/signedOut.ts): what is still in this browser is read again. */
+export function forgetMemory(): void {
+  lists.clear();
+  opened.clear();
+  blank.clear();
+  docOf.clear();
 }
 
 /** What the server keeps of a chat: the words, steps and change cards; generated pictures stay in this browser. */
@@ -260,10 +279,28 @@ export async function resumeChat(item: string, id: string): Promise<void> {
   setOpen(item, id);
 }
 
+/**
+ * Goes on with the newest chat when this browser had none of its own: it is another one, or the person has signed out
+ * and in again (shell/signedOut.ts). For the simple view, which has no list to open it from. Not over words typed meanwhile.
+ */
+export async function takeUpChat(item: string): Promise<void> {
+  const newest = chatList(item)[0];
+  const free = () => blank.has(item) && !loadConversation(chatKeyOf(item, openChat(item))).length && !storedDraft(chatKeyOf(item, openChat(item))).trim();
+  if (!newest || !free()) return;
+  try {
+    const c = await api<{ entries: ChatEntry[] }>("GET", `/ai/chats/${encodeURIComponent(newest.id)}`);
+    if (!free() || !Array.isArray(c.entries) || !c.entries.length) return;
+    receiveConversation(chatKeyOf(item, newest.id), c.entries);
+    setOpen(item, newest.id);
+  } catch {
+    /* the design is there without it */
+  }
+}
+
 /** Forgets chat `id` of `item`: here and in the account. An open chat is replaced by a new one. */
 export async function deleteChat(item: string, id: string): Promise<void> {
   const key = chatKeyOf(item, id);
-  window.clearTimeout(pending.get(key));
+  window.clearTimeout(pending.get(key)?.timer);
   pending.delete(key);
   dropConversation(key);
   setList(item, chatList(item).filter((c) => c.id !== id));

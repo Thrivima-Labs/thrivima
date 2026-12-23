@@ -478,6 +478,10 @@ button.ai-chip-main:hover {
 }
 .ai-allowance--low { color: var(--warning-solid); }
 .ai-allowance--out { color: var(--danger); }
+/* What this message costs (shell/phone/CoinCost), in the meter's place where the server counts coins: one quiet line. */
+.ai-composer:not(.ai-phone-dock) > .tv-cost { display: flex; flex: none; align-items: center; gap: var(--sp-2); font-size: var(--text-xs); line-height: var(--text-xs-lh); }
+.ai-composer:not(.ai-phone-dock) > .tv-cost .tv-cost-line { gap: var(--sp-1); font-weight: var(--weight-medium); }
+.ai-composer:not(.ai-phone-dock) > .tv-cost .tv-cost-line > svg { width: 14px; height: 14px; }
 
 .ai-limit {
   display: flex;

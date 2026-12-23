@@ -6,7 +6,7 @@
  * bridge to the C4 registry for UI actions.
  */
 import { orderedFeatures, type Tab } from "../../doc/types";
-import { asFunctionTool, createDocEngine, createEngine, failureText, runTool, SIM_TOOL_NAMES, standardsKernel, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
+import { asFunctionTool, createDocEngine, createEngine, failureText, runTool, SIM_TOOL_NAMES, standardsKernel, withNamedRefs, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
 import { local } from "../../kernel/local";
 import { libraryTools } from "@graphicad/ai-core/src/library";
 import { listCommands, normalizeParams, runCommand, type CommandInfo } from "../../ui/commands";
@@ -460,11 +460,14 @@ export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAtt
   const gen = gs
     ? [...genTools(genHostFor(tx, gs)), ...parametricTools(parametricHostFor(tx, gs))].filter((t) => !taken.has(t.name))
     : [];
+  const legacy = legacyTools(tx, taken);
+  // They read this Component's faces and edges, so "face:<feature name>.end" works in them as in the engine's tools.
+  const takesRefs = new Set(legacy.map((t) => t.name));
   const extra = [
     ...docs,
     ...handOff,
     ...gen,
-    ...legacyTools(tx, taken),
+    ...legacy,
     ...commandTools(() => documentAway(tx.doc().id)),
     workInComponentTool(tx, docs.find((t) => t.name === "create_tab")),
     openTabTool({
@@ -500,7 +503,7 @@ export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAtt
     async run(name, args) {
       const tool = byName.get(name);
       if (!tool || taken.has(name)) return engine.run(name, args);
-      return runTool(tx, tool, args);
+      return runTool(tx, tool, takesRefs.has(name) ? withNamedRefs(tx, args) : args);
     },
   };
 }

@@ -5,6 +5,7 @@
  * the DOM and the rest of the app.
  */
 import type * as THREE from "three";
+import { phrase } from "../i18n";
 import { runCommand } from "../ui/commands";
 import { toast } from "../ui";
 import { readPersisted, writePersisted } from "../ui/lib/persist";
@@ -12,6 +13,9 @@ import { keyStep, type CadNavigation } from "./navigation";
 
 /** What a screen reader announces for the canvas, and what the keys do. */
 export const CANVAS_LABEL = "3D view. Arrow keys orbit, Shift for 90 degrees, Ctrl to pan, plus and minus zoom, F fits.";
+/** On a phone's simple view, where there are fingers and no keys. */
+const SIMPLE_LABEL = "Your design in 3D. Drag to turn it.";
+export const nameView = (canvas: HTMLElement, simple: boolean): void => canvas.setAttribute("aria-label", phrase(simple ? SIMPLE_LABEL : CANVAS_LABEL));
 
 /**
  * Makes the canvas a focusable control that orbits, pans and zooms from the
@@ -50,7 +54,7 @@ export function installViewKeyboard(canvas: HTMLElement, nav: () => CadNavigatio
   canvas.tabIndex = 0;
   canvas.setAttribute("role", "application");
   canvas.setAttribute("aria-roledescription", "3D view");
-  canvas.setAttribute("aria-label", CANVAS_LABEL);
+  canvas.setAttribute("aria-label", phrase(CANVAS_LABEL));
   canvas.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Control+ArrowLeft + -");
   // A click focuses the canvas too; the ring shows for Tab and for the view keys only (see viewport.css).
   const onPointer = () => canvas.setAttribute("data-pointer-focus", "");

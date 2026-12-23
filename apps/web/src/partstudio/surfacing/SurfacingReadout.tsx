@@ -4,7 +4,7 @@
  * over its limit is flagged. Reuses the Spring readout's styles.
  */
 import { phrase } from "../../i18n";
-import { readoutRows } from "./surfacingReadout";
+import { readoutRows } from "./surfacingReadoutRows";
 
 export default function SurfacingReadout({ kind, data, failed, updating }: { kind: string; data: Record<string, unknown> | undefined; failed: boolean; updating: boolean }) {
   const rows = readoutRows(kind, data);

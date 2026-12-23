@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::time::Duration;
 
-/// Per-IP registration ceiling (protects Argon2 CPU and email enumeration without
-/// interfering with normal sign-ups or test fixtures).
-const REGISTER_MAX_ATTEMPTS: u32 = 20;
+/// The time the per-IP registration ceiling (`CloudPlugin::signups_per_ip`) is
+/// for. It protects Argon2 CPU and email enumeration without interfering with
+/// normal sign-ups or test fixtures.
 const REGISTER_WINDOW: Duration = Duration::from_secs(900);
 
 #[derive(Deserialize)]
@@ -76,12 +76,16 @@ pub async fn register(
     ClientIp(ip): ClientIp,
     Body(req): Body<RegisterReq>,
 ) -> ApiResult<Response> {
+    let plugin = st.plugin.clone();
+    let per_ip = st.db.call(move |c| plugin.signups_per_ip(c)).await?;
     RateLimiter::new(
         st.state.clone(),
         "register",
-        Limit::new(REGISTER_MAX_ATTEMPTS, REGISTER_WINDOW),
+        Limit::new(per_ip, REGISTER_WINDOW),
     )
-    .check(&ip)
+    // A raised limit starts afresh; an address already at the old one would
+    // otherwise wait out the hour all the same.
+    .check(&format!("{per_ip}/{}", crate::proxy::address_key(&ip)))
     .await?;
     let name = validate_name("name", &req.name, 100)?;
     let email = normalize_email(&req.email)?;

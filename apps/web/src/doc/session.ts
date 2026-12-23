@@ -186,6 +186,32 @@ interface LocalRecord {
   undoOf?: number;
 }
 
+/** What a guest's design is in this browser. `stamp` comes first: it says which save this is without parsing all of it. */
+interface Stored {
+  stamp?: string;
+  doc: Document;
+  records: LocalRecord[];
+}
+const stampOf = (raw: string): string | null => /^\{"stamp":"([^"]+)"/.exec(raw)?.[1] ?? null;
+
+/** Edits kept for Undo; and where that much no longer fits, the last few, so that the design itself still does. */
+const MOST_RECORDS = 2000;
+const FEWEST_RECORDS = 5;
+
+/** Safari, Chrome and Firefox each name it a little differently; storage that is switched off is not storage that is full. */
+const isFull = (e: unknown) => /quota/i.test((e as Error | null)?.name ?? "");
+
+/**
+ * How the last save went: "little" is all of the design and only its last edits, "none" is not at all, so what was
+ * done since the save before lives only as long as the page.
+ */
+export type SaveRoom = "enough" | "little" | "none";
+
+/**
+ * A design may be open in two tabs. Each keeps it whole, so the last to save used to erase what the other had done.
+ * Now every save has a stamp, and a tab that finds another's (`behind`) never writes over it: the page says so
+ * (shell/local/saveNotices.ts) and `showNewest` takes it. An edit made here before that goes on top of the newest.
+ */
 export class LocalSession implements DocSession {
   readonly kind = "local" as const;
   private current: Document;
@@ -193,30 +219,75 @@ export class LocalSession implements DocSession {
   private undone = new Set<number>();
   private redoStack: Op[] = [];
   private listeners = new Set<Listener>();
+  /** The save this tab last read or made; null for one without a stamp, or none. */
+  private stamp: string | null = null;
+  private saveRoom: SaveRoom = "enough";
 
   constructor(initial: Document, private storageKey = `graphicad.local.${initial.id}`) {
-    let restored: { doc: Document; records: LocalRecord[] } | null = null;
+    this.current = initial;
+    this.read();
+  }
+
+  /** Takes what is stored; false when nothing readable is. */
+  private read(): boolean {
     try {
-      const raw = localStorage.getItem(storageKey);
-      restored = raw ? JSON.parse(raw) : null;
+      const raw = localStorage.getItem(this.storageKey);
+      if (!raw) return false;
+      const { doc, records } = JSON.parse(raw) as Stored;
+      this.current = doc ?? this.current;
+      this.records = records ?? [];
+      this.undone = new Set(this.records.filter((r) => r.undoOf != null).map((r) => r.undoOf!));
+      this.stamp = stampOf(raw);
+      return true;
     } catch {
-      restored = null;
+      return false;
     }
-    this.current = restored?.doc ?? initial;
-    this.records = restored?.records ?? [];
-    this.undone = new Set(this.records.filter((r) => r.undoOf != null).map((r) => r.undoOf!));
+  }
+
+  private save(most: number): SaveRoom {
+    const stamp = makeOpId();
+    const stored: Stored = { stamp, doc: this.current, records: this.records.slice(-most) };
+    try {
+      localStorage.setItem(this.storageKey, JSON.stringify(stored));
+      this.stamp = stamp;
+    } catch (e) {
+      if (isFull(e)) return "none";
+    }
+    return "enough";
   }
 
   private persist() {
-    try {
-      localStorage.setItem(this.storageKey, JSON.stringify({ doc: this.current, records: this.records.slice(-2000) }));
-    } catch {
-      /* storage full: keep in memory */
-    }
+    this.saveRoom = this.save(MOST_RECORDS);
+    if (this.saveRoom === "none" && this.save(FEWEST_RECORDS) === "enough") this.saveRoom = "little";
+  }
+  private notify() {
+    for (const l of this.listeners) l();
   }
   private emit() {
     this.persist();
-    for (const l of this.listeners) l();
+    this.notify();
+  }
+
+  room(): SaveRoom { return this.saveRoom; }
+
+  /** Whether another tab has saved this design since this one last read or saved it. */
+  behind(): boolean {
+    try {
+      const raw = localStorage.getItem(this.storageKey);
+      return raw !== null && stampOf(raw) !== this.stamp;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Shows what the other tab saved. This one's edits are in it, for the other could only save on top of them; all but
+   * those made while the browser was full, and that was said (`room`).
+   */
+  showNewest(): void {
+    if (!this.read()) return;
+    this.redoStack = [];
+    this.notify();
   }
 
   doc() { return this.current; }
@@ -242,6 +313,7 @@ export class LocalSession implements DocSession {
   }
 
   apply(op: Op, opts?: ApplyOptions) {
+    if (this.behind()) this.showNewest();
     const ok = this.push(op, undefined, opts?.label);
     if (ok) {
       this.redoStack = [];
@@ -258,6 +330,8 @@ export class LocalSession implements DocSession {
   }
 
   undo() {
+    // What was done last is the other tab's edit then, and nobody here has seen it: shown first, not taken back.
+    if (this.behind()) return this.showNewest();
     const r = [...this.records].reverse().find((x) => x.undoOf == null && !this.undone.has(x.seq));
     if (!r) return;
     if (this.push(r.inverse, r.seq)) {
@@ -268,6 +342,7 @@ export class LocalSession implements DocSession {
   }
 
   redo() {
+    if (this.behind()) return this.showNewest();
     const op = this.redoStack.pop();
     if (op && this.push(op)) this.emit();
   }

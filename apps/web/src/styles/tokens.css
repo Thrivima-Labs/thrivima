@@ -107,6 +107,11 @@
   /* Hover on a danger fill darkens, so white text keeps its contrast (6.6:1). */
   --danger-solid-hover: #b71c1c;
   --merged: #b392f0;
+  /* The coin picture beside a number of coins, and nothing else: how many are left is said in words, never by this colour. */
+  --coin: #f2c94c;
+  /* Its face, and the ring and star struck into it (shell/phone/CoinIcon.tsx); --coin is its edge. */
+  --coin-face: #f2c94c;
+  --coin-mark: #8a650a;
   --success-soft: rgba(62, 207, 142, 0.14);
   --warning-soft: rgba(240, 180, 41, 0.14);
   --danger-soft: rgba(255, 123, 114, 0.14);
@@ -278,8 +283,11 @@
   --dur-3: 120ms; /* menus, popovers and tooltips entering */
   --dur-4: 160ms; /* dock open and collapse */
   --dur-camera: 320ms;
+  --dur-sheet: 240ms; /* a phone sheet rising (ui/components/ActionSheet) */
   --ease-out: linear;
   --ease-in-out: linear;
+  /* A sheet that follows a finger settles like one: quick, then slowing. */
+  --ease-sheet: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* Entering overlays move by this much and scale from this; both go neutral under reduced motion. */
   --motion-shift: 2px;
   --motion-scale: 1;
@@ -348,6 +356,28 @@
   --auth-drawing-outline: #9cb8dc;
   --auth-drawing-hatch: #3e6fa8;
   --auth-drawing-new: #6fb0ff;
+  /* The docs and blog in their light theme (cloud/web/site/site-theme.css): a day stage, same blue accent. */
+  --site-light-stage: #f5f8fd;
+  --site-light-glow: #dfe9fb;
+  --site-light-panel: #ffffff;
+  --site-light-raised: #edf2fa;
+  --site-light-hover: #e3eaf6;
+  --site-light-active: #d8e2f2;
+  --site-light-line: #d7e0ee;
+  --site-light-control: #7f8fa9;
+  --site-light-control-hover: #5d6e8e;
+  --site-light-text: #0b1526;
+  --site-light-text-secondary: #43506a;
+  --site-light-text-tertiary: #56637b;
+  --site-light-accent-text: #1358c7;
+  --site-light-link-hover: #0d47a6;
+  --site-light-cyan: #0b8fb0;
+  --site-light-code: #eef3fa;
+  --site-light-success: #157a4a;
+  --site-light-success-soft: #e2f4ea;
+  --site-light-warning: #8a5200;
+  --site-light-warning-soft: #fbf0dc;
+  --site-light-danger: #c62828;
 }
 
 :root[data-theme="light"] {
@@ -415,6 +445,9 @@
   --danger-solid: #c42020;
   --danger-solid-hover: #a51b1b;
   --merged: #6d28d9;
+  --coin: #7a5200;
+  --coin-face: #f0c03c;
+  --coin-mark: #7a5200;
   --success-soft: rgba(16, 108, 52, 0.1);
   --warning-soft: rgba(148, 89, 10, 0.1);
   --danger-soft: rgba(196, 32, 32, 0.1);
@@ -681,6 +714,7 @@
     --dur-3: var(--dur-1);
     --dur-4: var(--dur-1);
     --dur-camera: 0ms;
+    --dur-sheet: var(--dur-1);
     --motion-shift: 0px;
     --motion-scale: 1;
   }

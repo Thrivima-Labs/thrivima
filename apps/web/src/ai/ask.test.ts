@@ -38,6 +38,22 @@ describe("asks for one document", () => {
     onAssistantAsk(() => undefined, { docId: "d1", tabId: "t2" })();
   });
 
+  it("are kept for longer while their design is still on its way", () => {
+    const now = Date.now();
+    const spy = vi.spyOn(Date, "now").mockReturnValue(now);
+    let waits = true;
+    askAssistant({ prompt: "a hook", target: { docId: "d4" }, waits: () => waits });
+    spy.mockReturnValue(now + 5 * ASK_TTL_MS);
+    const got: string[] = [];
+    onAssistantAsk((a) => got.push(a.prompt), { docId: "d4" })();
+    askAssistant({ prompt: "a cup", target: { docId: "d4" }, waits: () => waits });
+    spy.mockReturnValue(now + 10 * ASK_TTL_MS);
+    waits = false;
+    onAssistantAsk((a) => got.push(a.prompt), { docId: "d4" })();
+    expect(got).toEqual(["a hook"]);
+    spy.mockRestore();
+  });
+
   it("are dropped when nobody took them within a minute", () => {
     const now = Date.now();
     const spy = vi.spyOn(Date, "now").mockReturnValue(now);

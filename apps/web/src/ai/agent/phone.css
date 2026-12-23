@@ -355,3 +355,195 @@
   font-size: var(--text-sm);
 }
 .ai-phone-voice > .ui-btn { min-height: 44px; border-radius: var(--r-full); }
+
+/* What a message costs, over the bar while it is typed (the full phone and tablet layouts; the simple view has it in the box). */
+.ai-phone-cost { align-self: flex-start; }
+.ai-phone-cost.ai-phone-overlay { padding: var(--sp-1_5) var(--sp-3); border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-raised); box-shadow: var(--shadow-sm); }
+
+/*
+ * ================= the simple view (docs/design/mobile-chat.md §7) =================
+ * Three zones: where you are (the header), your design (nothing on it), what next (here, by the thumb). Sizes are px, not
+ * the density tokens: 16 px words, 14 px captions, 44 px targets on every phone. Only the message box has an outline, and
+ * only the next tap we hope for is lime.
+ */
+.ai-agent.is-simple { --gutter: 16px; font-size: 16px; line-height: 24px; }
+
+/* ---------- the box: messageBox.css, with what only the design screen has ---------- */
+.ai-agent.is-simple .ai-phone-row { gap: 8px; min-height: 68px; padding: 8px var(--gutter); }
+/* The words bring their own room above and below (--over, --under): all of it takes a finger, 44 px and more. */
+.ai-agent.is-simple .ai-phone-pill.tv-box { --over: 13px; --under: 7px; align-items: stretch; gap: 0; min-height: 0; padding: 0 6px 6px 15px; border-radius: 24px; background: var(--bg-raised); backdrop-filter: none; box-shadow: none; transition: border-color var(--dur-3) var(--ease-out); }
+.ai-agent.is-simple .ai-phone-pill.tv-box:focus-within,
+.ai-agent.is-simple .ai-phone-pill.tv-box.is-lit { border-color: var(--text); box-shadow: none; }
+.ai-agent.is-simple .ai-phone-pill.tv-box:not(.is-lit):not(:has(textarea:focus)) { border-color: var(--border-control); }
+.ai-agent.is-simple .ai-phone-pill.tv-box.is-rest { --over: 10px; --under: 10px; align-items: center; gap: 8px; padding: 3px 3px 3px 15px; border-radius: 26px; }
+.ai-agent.is-simple .ai-phone-pill.tv-box:has(> .ai-pick) { --over: 4px; }
+.ai-agent.is-simple .ai-phone-pill.tv-box > * { flex: none; }
+.ai-agent.is-simple .ai-phone-pill.tv-box.is-rest > .ai-phone-box { flex: 1 1 auto; width: auto; }
+.ai-agent.is-simple .is-rest > .tv-box-foot { min-height: 44px; }
+.ai-agent.is-simple .ai-phone-box { width: 100%; min-height: 44px; margin-bottom: -2px; }
+.ai-agent.is-simple .is-rest > .ai-phone-box { margin: 0; }
+.ai-agent.is-simple .ai-phone-box > .ui-textarea { width: 100%; height: 44px; min-height: 44px; max-height: 140px; padding: var(--over) 10px var(--under) 0; border-radius: 0; line-height: 24px; }
+.ai-agent.is-simple .ai-phone-box > .ui-textarea:placeholder-shown { overflow: hidden; }
+.ai-agent.is-simple .ai-phone-ph { right: -5px; padding: var(--over) 0 0; color: var(--text-secondary); font-size: 16px; line-height: 24px; }
+.ai-agent.is-simple .is-rest .ai-phone-ph { right: 0; }
+.ai-attach-btn { display: grid; flex: none; place-items: center; width: 44px; height: 44px; margin: 0 0 0 -11px; padding: 0; border: 0; border-radius: var(--r-full); background: none; color: var(--text-secondary); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ai-attach-btn:active { background: var(--bg-active); }
+.tv-send.is-talk { color: var(--text); }
+/* In the one-line box a word button is as high as the round one. */
+.ai-agent.is-simple .is-rest .tv-send.has-word { height: 44px; }
+/* A spinner is lime by itself, and so is the button it turns on. */
+.tv-send .ui-spinner { color: inherit; }
+/* A chip has put words in the box and nothing is asked for yet: this is the button that asks. Once, and gently. */
+.ai-agent.is-simple .tv-send.is-lit { animation: ai-send-look 400ms var(--ease-out); }
+@keyframes ai-send-look { 50% { transform: scale(1.05); box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 28%, transparent); } }
+@keyframes ai-send-ring { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 28%, transparent); } }
+
+/* The spot the message is about is part of the message, so it stands in the box; the colour is the one on the design. */
+.ai-pick { display: flex; align-self: flex-start; align-items: center; height: 44px; margin: 9px 0 0 -7px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ai-pick-chip { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--r-full); background: var(--bg-active); font-size: 16px; line-height: 22px; font-weight: var(--weight-medium); }
+.ai-pick-mark { width: 12px; height: 12px; border-radius: 3px; background: var(--select-mark); }
+.ai-pick-chip > svg { color: var(--text-secondary); }
+
+/* The chat: a speech bubble, left of the box while that is one line. A dot only for an answer not read to its end. */
+.ai-chat-btn { position: relative; display: grid; flex: none; place-items: center; width: 44px; height: 44px; margin: 0 0 4px; padding: 0; border: 0; border-radius: var(--r-full); background: none; color: var(--text-secondary); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ai-chat-btn[data-unread]::after { content: ""; position: absolute; top: 9px; right: 8px; width: 8px; height: 8px; border: 2px solid var(--viewport-bottom); border-radius: var(--r-full); background: var(--text); }
+.ai-chat-btn:active { background: var(--bg-active); }
+.ai-chat-btn:focus-visible, .ai-attach-btn:focus-visible, .ai-pick:focus-visible, .ai-next-chip:focus-visible, .ai-card-more:focus-visible, .ai-msg-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-full); }
+
+/* ---------- over the box: the card, then the next steps ---------- */
+.ai-agent.is-simple .ai-phone-stack { gap: 8px; padding: 0 var(--gutter); }
+.ai-agent.is-simple:not(.is-open) .ai-phone-stack { padding-bottom: 4px; }
+.ai-agent.is-simple:not(.is-open) .ai-phone-stack > .ai-phone-status.ai-phone-overlay { border: 0; border-radius: 16px; background: none; backdrop-filter: none; box-shadow: none; }
+.ai-agent.is-simple .ai-phone-status:not(.ai-phone-overlay):not(:has(> .ai-msg-wrong)) { position: absolute; }
+.ai-agent.is-simple .ai-phone-status > .ai-msg-wrong { margin: 0; padding: 4px 0 8px; font-size: 16px; line-height: 22px; }
+.ai-card { display: flex; flex-direction: column; gap: 2px; padding: 11px 15px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-raised); box-shadow: var(--shadow-md); color: var(--text); font-size: 16px; line-height: 22px; animation: ai-card-in 240ms var(--ease-sheet); }
+.ai-card p { margin: 0; text-wrap: pretty; }
+.ai-card.is-leaving { opacity: 0; transition: opacity 160ms var(--ease-out); }
+@keyframes ai-card-in { from { opacity: 0; transform: translateY(12px); } }
+.ai-card-made { font-size: 18px; line-height: 24px; font-weight: var(--weight-semibold); }
+.ai-card-used { color: var(--text-secondary); font-size: 14px; line-height: 20px; }
+.ai-card.is-said { cursor: pointer; }
+.ai-card-text { position: relative; }
+.ai-card-text > .ai-card-words { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+.ai-card-text > .ai-card-words.is-question { -webkit-line-clamp: 5; }
+/* At the end of the last line, over its cut words; the whole card opens the chat, so the words themselves can stay small. */
+.ai-card-more { position: absolute; right: 0; bottom: 0; padding: 0 0 0 32px; border: 0; background: linear-gradient(90deg, transparent, var(--bg-raised) 24px); color: var(--text); font: inherit; font-weight: var(--weight-medium); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ai-card-more::before { content: ""; position: absolute; inset: -12px -16px -12px 0; }
+.ai-card.is-working { flex-direction: row; align-items: center; gap: 12px; }
+/* Nothing here asks for a tap, so nothing here is lime. */
+.ai-card .ui-spinner, .ai-live-now .ui-spinner { color: var(--text-secondary); }
+.ai-card.is-trouble { display: grid; grid-template-columns: 20px minmax(0, 1fr) 32px; gap: 12px; padding: 15px; }
+/* 44 px to the finger, in the corner of the card. */
+.ai-agent.is-simple .ai-card-close { width: 44px; height: 44px; margin: -11px -11px -11px -4px; border-radius: var(--r-full); }
+.ai-agent.is-simple .ai-card-close > svg { width: 22px; height: 22px; }
+.ai-card-warn { margin-top: 1px; color: var(--warning); }
+.ai-card.is-trouble > .ai-card-act { grid-column: 1 / -1; }
+.ai-agent.is-simple .ai-card-act { width: 100%; height: 48px; border-radius: var(--r-full); font-size: 16px; line-height: 24px; font-weight: var(--weight-semibold); }
+.ai-agent.is-simple .ai-card-act.is-no { border-color: transparent; background: var(--bg-active); color: var(--text); }
+.ai-card-yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.ai-agent.is-open > .ai-card-yesno { margin: 0; padding: 4px var(--gutter) 8px; }
+
+/* Save and the way back keep their place; the words after them run on to the edge of the screen. */
+.ai-next { display: flex; align-items: center; gap: 8px; margin-right: calc(-1 * var(--gutter)); animation: ps-fade-in 160ms var(--ease-out); }
+/* The chips' own surface: --bg-active is the colour of the canvas's foot in the light themes, and Undo was lost on it. */
+.ai-agent.is-simple .ai-next-btn { flex: none; height: 44px; padding: 0 15px; border-color: var(--border-subtle); border-radius: var(--r-full); background: var(--bg-raised); box-shadow: none; color: var(--text); font-size: 16px; line-height: 24px; font-weight: var(--weight-semibold); }
+.ai-agent.is-simple .ai-next-btn.is-lead { border-color: var(--accent-border); background: var(--accent-solid); color: var(--accent-ink); }
+.ai-agent.is-simple .ai-next-btn .ui-btn-content { gap: 8px; }
+.ai-agent.is-simple .ai-next-btn .ui-btn-icon { width: 20px; height: 20px; }
+.ai-next-chips { display: flex; flex: 1 1 auto; gap: 8px; min-width: 0; padding: 0 24px 0 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, black calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, black calc(100% - 24px), transparent); }
+.ai-next-chips::-webkit-scrollbar { display: none; }
+.ai-next-chip { flex: none; height: 44px; margin: 0; padding: 0 15px; border: 1px solid var(--border-subtle); border-radius: var(--r-full); background: var(--bg-raised); color: var(--text); font: inherit; font-size: 16px; font-weight: var(--weight-medium); white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform var(--dur-3) var(--ease-out), background-color var(--dur-3) var(--ease-out); }
+/* Pressed from the moment the finger lands. */
+.ai-next-chip:active, .ai-agent.is-simple .ai-next-btn:active, .ai-agent.is-simple .ai-card-act:active { transform: scale(0.97); transition-duration: var(--dur-1); }
+.ai-next-chip:active { background: var(--bg-raised-hover); }
+
+/* Writing, with the keyboard up on a small phone: the design needs what room there is. Android makes the page shorter, iOS lies over it. */
+@media (max-height: 400px) and (max-width: 559px) { .ai-next { display: none; } }
+@media (max-height: 740px) { html[data-kb] .ai-next { display: none; } }
+
+/* ---------- the open chat ---------- */
+.ai-agent.is-simple .ai-toolbar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 8px 0 var(--gutter); }
+.ai-agent.is-simple .ai-phone-head { font-size: 18px; line-height: 24px; }
+.ai-agent.is-simple .ai-chat-close { width: 44px; height: 44px; border-radius: var(--r-full); }
+.ai-agent.is-simple .ai-chat-close > svg { width: 22px; height: 22px; }
+.ai-agent.is-simple .ai-log { gap: 20px; padding: 4px var(--gutter) 12px; font-size: 16px; line-height: 24px; }
+.ai-log-none { margin: 0; color: var(--text-secondary); }
+.ai-agent.is-simple .ai-msg { padding: 0; border: 0; border-radius: 0; background: none; font-size: 16px; line-height: 24px; }
+.ai-agent.is-simple .ai-msg--user { max-width: 86%; padding: 10px 16px; border-radius: 20px 20px 4px 20px; background: var(--bg-active); }
+.ai-agent.is-simple .ai-msg--assistant { display: flex; flex-direction: column; gap: 8px; max-width: 100%; }
+.ai-agent.is-simple .ai-msg :is(p, li, h1, h2, h3, h4) { font-size: 16px; line-height: 24px; }
+.ai-agent.is-simple .ai-msg p { margin: 0; }
+.ai-agent.is-simple .ai-msg-wrong { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; }
+.ai-msg-wrong > svg { margin-top: 2px; color: var(--warning); }
+.ai-agent.is-simple .ai-msg-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 20px; color: var(--text-secondary); font-size: 14px; line-height: 20px; }
+.ai-msg-cost { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.ai-msg-cost > svg { flex: none; }
+.ai-agent.is-simple .ai-msg-foot > .ai-msg-keeps { flex-basis: 100%; margin: 0; font-size: 14px; line-height: 20px; }
+.ai-msg-back { display: inline-flex; align-items: center; gap: 6px; min-width: 44px; height: 44px; margin: -12px 0 -12px auto; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: var(--weight-medium); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ai-agent.is-simple .ai-live-done, .ai-agent.is-simple .ai-live-now { display: flex; align-items: center; gap: 12px; }
+.ai-live-done { color: var(--text-secondary); }
+.ai-agent.is-simple.is-open .ai-phone-dock { border-top: 0; background: transparent; }
+
+/* ---------- the stage: the middle of the screen while there is no design ---------- */
+.ai-stage {
+  position: fixed;
+  inset: calc(var(--header-h) + env(safe-area-inset-top, 0px)) 0 calc(var(--ui-chat-h, 68px) + var(--ui-chat-cover-h, 0px)) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 16px;
+  color: var(--text);
+  text-align: center;
+  pointer-events: none;
+}
+html[data-kb] .ai-stage { bottom: calc(var(--ui-chat-h, 68px) + var(--ui-chat-cover-h, 0px) + var(--ui-kb-h, 0px)); }
+.ai-stage p { margin: 0; }
+.ai-stage-cube { flex: 0 1 96px; min-height: 48px; overflow: visible; transition: opacity 320ms var(--ease-out); }
+.ai-stage-cube path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+/* Quiet, so that the line drawn over it is what moves: on a light theme that line is a dark one. */
+.ai-stage-base { stroke: var(--text-disabled); }
+.ai-stage-cube path.ai-stage-draw { stroke-width: 3; }
+.ai-stage-draw { stroke: var(--accent-text); stroke-dasharray: 0.22 0.78; opacity: 0; }
+.ai-stage.is-working .ai-stage-draw { opacity: 1; animation: ai-stage-draw 2.6s linear infinite; }
+@keyframes ai-stage-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.ai-stage-words { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 326px; }
+.ai-stage-title { font-size: 22px; line-height: 28px; font-weight: var(--weight-semibold); animation: ps-fade-in 200ms var(--ease-out); }
+.ai-stage-prompt { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ai-stage-note { color: var(--text-secondary); }
+.ai-stage-wait { display: flex; flex-direction: column; margin-top: 8px !important; text-wrap: balance; }
+.ai-stage-steps { display: grid; align-content: start; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; text-align: left; }
+/* Room for the most either can say (three lines), or the cube and the title jump each time a line comes or goes. */
+.ai-stage-wait, .ai-stage-steps { min-height: 88px; }
+.ai-stage-steps li { display: flex; align-items: center; gap: 12px; animation: ai-step-in 200ms var(--ease-out); }
+.ai-stage-steps svg { flex: none; color: var(--text-secondary); }
+@keyframes ai-step-in { from { opacity: 0; transform: translateY(8px); } }
+/* The design comes up under it (partstudio/phone.css). */
+.ai-stage.is-leaving .ai-stage-cube { opacity: 0; animation: ai-stage-out 320ms var(--ease-out); }
+@keyframes ai-stage-out { from { opacity: 1; } }
+/* A design that opens at once never shows this; a slow phone or connection does. */
+.ai-stage.is-opening { animation: ps-fade-in 200ms var(--ease-out) 600ms backwards; }
+
+/* ---------- small and sideways phones ---------- */
+@media (max-height: 700px) and (max-width: 559px) {
+  .ai-card-text > .ai-card-words { -webkit-line-clamp: 2; }
+}
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
+  /* One column at the right, on the foot of the screen; the design and the stage have the rest (shell/phone/phone.css). */
+  .ai-agent.is-simple { --gutter: 0px; }
+  .ai-agent.is-simple .ai-phone-row { min-height: 52px; padding: 0; }
+  .ai-agent.is-simple:not(.is-open) .ai-phone-stack { padding-bottom: 12px; }
+  .ai-agent.is-simple.is-open { --gutter: 16px; }
+  .ai-agent.is-simple.is-open .ai-phone-row { padding: 8px 16px 16px; }
+  .ai-stage { right: 392px; bottom: 0; gap: 16px; }
+  .ai-stage-cube { flex-basis: 64px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-stage.is-working .ai-stage-draw { animation: none; stroke-dasharray: none; }
+  .ai-card, .ai-stage-steps li { animation: ps-fade-in var(--dur-1) var(--ease-out); }
+  .ai-card.is-leaving { transition-duration: var(--dur-1); }
+  .ai-agent.is-simple .tv-send.is-lit { animation-name: ai-send-ring; }
+  .ai-next-chip:active, .ai-agent.is-simple .ai-next-btn:active, .ai-agent.is-simple .ai-card-act:active { transform: none; }
+}

@@ -108,6 +108,16 @@ describe("the phone's Tools sheet", () => {
     ]);
   });
 
+  it("on a phone, ends with what can be added to the design, since one element has no switcher; not for a viewer", () => {
+    const commands = [command("tab.new.drawing", { label: "New Drawing", keywords: ["add tab", "Drawing"], group: "navigate", scope: "document" }), command("tab.new.assembly", { label: "New Assembly", group: "navigate", scope: "document", reason: "Requires a Thrivima server" }), command("tab.next", { group: "navigate", scope: "document" })];
+    const sections = toolSections({ kind: "part_studio", commands, panels: PANELS, phone: true });
+    expect(sections.map((s) => s.title)).toContain("This design");
+    expect(sections.at(-1)).toMatchObject({ id: "add", title: "Add to this design", items: [{ command: "tab.new.drawing", label: "Drawing", reason: null }, { command: "tab.new.assembly", reason: "Requires a Thrivima server" }] });
+    expect(findTools(sections, "drawing").map((i) => i.command)).toEqual(["tab.new.drawing"]);
+    expect(toolSections({ kind: "part_studio", commands, panels: [], phone: true, readOnly: "View only" }).some((s) => s.id === "add")).toBe(false);
+    expect(toolSections({ kind: "part_studio", commands, panels: [] }).some((s) => s.id === "add")).toBe(false);
+  });
+
   it("finds a tool across sections and lists, ranked as Find tool ranks", () => {
     const sections = toolSections({ kind: "part_studio", commands: STUDIO.map((c) => (c.id === "feature.flange" ? { ...c, label: "Flange" } : c)), panels: PANELS });
     expect(findTools(sections, "flange")[0]?.command).toBe("feature.flange");

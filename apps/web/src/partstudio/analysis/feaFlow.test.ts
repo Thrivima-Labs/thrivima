@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { draggedForce, nextStep, niceForce, type FlowState } from "./feaFlow";
 import { compareFeaWith, getRunningFea, setStoredFea, startFeaRun } from "./feaStore";
-import { modelKeyOf } from "../../shell/verdictBand";
+import { modelKeyOf } from "../../shell/verdictBandState";
 
 const ready: FlowState = { material: true, fixture: true, load: true, missing: 0, running: false, result: false, stale: false };
 

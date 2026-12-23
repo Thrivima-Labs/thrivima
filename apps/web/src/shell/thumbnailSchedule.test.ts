@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captureDue, captureSize, FULL, MAX_INTERVAL_MS, MIN_INTERVAL_MS, minInterval, QUIET_MS, SETTLE_MS, SMALL, type ThumbnailState } from "./thumbnailSchedule";
+import { captureDue, captureSize, FULL, MAX_INTERVAL_MS, MIN_INTERVAL_MS, minInterval, OWED_MS, QUIET_MS, SETTLE_MS, SMALL, type ThumbnailState } from "./thumbnailSchedule";
 
 const state = (over: Partial<ThumbnailState> = {}): ThumbnailState => ({ cost: null, lastAt: -Infinity, lastInputAt: 0, lastChangeAt: 0, dirty: true, ...over });
 
@@ -21,6 +21,17 @@ describe("thumbnail schedule", () => {
     expect(minInterval(3000)).toBe(150_000);
     expect(minInterval(30_000)).toBe(MAX_INTERVAL_MS);
     expect(captureDue(state({ cost: 3000, lastAt: 0 }), 100_000)).toEqual({ due: false, retryIn: 50_000 });
+  });
+
+  it("pictures a finished design at once: its maker may go at any moment", () => {
+    const busy = { lastChangeAt: 10_000, lastInputAt: 10_400, cost: 3000, lastAt: 9000 };
+    expect(captureDue(state({ ...busy, owed: true }), 10_000 + OWED_MS)).toEqual({ due: true });
+    expect(captureDue(state({ ...busy, owed: true }), 10_100)).toEqual({ due: false, retryIn: OWED_MS - 100 });
+    expect(captureDue(state(busy), 10_000 + OWED_MS).due).toBe(false);
+  });
+
+  it("takes none of a design that is still being made: it may yet be taken back", () => {
+    expect(captureDue(state({ held: true, owed: true, lastInputAt: -1e9 }), 1e9)).toEqual({ due: false, retryIn: Infinity });
   });
 
   it("draws costly scenes at half size", () => {

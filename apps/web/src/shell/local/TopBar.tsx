@@ -1,7 +1,8 @@
 import { cloud } from "../../cloud/registry";
 import { useI18n } from "../../i18n";
 import { AccountMenu } from "../AccountMenu";
-import { AppHeader, Brand, HeaderSearch, HelpMenu, ShellNav } from "../AppHeader";
+import { usePhone, useSimpleView } from "../../ui";
+import { AppHeader, Brand, HeaderSearch, HelpMenu, PanelNav, ShellNav, SimplePlace } from "../AppHeader";
 import { openPalette } from "../palette/state";
 import { GuestSignIn, useGuestSession } from "../guest";
 import type { AppPrefs } from "../prefs";
@@ -11,26 +12,31 @@ export function TopBar({ prefs, current, onReplayWelcome }: { prefs: AppPrefs; c
   const { t } = useI18n();
   const guest = useGuestSession();
   const GuestExtras = cloud.GuestTopBarExtras;
+  const home = current === "documents";
+  const phone = usePhone();
+  if (useSimpleView()) return <AppHeader start={home ? <Brand wordmark /> : <SimplePlace name={t("nav.learn")} />} end={null} coins={guest} simple={{ guest, signIn: guest && home }} />;
+  const pages = [
+    { label: t("home.documentsNav"), href: "#/", current: home },
+    { label: t("nav.learn"), href: "#/learn", current: current === "learn" },
+  ];
   return (
     <AppHeader
+      coins={guest}
+      signIn={guest}
       start={
         <>
           <Brand wordmark />
-          <ShellNav
-            items={[
-              { label: t("home.documentsNav"), href: "#/", current: current === "documents" },
-              { label: t("nav.learn"), href: "#/learn", current: current === "learn" },
-            ]}
-          />
+          <ShellNav items={pages} />
         </>
       }
       center={<HeaderSearch onOpen={() => openPalette()} placeholder={t("header.searchDocs")} />}
       end={
         <>
+          <PanelNav items={pages} />
           {guest && (
             <>
               {GuestExtras && <GuestExtras />}
-              <GuestSignIn />
+              {!phone && <GuestSignIn />}
             </>
           )}
           <HelpMenu onReplayWelcome={onReplayWelcome} />

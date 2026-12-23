@@ -1,5 +1,5 @@
-// Global styles first: component stylesheets (imported by their components)
-// then follow them in the cascade and win ties against legacy element rules.
+// The order of these two is the cascade's: of two rules of equal weight, a control's own loses to a global one.
+import "./ui/css";
 import "./styles/index.css";
 import { cloud as cloudEntry } from "@cloud";
 import { StrictMode, Suspense } from "react";

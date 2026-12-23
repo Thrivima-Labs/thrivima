@@ -2,6 +2,8 @@ import { phrase } from "../../i18n";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useBackCloses } from "../../shell/phone/back";
+import { usePhone } from "../lib/media";
 import { noteOverlayClosed, returnTargetFor } from "./focusReturn";
 import { fieldOwnsEscape, leaveEscapeToField } from "./escapeOwner";
 import { IconButton } from "./IconButton";
@@ -32,8 +34,8 @@ export interface DialogProps {
 }
 
 /**
- * A modal dialog (plan section 2.5): focus is trapped, Esc and the scrim
- * close it, and focus returns to what had it before, or to the menu trigger
+ * A modal dialog (plan section 2.5): focus is trapped, Esc, the scrim and a
+ * phone's Back close it, and focus returns to what had it before, or to the menu trigger
  * when a menu item opened it. Use one only for decisions an Undo toast
  * cannot cover (section 2.6).
  */
@@ -46,6 +48,8 @@ export function Dialog({ open, onOpenChange, title, description, size = 560, chi
   useLayoutEffect(() => {
     if (open) returnTo.current = returnTargetFor(document.activeElement);
   }, [open]);
+  const phone = usePhone();
+  useBackCloses(open && phone, () => onOpenChange(false));
 
   const parts = (
     <>

@@ -13,7 +13,7 @@ import type { Document, Op } from "../../doc/types";
 import type { RegenProvider, RegenResult } from "../regen";
 import { NEEDS_SERVER } from "../regen";
 import { analysisState, setAnalysisState } from "./state";
-import { modelKeyOf } from "../../shell/verdictBand";
+import { modelKeyOf } from "../../shell/verdictBandState";
 
 const AnalysisPanel = lazy(() => import("./AnalysisPanel"));
 const PmiPanel = lazy(() => import("./PmiPanel"));

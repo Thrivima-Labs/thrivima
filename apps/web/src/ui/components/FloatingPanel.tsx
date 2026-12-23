@@ -15,6 +15,8 @@ import { Check, CircleHelp, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { IconComponent } from "../icons/types";
 import { announceSheet } from "../dock/sheets";
+import { useBackCloses } from "../../shell/phone/back";
+import { usePhone } from "../lib/media";
 import { readPersisted, writePersisted } from "../lib/persist";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
@@ -127,6 +129,8 @@ export function FloatingPanel({
   const storeKey = `floating.${persistKey}`;
   // Phones (mobile pass): an open sheet drops to peek so this dialog, docked along the bottom, stays in view.
   useEffect(() => announceSheet(`floating.${persistKey}`, "dialog"), [persistKey]);
+  // Back is this card's ✕ on a phone, or it would leave the design with the card open.
+  useBackCloses(usePhone(), onCancel);
   const moved = useRef(readPersisted<Pos | null>(storeKey, null, isPos) != null);
   const [pos, setPos] = useState<Pos>(() => readPersisted<Pos>(storeKey, { x: INSET, y: INSET }, isPos));
   const posRef = useRef(pos);

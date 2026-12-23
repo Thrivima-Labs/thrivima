@@ -211,6 +211,12 @@ The declared list and the system prompt are identical on every step and request,
 
 Token counts come back on every step (`stream_options.include_usage`; the proxy asks for them and retries without for a host that refuses the field) and go to the console's AI usage page as feature `assistant`, with the cached share (`ai_usage.cached_in`, migration 0013), priced at each Gemini 4 model's list price.
 
+**Everyday requests** (`agent/everyday.ts`) send less still: ~47k characters on the first step instead of ~177k. A request counts as everyday when the phone's simple view sent it (`runAgent({ plain: true })`), the coin price list does not call it large, and the design is still small. It declares about twenty tools with only the fields a household object needs (the engine still checks every call against the full schema), lists the rest by name behind `tool_schema`, and gives worked answers that send all their calls at once; `everydayKernel.test.ts` builds each of them on a real server when given one. Files, imported parts and grown designs keep the full set.
+
+- **Plain replies** (`agent/plain.ts`): the answer is at most three short sentences, in the language the person wrote in, with sizes in cm and no CAD words.
+- **Refs by name** (ai-core `namedRefs.ts`, for every caller including MCP): `region:Stand outline`, `face:Box.end` or `body:Lid` stands for the feature of that name, so a sketch, its extrude and its shell go in one answer instead of three. An id always wins, and a name two features share is refused as before.
+- **Thinking** (`services/gc-server/src/api/ai_thinking.rs`): each platform model has a setting in the console (Automatic, Low, Off, High). Automatic asks for low effort for guests, the free plan and everyday requests, because a reasoning model otherwise thinks for minutes about a pen holder.
+
 `assistantEval.test.ts` runs the same CAD requests against a real model with `GC_EVAL_TOOLS=full` or `slim`, judged on kernel volumes, with input, cached and output tokens per request.
 
 ## The safety model

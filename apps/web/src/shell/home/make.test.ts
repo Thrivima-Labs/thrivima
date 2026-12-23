@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { docIdOf, MAKE_EXAMPLES, nameFromPrompt } from "./make";
+import { copyName, docIdOf, MAKE_EXAMPLES, nameFromPrompt } from "./make";
 
 describe("nameFromPrompt", () => {
   it("keeps a short request, without its article or full stop", () => {
@@ -96,4 +96,96 @@ it("nameFromPrompt drops bullets and stray dots but keeps a sign, a point or a d
     "• Make me a phone stand": "Phone stand",
   };
   for (const [prompt, name] of Object.entries(cases)) expect(nameFromPrompt(prompt), prompt).toBe(name);
+});
+
+describe("nameFromPrompt, short (the simple view)", () => {
+  const short = (p: string) => nameFromPrompt(p, { short: true });
+  it("names the thing, not its sizes", () => {
+    const cases: Record<string, string> = {
+      "A box for my earphones, 8 cm wide": "Box for my earphones",
+      "A box 8 cm wide for my earphones": "Box",
+      "A shelf that is 20 cm long": "Shelf",
+      "a pencil case with a lid": "Pencil case",
+      "Tray with dividers for screws, nuts, washers and bolts": "Tray",
+      "A bracket (e.g. for a shelf)": "Bracket",
+      "Make me a bracket. It should hold a 20 mm pipe": "Bracket",
+      "A shelf bracket for a 20 mm pipe": "Shelf bracket",
+      "A plate 60 × 40 × 10": "Plate",
+      "A tray 7.5cm deep": "Tray",
+      "A washer dia. twelve": "Washer dia. twelve",
+    };
+    for (const [p, name] of Object.entries(cases)) expect(short(p), p).toBe(name);
+  });
+
+  it("knows how people ask", () => {
+    expect(short("I want a phone stand")).toBe("Phone stand");
+    expect(short("Hi! I need a hook for my bag")).toBe("Hook for my bag");
+    expect(short("can I have a small robot please")).toBe("Small robot please");
+    expect(short("lets make a castle")).toBe("Castle");
+    expect(short("I want to make a car for my brother")).toBe("Car for my brother");
+    expect(short("I would like you to make me a vase, 20 cm tall")).toBe("Vase");
+  });
+
+  it("names the thing where the request only says 'something'", () => {
+    const cases: Record<string, string> = {
+      "I want to make something that holds my phone while I am cooking in the kitchen so I can read recipes": "Phone holder",
+      "I want to make something to hold my phone": "Phone holder",
+      "Hi can you make me something that can hold 5 pens, blue": "5 pen holder",
+      "i'm looking for something small that holds my grandmother's glasses": "Grandmother's glasses holder",
+      "something to hang my keys on by the door": "Key hanger",
+      "a thing I can put my brushes in": "Brush holder",
+      "a thing that I can put my brushes in": "Brush holder",
+      "something to keep my batteries together": "Battery holder",
+      "something that keeps my door open": "Keeps my door open",
+      "something that holds my door open": "Door holder",
+      "something that holds it": "Holds it",
+      "a part that stops the drawer from closing": "Stops the drawer from closing",
+      "something that looks like a cat": "Cat",
+      "something that is round": "Something round",
+      "something for my desk": "Something for my desk",
+      "something cool": "Something cool",
+      "a tool to open jars": "Tool to open jars",
+      "A box to hold my pens": "Box to hold my pens",
+    };
+    for (const [p, name] of Object.entries(cases)) expect(short(p), p).toBe(name);
+    expect(short("I want to make something")).toBe("My design");
+  });
+
+  it("keeps what is not a size", () => {
+    expect(short("A 60 × 40 × 10 mm plate")).toBe("60 × 40 × 10 mm plate");
+    expect(short("10 cm box")).toBe("10 cm box");
+    expect(short("A No. 6 screw boss")).toBe("No. 6 screw boss");
+    expect(short("A stand for 3 pens")).toBe("Stand for 3 pens");
+  });
+
+  it("drops a part it has no room for whole, never half a word", () => {
+    expect(short("A castle for my little brother and his toys")).toBe("Castle for my little brother");
+    expect(short("a box for my grandmother's glasses")).toBe("Box for grandmother's glasses");
+    expect(short("A stand for my grandmother's reading glasses")).toBe("Stand");
+    expect(short("A round cable holder for the desk")).toBe("Round cable holder");
+    expect(short("Beautiful wonderful colourful flower vase")).toBe("Beautiful wonderful colourful");
+    expect(short("z".repeat(60))).toBe(`Z${"z".repeat(29)}`);
+  });
+
+  it("is 30 characters or fewer, and never empty", () => {
+    for (const p of MAKE_EXAMPLES.map((x) => x.prompt).concat("y".repeat(23) + "😀😀", "एक बड़ा सुंदर फूलदान मेरी माँ के लिए बनाओ")) {
+      expect(short(p).length, p).toBeLessThanOrEqual(30);
+      expect(short(p).length, p).toBeGreaterThan(1);
+    }
+    for (const p of ["  ", "...", "make me a", "with"]) expect(short(p).trim(), p).not.toBe("");
+    expect(short("   ")).toBe("My design");
+  });
+});
+
+describe("copyName", () => {
+  it("counts copies instead of piling up the word", () => {
+    expect(copyName("Flat plate", ["Flat plate"])).toBe("Flat plate 2");
+    expect(copyName("Flat plate 2", ["Flat plate", "Flat plate 2"])).toBe("Flat plate 3");
+    expect(copyName("Flat plate", ["Flat plate", "flat plate 2"])).toBe("Flat plate 3");
+    expect(copyName("Flat plate copy copy", ["Flat plate", "Flat plate copy copy"])).toBe("Flat plate 2");
+  });
+  it("leaves a number that is part of the name", () => {
+    expect(copyName("Size 8", ["Size 8"])).toBe("Size 8 2");
+    expect(copyName("M10", ["M10"])).toBe("M10 2");
+  });
 });

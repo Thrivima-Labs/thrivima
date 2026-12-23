@@ -12,7 +12,7 @@
  */
 import { cloud } from "../../cloud/registry";
 import { phrase } from "../../i18n";
-import { Bot, Check, Copy, KeyRound, Link2, Plus, Settings2, ShieldCheck, Trash2 } from "lucide-react";
+import { Bot, Check, ChevronLeft, Copy, KeyRound, Link2, Plus, Settings2, ShieldCheck, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/http";
 import type { Me } from "../../api/types";
@@ -41,9 +41,13 @@ import {
   toast,
   Tooltip,
   useCommands,
+  usePhone,
+  useSimpleView,
 } from "../../ui";
+import { AppHeader } from "../AppHeader";
 import type { AppPrefs } from "../prefs";
 import { ServerHeader } from "../server/ServerHeader";
+import { AccountHub } from "./AccountHub";
 import { SecuritySettings } from "./SecuritySettings";
 import { SECURITY_ROUTE } from "./twoFactor";
 import {
@@ -73,7 +77,11 @@ export function AccountPage({ me, go, prefs, onSignOut, section, sub }: { me: Me
   const cloudTabs = cloud.accountTabs ?? [];
   const activeCloudTab = cloudTabs.find((t) => t.id === section);
   const security = section === "security";
-  const tokens = !security && !activeCloudTab;
+  const phone = usePhone();
+  // A phone opens on the list of settings, each a page of its own; on a desktop the list stands beside the page.
+  const simple = useSimpleView();
+  const hub = phone && !section;
+  const tokens = !hub && !security && !activeCloudTab;
   const activeSection = activeCloudTab ? activeCloudTab.id : security ? "security" : "tokens";
   useEffect(() => headRef.current?.focus(), [section, sub]);
   const [tabVisible, setTabVisible] = useState<Record<string, boolean>>({});
@@ -93,11 +101,10 @@ export function AccountPage({ me, go, prefs, onSignOut, section, sub }: { me: Me
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me.user.id]);
 
+  const tabsAt = (placement: "top" | "bottom") =>
+    cloudTabs.filter((t) => (t.placement ?? "bottom") === placement).filter((t) => !t.checkVisible || tabVisible[t.id] || activeCloudTab?.id === t.id);
   const renderCloudNav = (placement: "top" | "bottom") =>
-    cloudTabs
-      .filter((t) => (t.placement ?? "bottom") === placement)
-      .filter((t) => !t.checkVisible || tabVisible[t.id] || activeCloudTab?.id === t.id)
-      .map((t) => {
+    tabsAt(placement).map((t) => {
         const current = activeCloudTab?.id === t.id;
         return (
           <li key={t.id}>
@@ -109,10 +116,45 @@ export function AccountPage({ me, go, prefs, onSignOut, section, sub }: { me: Me
         );
       });
 
+  if (hub) {
+    return (
+      <div className="dashboard sh-dashboard ad-page">
+        <ServerHeader me={me} current="account" go={go} prefs={prefs} onSignOut={onSignOut} />
+        <AccountHub me={me} go={go} onSignOut={onSignOut} top={tabsAt("top")} bottom={tabsAt("bottom")} />
+      </div>
+    );
+  }
+
+  const here = activeCloudTab?.label ?? (security ? "Sign-in security" : "Personal access tokens");
   return (
     <div className="dashboard sh-dashboard ad-page">
-      <ServerHeader me={me} current="account" go={go} prefs={prefs} onSignOut={onSignOut} />
-      <div className="ad-body">
+      {simple ? (
+        // The simple view's Back goes one step up, to the list this page was opened from.
+        <AppHeader
+          start={
+            <span className="sh-simple-doc">
+              <a className="sh-simple-back" href="#/account" aria-label={phrase("Account")}>
+                <ChevronLeft size={24} aria-hidden="true" />
+              </a>
+              <span className="sh-simple-name">
+                <span>{phrase(here)}</span>
+              </span>
+            </span>
+          }
+          end={null}
+          coins
+          simple={{ account: { ...me.user, signOut: onSignOut } }}
+        />
+      ) : (
+        <ServerHeader me={me} current="account" go={go} prefs={prefs} onSignOut={onSignOut} />
+      )}
+      <div className={simple ? "ad-body is-simple" : "ad-body"}>
+        {simple ? null : phone ? (
+          <a className="ac-up" href="#/account">
+            <ChevronLeft size={20} aria-hidden="true" />
+            {phrase("Account")}
+          </a>
+        ) : (
         <nav className="ad-nav" aria-label={phrase("Account settings")}>
           <div className="ad-nav-org">
             <Avatar name={me.user.name} size={32} />
@@ -146,6 +188,7 @@ export function AccountPage({ me, go, prefs, onSignOut, section, sub }: { me: Me
             </li>
           </ul>
         </nav>
+        )}
         <main className="ad-main dash-main" data-section={activeSection}>
           {activeCloudTab ? (
             <Suspense fallback={<RowSkeletons n={3} />}>

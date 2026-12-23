@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const toast = vi.fn();
 vi.mock("../../ui", () => ({ toast: (o: unknown) => toast(o) }));
+let simple = false;
+vi.mock("../../ui/layout/simpleView", () => ({ isSimpleView: () => simple }));
 
 const runs = await import("./runs");
 const { loadConversation, updateConversation, watchConversation } = await import("./conversation");
@@ -87,6 +89,30 @@ describe("Assistant runs outside the panel", () => {
     off();
   });
 
+  it("names the designs being worked on, the same array until that changes", () => {
+    const a = runs.startRun("d2~a@", { docId: "d2" })!;
+    const b = runs.startRun("d1~a@main", { docId: "d1", branch: "main" })!;
+    const busy = runs.busyDocIds();
+    expect(busy).toEqual(["d1", "d2"]);
+    runs.updateRun("d2~a@", a, (l) => ({ ...l, text: "more" }));
+    expect(runs.busyDocIds()).toBe(busy);
+    expect([runs.hasRunOf("d1"), runs.hasRunOf("d1", "main"), runs.hasRunOf("d1", "try"), runs.hasRunOf("d2", null), runs.hasRunOf("d3")]).toEqual([true, true, false, true, false]);
+    runs.endRun("d2~a@", a);
+    runs.endRun("d1~a@main", b);
+    expect(runs.busyDocIds()).toEqual([]);
+  });
+
+  it("goes on when its page is left on the simple view, and stops everywhere else", () => {
+    const ac = runs.startRun("d1~a@", { docId: "d1" })!;
+    simple = true;
+    runs.documentLeft("d1", null);
+    expect(ac.signal.aborted).toBe(false);
+    simple = false;
+    runs.documentLeft("d1", null);
+    expect(ac.signal.aborted).toBe(true);
+    runs.endRun("d1~a@", ac);
+  });
+
   it("gives a notice only when the chat is not on screen, with Open going to its tab", () => {
     const opened: string[] = [];
     const off = runs.onOpenRunTab((t) => opened.push(t));
@@ -105,6 +131,48 @@ describe("Assistant runs outside the panel", () => {
     expect(opened).toEqual(["c1"]);
     runs.endRun("d:c1", ac);
     off();
+  });
+});
+
+describe("signing out", () => {
+  it("waits for what was stopped to ask for its coins, and not for ever", async () => {
+    vi.useFakeTimers();
+    try {
+      let over = false;
+      const ac = runs.startRun("d:out", { docId: "d" })!;
+      runs.stopAllRuns();
+      expect(ac.signal.aborted).toBe(true);
+      void runs.runsOver(4000).then(() => (over = true));
+      await vi.advanceTimersByTimeAsync(200);
+      expect(over).toBe(false);
+      let answer = () => {};
+      void runs.noteEnding(new Promise<void>((f) => (answer = f)));
+      runs.endRun("d:out", ac);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(over).toBe(false);
+      answer();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(over).toBe(true);
+      over = false;
+      void runs.noteEnding(new Promise<void>(() => {}));
+      void runs.runsOver(4000).then(() => (over = true));
+      await vi.advanceTimersByTimeAsync(4100);
+      expect(over).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("signing in or out", () => {
+  it("tells its own end from a Stop, and names the designs it stopped, the last one asked for at the end", () => {
+    const a = runs.startRun("z:a", { docId: "local-z" })!, b = runs.startRun("b:a", { docId: "local-b" })!, c = runs.startRun("c:a", { docId: "c" })!;
+    expect(runs.stopAllRuns((d) => !!d?.startsWith("local-"))).toEqual(["local-z", "local-b"]);
+    runs.stopRun("c:a");
+    expect([a, b, c].map((ac) => [ac.signal.aborted, runs.wasCut(ac)])).toEqual([[true, true], [true, true], [true, false]]);
+    runs.endRun("z:a", a);
+    runs.endRun("b:a", b);
+    runs.endRun("c:a", c);
   });
 });
 

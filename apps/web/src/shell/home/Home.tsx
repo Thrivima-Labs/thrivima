@@ -35,6 +35,7 @@ import {
   MoreHorizontal,
   Pencil,
   PencilRuler,
+  Plus,
   RefreshCw,
   RotateCcw,
   Share2,
@@ -44,7 +45,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   absoluteTime,
   Avatar,
@@ -74,8 +75,14 @@ import {
   useMediaQuery,
   usePersistentState,
   usePhone,
+  useSimpleView,
 } from "../../ui";
+import { chatKeyOf, openChat } from "../../ai/agent/chats";
+import { storeDraft } from "../../ai/agent/phoneStatus";
+import { busyDocIds, stopRunsOf, subscribeRuns } from "../../ai/agent/runs";
 import { askAssistant } from "../../ai/ask";
+import { ApiError } from "../../api/http";
+import { useDesignRoom } from "../../cloud/designRoom";
 import { cloud } from "../../cloud/registry";
 import { phrase, type MessageKey, t as tr, useI18n } from "../../i18n";
 import { elementKindIcon } from "../../ui/icons/cad/core";
@@ -86,8 +93,18 @@ import { DocCover } from "../DocCover";
 import { IMPORT_ACCEPT, IMPORT_LOCAL_REASON, isCadFileName } from "../../import/bus";
 import { type HomeDoc, type HomeProject, type HomeSource, type HomeView, sameView, type StartKind } from "./types";
 import { startNameTypeahead, stopNameTypeahead } from "../nameTypeahead";
-import { docIdOf, nameFromPrompt } from "./make";
+import { renewPage } from "../../ui/lib/parts";
+import { copyName, docIdOf, HOME_DRAFT, nameFromPrompt, type SimpleExampleId } from "./make";
+import { DeletedSheet } from "./DeletedSheet";
+import { sayDeleted } from "./deletedToast";
+import { deleteForGood } from "./deleteForGood";
+import { warmExamples } from "./examples/data";
+import { endOpening, openedAs, startOpening } from "./examples/opening";
 import { MakeCard } from "./MakeCard";
+import { SimpleHome } from "./SimpleHome";
+import { beginMaking, endMaking, makingIn, makingNow, makingStopped, onDiscarded, painted, sendEarly } from "../phone/making";
+import { ViewSwitch } from "../phone/ViewSwitch";
+import { screenWillCome, warmDesign } from "../phone/warm";
 import { DiscordMark, DISCORD_URL } from "../community";
 
 export interface HomeProps {
@@ -154,24 +171,29 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
   const { t, tn, language } = useI18n();
   const narrow = useMediaQuery("(max-width: 900px)");
   const phone = usePhone();
+  const simple = useSimpleView();
   const [view, setView] = useState<HomeView>({ kind: "recent" });
   const [docs, setDocs] = useState<HomeDoc[] | null>(null);
   const [projects, setProjects] = useState<HomeProject[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Back in the simple view from another list (Trash, a project): it shows recent designs.
+  useEffect(() => {
+    if (simple) setView((v) => (v.kind === "recent" ? v : { kind: "recent" }));
+  }, [simple]);
   const [layout, setLayout] = usePersistentState<Layout>("home.layout", "grid", isLayout);
   const [sort, setSort] = usePersistentState<Sort>("home.sort", "default", isSort);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [creating, setCreating] = useState<StartKind | "prompt" | null>(null);
+  const [creating, setCreating] = useState<StartKind | "prompt" | "example" | null>(null);
   const [reload, setReload] = useState(0);
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   const [renamingProject, setRenamingProject] = useState<HomeProject | null>(null);
   const server = source.mode === "server";
+  const room = useDesignRoom(simple && server);
 
   useEffect(() => {
     let current = true;
     setError(null);
-    source
-      .list(view)
+    (simple && source.mine ? source.mine() : source.list(view))
       .then((d) => current && setDocs(d))
       .catch((e) => {
         if (!current) return;
@@ -181,7 +203,7 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
     return () => {
       current = false;
     };
-  }, [source, view, reload]);
+  }, [source, view, reload, simple]);
   useEffect(() => {
     let current = true;
     source
@@ -193,6 +215,25 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
     };
   }, [source, reload]);
 
+  // A request goes on after its design was left, and what it made changes the design's name, time and tile.
+  const busyDocs = useSyncExternalStore(subscribeRuns, busyDocIds, busyDocIds);
+  const wasBusy = useRef(busyDocs);
+  useEffect(() => {
+    if (busyDocs === wasBusy.current) return;
+    wasBusy.current = busyDocs;
+    if (simple) refresh();
+  }, [busyDocs, simple, refresh]);
+  // The way to Deleted designs shows only when there are some.
+  const [hasDeleted, setHasDeleted] = useState(false);
+  useEffect(() => {
+    if (!simple) return;
+    let current = true;
+    source.list({ kind: "trash" }).then((d) => current && setHasDeleted(d.length > 0), () => undefined);
+    return () => {
+      current = false;
+    };
+  }, [source, reload, simple]);
+
   const project = view.kind === "project" ? projects.find((p) => p.id === view.id) : undefined;
   const title = view.kind === "project" ? (project?.name ?? t("home.view.project")) : viewTitle(view.kind);
   const shown = useMemo(() => {
@@ -200,9 +241,19 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
     return sort === "name" ? [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true })) : list;
   }, [docs, sort]);
 
+  // The simple home leads to a design and nowhere else: its screen is made ready meanwhile.
+  useEffect(() => {
+    if (simple) void warmDesign(server).then(warmExamples);
+  }, [simple, server]);
+  useEffect(() => onDiscarded(refresh), [refresh]);
+
   // ---------------------------------------------------------------- actions
 
-  const failed = (what: MessageKey, e: unknown) => toast({ tone: "danger", title: t(what), description: friendlyError(e) });
+  const failed = (what: MessageKey, e: unknown) => {
+    // No room on the plan: the plans' own dialog says so (api/http.ts PLAN_REQUIRED_EVENT), and once is enough.
+    if (e instanceof ApiError && e.status === 402 && cloud.PlanRequiredModal) return;
+    toast({ tone: "danger", title: t(what), description: friendlyError(e) });
+  };
   const create = async (kind: StartKind) => {
     if (creating) return;
     setCreating(kind);
@@ -219,19 +270,79 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
     }
   };
   // The phone's "Make it": a document named after the request, whose chat sends it once open.
-  const make = async (prompt: string) => {
-    if (creating) return;
+  /** False only where the internet went before it was made: the simple view then waits for it (SimpleHome.tsx). */
+  const make = async (prompt: string, name = nameFromPrompt(prompt, { short: simple })): Promise<boolean> => {
+    if (creating) return true;
     setCreating("prompt");
+    // A phone shows what was asked at once, over every page on the way, and sends it before the design is open (phone/making.ts).
+    if (simple) {
+      beginMaking(prompt, name);
+      await painted();
+      if (!(await screenWillCome())) {
+        // Back here after the reload, with the words in the box.
+        try {
+          sessionStorage.setItem(HOME_DRAFT, prompt);
+        } catch {
+          /* storage off: then the page does not reload itself either */
+        }
+        if (renewPage("new")) return true;
+      }
+      // Stopped while it waited for the internet: the words are in the box again (makingStop.ts).
+      if (!makingNow()) return setCreating(null), true;
+    }
     try {
-      const made = await source.create("document", undefined, nameFromPrompt(prompt));
+      const made = await source.create("document", undefined, name);
       const docId = docIdOf(made.path);
+      if (simple && docId) {
+        const discard = () => (source.deleteForever ? deleteForGood(source, { id: docId } as HomeDoc) : source.trash({ id: docId } as HomeDoc));
+        // Stopped while the server was making it.
+        if (!makingNow()) {
+          setCreating(null);
+          await discard().catch(() => undefined);
+          return true;
+        }
+        makingIn(docId, discard);
+      }
       // Queued only now that the document exists, and for it alone, so a failed create
       // leaves no request behind for some other document's chat to send.
-      if (docId) askAssistant({ prompt, send: true, target: { docId } });
+      if (docId) {
+        // The words are in the design's own box as well until its chat has sent them: left or cut off before that, it still has them.
+        if (simple) {
+          const item = `doc:${docId}`;
+          storeDraft(chatKeyOf(item, openChat(item)), prompt);
+        }
+        askAssistant({ prompt, send: true, target: { docId }, waits: () => makingNow()?.docId === docId });
+        const started = makingNow()?.started;
+        if (simple && started) {
+          const sent = sendEarly({ docId, words: prompt, branch: server ? "main" : null, started });
+          // It goes out before the document's page takes the processor for a second, unless it takes long itself.
+          await Promise.race([sent, new Promise((f) => setTimeout(f, 700))]);
+          if (makingStopped(docId)) return setCreating(null), true;
+        }
+      }
       go(made.path);
     } catch (e) {
-      failed("home.err.create", e);
+      endMaking();
       setCreating(null);
+      if (simple && !navigator.onLine) return false;
+      failed("home.err.create", e);
+    }
+    return true;
+  };
+  // The simple view's examples: finished designs, so there is nothing to ask the Assistant for and nothing to pay.
+  const openExample = async (id: SimpleExampleId) => {
+    if (creating || !startOpening(id)) return;
+    setCreating("example");
+    try {
+      const { path } = await source.example(id, docs ?? []);
+      openedAs(docIdOf(path)!);
+      go(path);
+    } catch (e) {
+      endOpening();
+      setCreating(null);
+      // No room on the plan: the plans' own dialog says so (api/http.ts PLAN_REQUIRED_EVENT).
+      if (e instanceof ApiError && e.status === 402) return;
+      toast({ tone: "danger", title: phrase(navigator.onLine ? "That didn't open. Try again." : "You're offline. Try again when you're connected.") });
     }
   };
   const importInput = useRef<HTMLInputElement>(null);
@@ -274,9 +385,10 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
   };
   const duplicate = async (d: HomeDoc) => {
     try {
-      const path = await source.duplicate(d);
+      const path = await source.duplicate(d, simple ? copyName(d.name, (docs ?? []).map((x) => x.name)) : undefined);
       refresh();
-      toast({ tone: "success", title: t("home.madeCopy", { name: d.name }), action: { label: t("common.open"), run: () => go(path) } });
+      // The simple view shows the copy itself, first in the list.
+      if (!simple) toast({ tone: "success", title: t("home.madeCopy", { name: d.name }), action: { label: t("common.open"), run: () => go(path) } });
     } catch (e) {
       failed("home.err.copy", e);
     }
@@ -293,10 +405,14 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
   // Trash can be undone, so it happens at once with an Undo toast (plan section 2.6).
   const trash = async (d: HomeDoc) => {
     try {
+      // What is still being made in it ends first: it would write the design again, and use coins for it.
+      stopRunsOf(d.id);
       const undo = await source.trash(d);
       setDocs((list) => list?.filter((x) => x.id !== d.id) ?? list);
-      toast({
-        title: t("home.trashed", { name: d.name }),
+      setHasDeleted(true);
+      sayDeleted(d.id, {
+        // The simple view has no word "trash": it says Deleted, and keeps it under Deleted designs.
+        title: t(simple ? "home.deleted" : "home.trashed", { name: d.name }),
         action: { label: t("common.undo"), run: () => void undo().then(refresh, (e) => failed("home.err.restore", e)) },
       });
     } catch (e) {
@@ -314,7 +430,7 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
   };
   const deleteForever = async (d: HomeDoc) => {
     if (!source.deleteForever) return;
-    const undo = await source.deleteForever(d);
+    const undo = await deleteForGood(source, d);
     setDocs((list) => list?.filter((x) => x.id !== d.id) ?? list);
     toast({ title: t("home.deleted", { name: d.name }), action: { label: t("common.undo"), run: () => (undo(), refresh()) } });
   };
@@ -469,11 +585,12 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
 
   // ---------------------------------------------------------------- layout
 
-  const navItems = (["recent", "shared", "starred"] as const).map((k) => (
+  // A phone leaves out what a guest can't open: a grey tab there says nothing when it is tapped.
+  const navItems = (["recent", "shared", "starred"] as const).filter((k) => k !== "shared" || server || !phone).map((k) => (
     <NavItem
       key={k}
       icon={VIEW_ICON[k]}
-      label={viewTitle(k)}
+      label={phone && k === "shared" ? t("home.view.sharedShort") : viewTitle(k)}
       current={view.kind === k}
       disabledReason={k === "shared" && !server ? t("common.needsServer") : undefined}
       onSelect={() => setView({ kind: k })}
@@ -483,7 +600,7 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
   const hasCloudPlans = server && Boolean(cloud.openBilling);
   const startCards = (
     <section className="sh-home-start" aria-label={t("home.startSomething")}>
-      {START.map((s) => {
+      {(phone ? START.filter((s) => s.kind !== "part_studio") : START).map((s) => {
         const isSample = s.kind === "sample" || s.kind === "organizer";
         const sampleTitle = isSample
           ? hasCloudPlans
@@ -507,6 +624,59 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
       })}
     </section>
   );
+
+  /** A phone's own row: a part by hand, and a file where one can be brought in. New document stays the desktop's word for it. */
+  const newRow = (
+    <div className="sh-home-new">
+      <Button variant="subtle" icon={Plus} loading={creating === "document"} onClick={() => void create("document")}>
+        {t("home.newPart")}
+      </Button>
+      {!importReason && (
+        <Button variant="subtle" icon={FileUp} onClick={() => importInput.current?.click()}>
+          {t("common.import")}
+        </Button>
+      )}
+    </div>
+  );
+
+  const rowFor = (d: HomeDoc) => (
+    <DocRow
+      key={d.id}
+      doc={d}
+      server={server}
+      renaming={renaming === d.id}
+      onRename={(name) => void rename(d, name)}
+      onRenameEnd={() => setRenaming(null)}
+      onStar={() => void star(d)}
+      menu={() => menuFor(d)}
+      onKeyDown={(e) => onCardKey(e, d)}
+      onContextMenu={(e) => onCardMenu(e, d)}
+    />
+  );
+
+  // A phone's simple view lists recent designs only; the welcome and the other views belong to the expert view.
+  if (simple) {
+    return (
+      <>
+      <SimpleHome
+        header={header}
+        busy={creating === "prompt"}
+        onMake={make}
+        room={room}
+        onPlans={room?.plans && cloud.openBilling ? () => cloud.openBilling?.(go) : undefined}
+        onExample={(id) => void openExample(id)}
+        designs={docs}
+        onRename={(d, name) => void rename(d, name)}
+        onCopy={(d) => void duplicate(d)}
+        onDelete={(d) => void trash(d)}
+        hasDeleted={hasDeleted}
+        failed={!!error}
+        onRetry={refresh}
+      />
+      <DeletedSheet source={source} onChange={refresh} />
+      </>
+    );
+  }
 
   return (
     <div className="dashboard sh-dashboard">
@@ -578,29 +748,30 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
           {navNote && !narrow && <div className="sh-home-navinfo">{navNote}</div>}
         </nav>
         <main className="sh-home-main" tabIndex={-1} data-sh-main="" aria-labelledby="sh-home-title">
+          {/* A phone in the expert view: the way back, in words, before anything else. */}
+          <ViewSwitch />
           {/* Phones (mobile-chat §4.8): making by describing comes first; with documents to reopen, the Start cards fold away. */}
           {phone && view.kind === "recent" && (
             <>
               <MakeCard busy={creating === "prompt"} blocked={!!creating && creating !== "prompt"} onMake={(p) => void make(p)} />
-              {docs?.length === 0 ? (
-                startCards
-              ) : (
-                <details className="sh-start-more">
-                  <summary>
-                    {t("home.moreWays")}
-                    <Icon icon={ChevronDown} size={16} />
-                  </summary>
-                  {startCards}
-                </details>
-              )}
+              {newRow}
+              <details className="sh-start-more">
+                <summary>
+                  {t("home.moreWays")}
+                  <Icon icon={ChevronDown} size={16} />
+                </summary>
+                {startCards}
+              </details>
             </>
           )}
+          {phone && (view.kind === "starred" || view.kind === "project") && newRow}
           <div className="sh-home-head">
             <h1 id="sh-home-title" className="sh-home-title">
               {title}
             </h1>
             <div className="sh-home-tools">
-              <Segmented
+              {/* A phone sorts and re-lays only a list long enough to look through. */}
+              {(!phone || (docs?.length ?? 0) > 4) && <><Segmented
                 aria-label={t("home.layout")}
                 iconOnly
                 size={28}
@@ -621,8 +792,8 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
                   { value: "name", label: t("home.sortName") },
                 ]}
                 className="sh-home-sort"
-              />
-              {view.kind !== "trash" && view.kind !== "shared" && (
+              /></>}
+              {!phone && view.kind !== "trash" && view.kind !== "shared" && (
                 <Tooltip
                   content={t("home.newDocument")}
                   description={server ? t("home.newDocumentHintServer") : t("home.newDocumentHintLocal")}
@@ -632,7 +803,7 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
                   </Button>
                 </Tooltip>
               )}
-              {view.kind !== "trash" && view.kind !== "shared" && (
+              {!phone && view.kind !== "trash" && view.kind !== "shared" && (
                 <Tooltip content={t("common.import")} description={importReason ?? t("home.importHint")}>
                   <Button variant="secondary" icon={FileUp} disabled={!!importReason} disabledReason={importReason ?? ""} onClick={() => importInput.current?.click()}>
                     {t("common.import")}
@@ -647,7 +818,8 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
             </div>
           </div>
           {view.kind === "recent" && !phone && startCards}
-          {view.kind === "recent" && <h2 className="sh-home-subtitle">{server ? t("home.sortOpened") : t("home.yourDocuments")}</h2>}
+          {/* On a phone the heading above says it already. */}
+          {view.kind === "recent" && !phone && <h2 className="sh-home-subtitle">{server ? t("home.sortOpened") : t("home.yourDocuments")}</h2>}
           {error && (
             <p className="sh-home-error" role="alert">
               {error}
@@ -662,7 +834,7 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
               ))}
             </ul>
           ) : shown.length === 0 ? (
-            <Empty view={view} server={server} onNew={() => void create("document")} onRecent={() => setView({ kind: "recent" })} />
+            <Empty view={view} server={server} phone={phone} onNew={() => void create("document")} onRecent={() => setView({ kind: "recent" })} />
           ) : (
             <ul className={layout === "grid" ? "sh-home-grid" : "sh-home-list"} aria-label={tn("home.listLabel", shown.length, { title })}>
               {shown.map((d) =>
@@ -680,18 +852,7 @@ export function Home({ source, header, go, navNote, overlay }: HomeProps) {
                     onContextMenu={(e) => onCardMenu(e, d)}
                   />
                 ) : (
-                  <DocRow
-                    key={d.id}
-                    doc={d}
-                    server={server}
-                    renaming={renaming === d.id}
-                    onRename={(name) => void rename(d, name)}
-                    onRenameEnd={() => setRenaming(null)}
-                    onStar={() => void star(d)}
-                    menu={() => menuFor(d)}
-                    onKeyDown={(e) => onCardKey(e, d)}
-                    onContextMenu={(e) => onCardMenu(e, d)}
-                  />
+                  rowFor(d)
                 ),
               )}
             </ul>
@@ -977,9 +1138,11 @@ function Name({ doc, renaming, onRename, onRenameEnd, className }: Pick<ItemProp
 
 function Actions({ doc, onStar, menu }: Pick<ItemProps, "doc" | "onStar" | "menu">) {
   const { t } = useI18n();
+  // On a phone Star is in the menu, with its word; a starred design keeps its mark here.
+  const phone = usePhone();
   return (
     <div className="sh-card-actions" data-starred={doc.starred ? "" : undefined}>
-      {!doc.trashed && (
+      {!doc.trashed && (!phone || doc.starred) && (
         <IconButton
           label={doc.starred ? t("doc.unstar") : t("doc.star")}
           description={doc.starred ? t("doc.unstarHint") : t("doc.starHint")}
@@ -1029,22 +1192,22 @@ function DocRow(p: ItemProps) {
 
 // ---------------------------------------------------------------- empty states (SH-12)
 
-function Empty({ view, server, onNew, onRecent }: { view: HomeView; server: boolean; onNew: () => void; onRecent: () => void }) {
+function Empty({ view, server, phone, onNew, onRecent }: { view: HomeView; server: boolean; phone: boolean; onNew: () => void; onRecent: () => void }) {
   const { t } = useI18n();
   switch (view.kind) {
     case "recent":
       return (
         <EmptyState
           icon={FilePlus2}
-          title={t("empty.recent")}
-          description={server ? t("empty.recentServer") : t("empty.recentLocal")}
+          title={t(phone ? "empty.recentPhone" : "empty.recent")}
+          description={t(phone ? "empty.recentPhoneHint" : server ? "empty.recentServer" : "empty.recentLocal")}
           className="sh-home-empty"
         />
       );
     case "shared":
       return <EmptyState icon={Users} title={t("empty.shared")} description={t("empty.sharedHint")} primary={{ label: t("empty.backToRecent"), icon: History, onClick: onRecent }} className="sh-home-empty" />;
     case "starred":
-      return <EmptyState icon={Star} title={t("empty.starred")} description={t("empty.starredHint")} primary={{ label: t("empty.backToRecent"), icon: History, onClick: onRecent }} className="sh-home-empty" />;
+      return <EmptyState icon={Star} title={t("empty.starred")} description={t(phone ? "empty.starredPhoneHint" : "empty.starredHint")} primary={{ label: t("empty.backToRecent"), icon: History, onClick: onRecent }} className="sh-home-empty" />;
     case "trash":
       return <EmptyState icon={Trash2} title={t("empty.trash")} description={server ? t("empty.trashServer") : t("empty.trashLocal")} className="sh-home-empty" />;
     case "project":

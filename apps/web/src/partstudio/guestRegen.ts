@@ -14,14 +14,30 @@ import type { RegenOptions, RegenProvider, RegenResult } from "./regen";
 import { mergeBodies } from "./regenCache";
 import { fetchDecoded } from "./serverRegen";
 
+const PATH = "/guest/regenerate";
+type Answer = Awaited<ReturnType<typeof fetchDecoded>>;
+let ahead: { tab: string; same: (doc: Document) => boolean; answer: Promise<Answer | null> } | null = null;
+
+/**
+ * Asks for a design's solids before its page is there to do so (a ready-made design, at the tap): the page's first
+ * rebuild takes this answer if `same` still says it is the same design. One that failed is as if never asked.
+ */
+export function regenAhead(doc: Document, tab: string, same: (doc: Document) => boolean): void {
+  ahead = { tab, same, answer: fetchDecoded(PATH, { document: doc, tab_id: tab }).catch(() => null) };
+}
+
 export function guestRegen(): RegenProvider {
   return {
     // The server applies a feature dialog's draft to its copy, as it does for a branch.
     previews: true,
     async regen(doc: Document, tab: string, rollback?: string | null, configuration?: string | null, opts?: RegenOptions): Promise<RegenResult> {
       const signal = opts?.signal;
-      const got = await fetchDecoded(
-        "/guest/regenerate",
+      // Others rebuild meanwhile (the pictures on the home): it is kept for the design it is of.
+      const first = ahead && !rollback && !configuration && !opts?.preview?.length && ahead.tab === tab && ahead.same(doc) ? ahead : null;
+      if (first) ahead = null;
+      const early = await first?.answer;
+      const got = early ?? await fetchDecoded(
+        PATH,
         { document: doc, tab_id: tab, rollback: rollback ?? undefined, configuration: configuration ?? undefined, preview: opts?.preview?.length ? opts.preview : undefined },
         signal,
       );

@@ -45,7 +45,7 @@ import { FeaHistorySection } from "./FeaHistorySection";
 import { renderFeaPreviewImage } from "../../ai/agent/feaPreview";
 import { displayPartName, partsMap } from "../partProps";
 import { setAnalysisState } from "./state";
-import { modelKeyOf, publishStrength } from "../../shell/verdictBand";
+import { modelKeyOf, publishStrength } from "../../shell/verdictBandState";
 import type { Op, PartStudio } from "../../doc/types";
 import { VIEW_ONLY, why } from "../disabled";
 import type { AnalysisLayer } from "./analysisLayer";

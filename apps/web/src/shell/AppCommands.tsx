@@ -9,17 +9,27 @@ import { phrase, t as tr } from "../i18n";
 import { CircleHelp, Command as CommandIcon, Contrast, GraduationCap, ImageDown, Keyboard, LayoutGrid, Monitor, Moon, Mouse, Palette, Ruler, Settings2, Sparkles, Sun, SunMoon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { openHelp } from "../learn/help";
-import { toast, useCommands } from "../ui";
+import { toast, useCommands, usePhone } from "../ui";
+import { part } from "../ui/lib/parts";
 import { getActiveViewport } from "../viewport/active";
 import { NAV_PRESETS, type NavPreset } from "../viewport/navPresets";
 import { download, renderFileName } from "../viewport/renderImage";
 import type { ShellCommand } from "./commandMeta";
-import { preloadPalette, togglePalette, usePaletteState } from "./palette/state";
+import { closePalette, preloadPalette, togglePalette, usePaletteState } from "./palette/state";
+import { useBackCloses } from "./phone/back";
 import { type AppPrefs, THEME_OPTIONS, type ThemePreference } from "./prefs";
 
 const CommandPalette = lazy(() => import("./palette/CommandPalette"));
 const ShortcutSheet = lazy(() => import("./ShortcutSheet"));
-const Preferences = lazy(() => import("./Preferences"));
+// A plain lazy() would take the whole page down with it where the internet is gone at the first tap.
+const Preferences = lazy(part(() => import("./Preferences"), { ahead: true }));
+/** Tapped without internet: it opens by itself when it's back. */
+function OnItsWay() {
+  useEffect(() => {
+    if (!navigator.onLine) toast({ title: phrase("Waiting for the internet") });
+  }, []);
+  return null;
+}
 
 const THEME_ICON: Record<ThemePreference, typeof Moon> = { dark: Moon, light: Sun, system: Monitor, google: Palette, pink: Palette, blue: Palette, yellow: Palette, purple: Palette, orange: Palette };
 
@@ -60,6 +70,8 @@ const RENDER_PARAMS = {
 
 export function AppCommands({ prefs, go }: { prefs: AppPrefs; go: (path: string) => void }) {
   const palette = usePaletteState();
+  // Here and not in the palette, whose code may still be coming: the ⋯ panel it opens from hands it the entry Back needs.
+  useBackCloses(usePhone() && palette.open, closePalette);
   // Mounted on first open and kept, so they close with their animation and hand focus back.
   const [sheet, setSheet] = useState<boolean | null>(null);
   const [prefsOpen, setPrefsOpen] = useState<boolean | null>(null);
@@ -231,7 +243,7 @@ export function AppCommands({ prefs, go }: { prefs: AppPrefs; go: (path: string)
     <Suspense fallback={null}>
       {palette.open && <CommandPalette />}
       {sheet != null && <ShortcutSheet open={sheet} onOpenChange={setSheet} />}
-      {prefsOpen != null && <Preferences open={prefsOpen} onOpenChange={setPrefsOpen} prefs={prefs} />}
+      <Suspense fallback={<OnItsWay />}>{prefsOpen != null && <Preferences open={prefsOpen} onOpenChange={setPrefsOpen} prefs={prefs} />}</Suspense>
     </Suspense>
   );
 }

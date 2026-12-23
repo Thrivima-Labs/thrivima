@@ -6,10 +6,10 @@
  * next frame, so the dialog it opens can take focus.
  */
 import { phrase } from "../../i18n";
-import { ChevronDown, LayoutGrid, Search, X } from "lucide-react";
+import { ChevronDown, Info, LayoutGrid, Search, X } from "lucide-react";
 import { forwardRef, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { notInKernel } from "../../partstudio/draft";
-import { IconButton, Input, registry, runCommand, useDock, useDockStore } from "../../ui";
+import { IconButton, Input, registry, runCommand, useDock, useDockStore, usePhone } from "../../ui";
 import { BottomSheet } from "../../ui/components/BottomSheet";
 import { railButtonKey } from "../../ui/dock/DockRail";
 import { announceSheet, onOtherSheet } from "../../ui/dock/sheets";
@@ -18,6 +18,14 @@ import { useBackCloses } from "./back";
 import { findTools, type ToolItem, toolSections } from "./toolsModel";
 
 export const ToolsButton = forwardRef<HTMLButtonElement, { open: boolean; onClick: () => void }>(function ToolsButton({ open, onClick }, ref) {
+  // A phone has no tooltip to name four squares, and this is its one door to the tools: the word stands under them.
+  if (usePhone())
+    return (
+      <button ref={ref} type="button" className="phone-chat-tools phone-chat-tab" aria-haspopup="dialog" aria-expanded={open} onClick={onClick}>
+        <LayoutGrid size={20} aria-hidden="true" />
+        <span>{phrase("Tools")}</span>
+      </button>
+    );
   return (
     <IconButton ref={ref} label="Tools" icon={LayoutGrid} className="phone-chat-tools" aria-haspopup="dialog" aria-expanded={open} pressed={open} onClick={onClick} />
   );
@@ -26,6 +34,7 @@ export const ToolsButton = forwardRef<HTMLButtonElement, { open: boolean; onClic
 export function ToolsSheet({ kind, readOnly, onClose }: { kind: string | undefined; readOnly?: string; /** `back`: focus returns to the Tools button. */ onClose: (back: boolean) => void }) {
   const store = useDockStore();
   const dock = useDock();
+  const phone = usePhone();
   const version = useSyncExternalStore(registry.subscribe, registry.getVersion);
   const [q, setQ] = useState("");
   const [why, setWhy] = useState("");
@@ -36,6 +45,7 @@ export function ToolsSheet({ kind, readOnly, onClose }: { kind: string | undefin
       toolSections({
         kind,
         readOnly,
+        phone,
         hidden: (k) => !!notInKernel(k),
         panels: store?.list() ?? [],
         commands: registry.entries().map(({ command: c, scope }) => ({
@@ -44,7 +54,7 @@ export function ToolsSheet({ kind, readOnly, onClose }: { kind: string | undefin
         })),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version, dock, kind, readOnly],
+    [version, dock, kind, readOnly, phone],
   );
   const found = q.trim() ? findTools(sections, q) : null;
 
@@ -57,12 +67,12 @@ export function ToolsSheet({ kind, readOnly, onClose }: { kind: string | undefin
   useBackCloses(true, () => onClose(false));
 
   const run = (it: ToolItem) => {
-    if (it.reason) return setWhy(`${it.label}: ${it.reason}`);
+    if (it.reason) return setWhy(`${phrase(it.label)}: ${phrase(it.reason)}`);
     onClose(false);
     requestAnimationFrame(() => (it.panel ? store?.open(it.panel) : runCommand(it.command!)));
   };
   const cell = (it: ToolItem) => {
-    if (it.heading) return <p key={it.key} className="phone-tools-caption">{it.label}</p>;
+    if (it.heading) return <p key={it.key} className="phone-tools-caption">{phrase(it.label)}</p>;
     const Glyph = it.icon;
     if (it.items) {
       const on = open.has(it.key);
@@ -110,14 +120,18 @@ export function ToolsSheet({ kind, readOnly, onClose }: { kind: string | undefin
         <div className="phone-tools-find">
           <Input type="search" value={q} placeholder={phrase("Find a tool")} aria-label={phrase("Find a tool")} prefix={<Search size={16} aria-hidden="true" />} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <p className="phone-tools-why" role="status">{why}</p>
+        {/* A finger gets no tooltip: a tool that can't run says why here, in words, when it is tapped. */}
+        <p className="phone-tools-why" role="status">
+          {why && phone && <Info size={18} aria-hidden="true" />}
+          {why}
+        </p>
         <div className="phone-tools-body">
           {found ? (
-            found.length ? <div className="phone-tools-grid">{found.map(cell)}</div> : <p className="phone-tools-note">No tool matches "{q}"</p>
+            found.length ? <div className="phone-tools-grid">{found.map(cell)}</div> : <p className="phone-tools-note">{phrase("No tool matches")} "{q}"</p>
           ) : (
             sections.map((s) => (
               <section key={s.id}>
-                <h3>{s.title}</h3>
+                <h3>{phrase(s.title)}</h3>
                 {s.note ? <p className="phone-tools-note">{s.note}</p> : <div className="phone-tools-grid">{s.items.map(cell)}</div>}
               </section>
             ))

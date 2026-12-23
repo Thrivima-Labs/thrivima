@@ -29,7 +29,7 @@
  * Keeps the e2e contract: `ul.tree`, the "Origin" and plane rows, `.feat` on
  * feature rows and the "Rollback bar" separator (plan §4.3).
  */
-import { Ban, ChevronRight, CircleAlert, CircleDashed, Eye, EyeOff, Folder as FolderIcon, FolderOpen, GripHorizontal, MoreHorizontal, Sparkles, TriangleAlert, Variable } from "lucide-react";
+import { Ban, ChevronRight, CircleAlert, CircleDashed, Folder as FolderIcon, FolderOpen, GripHorizontal, MoreHorizontal, Sparkles, TriangleAlert, Variable } from "lucide-react";
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FeatureFolder } from "@graphicad/ai-core";
@@ -37,11 +37,12 @@ import { colorName, rgbHex } from "@graphicad/ai-core/src/colorName";
 import { askAssistant } from "../ai/ask";
 import type { Feature } from "../doc/types";
 import { useLabelPref } from "../shell/labelPrefs";
-import { Badge, Button, ContextMenu, detectPlatform, effectiveShortcut, IconButton, InlineEdit, Kbd, Menu, registry, runCommand, Tooltip, type MenuItem } from "../ui";
+import { Badge, Button, ContextMenu, detectPlatform, effectiveShortcut, IconButton, InlineEdit, Kbd, Menu, registry, runCommand, Tooltip, usePhone, type MenuItem } from "../ui";
 import { lastInputWasKeyboard } from "../ui/components/inputModality";
 import { DefaultGeometry, featureKindIcon, Part, ReferencePlane, ReferencePoint } from "../ui/icons/cad/core";
 import { featureClass, featureClassInfo, featureClassName, featureFacts } from "../ui/icons/featureClass";
 import { featureDef } from "./catalog";
+import { EyeToggle } from "./EyeToggle";
 import { why } from "./disabled";
 import type { FeatureStatus } from "./regen";
 import { SLOW_FEATURE_MS, slowFeatureTime } from "./regenTiming";
@@ -49,7 +50,7 @@ import { plainError } from "./suggestions";
 import { Suppress } from "./icons";
 import { barSpot, folderLayout, type Indexed } from "./folderLayout";
 import { TreeTipTimer } from "./treeTip";
-import { phrase, t as tr, tn } from "../i18n";
+import { phrase, phraseWith, t as tr, tn } from "../i18n";
 import { defaultsOf, featureTypeWord, nameSaysType, operationOf } from "./featureType";
 import { bundleLabel, bundleRowKey, fixOf, nameList, relationsOf, stageBarSpot, stageKey, stageLayout, stagesOf, troubleOf, type StageGroup, type StageId, type StageItem } from "./stages";
 
@@ -175,7 +176,9 @@ export function FeatureTree(p: FeatureTreeProps) {
     dragRef.current = d;
     setDragState(d);
   };
-  const [open, setOpen] = useState(true);
+  const phone = usePhone();
+  // A phone's sheet opens on the steps: the planes above them fold away once there are any.
+  const [open, setOpen] = useState(() => !phone || !features.length);
   const [focusKey, setFocusKey] = useState<string>(GEOMETRY);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; index: number; after: boolean } | null>(null);
@@ -690,6 +693,8 @@ export function FeatureTree(p: FeatureTreeProps) {
     const feedsNext = !!near.next && users.includes(near.next.id);
     const supports = SUPPORT_KINDS.has(f.kind);
     const relation = !progress ? "" : supports && users.length && !(users.length === 1 && feedsNext) ? tr("tree.usedBy", { names: nameList(users.map(nameOf), 3) }) : !supports && sources.length && !fed ? tr("tree.from", { names: nameList(sources.map(nameOf), 3) }) : "";
+    // On a phone the list is called Steps, so every step has its number.
+    const numbered = level > 1 || phone;
     const part = progress ? p.partOf?.(f.id) : undefined;
     const vars = p.variablesOf?.(f) ?? [];
     const isUpstream = depUpstream.has(f.id);
@@ -705,18 +710,18 @@ export function FeatureTree(p: FeatureTreeProps) {
         // Everything the row shows in words is in its name, in the order it is shown (WCAG 2.5.3, label in name):
         // a voice user reads "4 Gusset line Sketch". What only a glyph shows follows.
         aria-label={[
-          `${level > 1 ? `${i + 1} ` : ""}${f.name}`, typeShown && phrase(type), relation, error && reason, holdsUp && tr("tree.holdsUp", { names: holdsUp }), vars.length > 0 && tn("tree.usesVariables", vars.length, { names: vars.join(", ") }), slow && tr("tree.rebuildsIn", { time: slow }), part,
+          `${numbered ? `${i + 1} ` : ""}${f.name}`, typeShown && phrase(type), relation, error && reason, holdsUp && tr("tree.holdsUp", { names: holdsUp }), vars.length > 0 && tn("tree.usesVariables", vars.length, { names: vars.join(", ") }), slow && tr("tree.rebuildsIn", { time: slow }), part,
           tint && `${colorName(tint)} faces`, f.suppressed ? "suppressed" : cfgOff && `suppressed in ${p.configuration}`, error && !heldUp && "fails to rebuild", stale && "not rebuilt yet", sk === "under" && "under-defined",
         ].filter(Boolean).join(", ")}
         aria-describedby={tipKey === key ? TIP_ID : undefined}
         data-type={type}
       >
-        {level > 1 && (
+        {numbered && (
           <span className="ps-feat-step num" title={`Step ${i + 1} of the rebuild`} aria-hidden="true">
             {i + 1}
           </span>
         )}
-        {level > 1 && " "}
+        {numbered && " "}
         <Glyph className="ps-feat-icon fc-glyph" size={16} aria-hidden="true" />
         <span className="ps-feat-main">
           {p.renaming === f.id ? (
@@ -809,21 +814,8 @@ export function FeatureTree(p: FeatureTreeProps) {
           ? <Ban className="ps-feat-error ps-feat-heldup" size={16} role="img" aria-label={phrase("Held up by another feature")} />
           : <CircleAlert className="ps-feat-error" size={16} role="img" aria-label={phrase("Fails to rebuild")} />)}
         {sk === "over" && <TriangleAlert className="ps-feat-warn" size={16} role="img" aria-label={phrase("Over-defined sketch")} />}
-        {shown !== undefined && (
-          <IconButton
-            className={`ps-eye${shown ? " is-shown" : ""}`}
-            size={24}
-            tabIndex={-1}
-            label={`${shown ? "Hide" : "Show"} ${f.name}`}
-            icon={shown ? Eye : EyeOff}
-            pressed={shown}
-            onClick={(e) => {
-              e.stopPropagation();
-              p.onToggleSketch(f);
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-          />
-        )}
+        {/* On a phone Show and Hide are in the row's menu, in words: used sketches are hidden, so the list would say Show all the way down. */}
+        {shown !== undefined && !phone && <EyeToggle shown={shown} what={f.name} onToggle={() => p.onToggleSketch(f)} />}
         <span className="ps-feat-menu" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
           <Menu align="end" label={`${f.name} actions`} items={() => p.menuFor(menuRefs(key))} trigger={<IconButton size={24} tabIndex={-1} label={`Actions for ${f.name}`} icon={MoreHorizontal} />} />
         </span>
@@ -915,21 +907,7 @@ export function FeatureTree(p: FeatureTreeProps) {
             </span>
             <Badge size="sm" tone="neutral">{fs.length}</Badge>
             {errors > 0 && <CircleAlert className="ps-feat-error" size={16} role="img" aria-label={`${errors} ${errors === 1 ? "feature fails" : "features fail"} to rebuild`} />}
-            {withEye.length > 0 && p.onShowFeatures && (
-              <IconButton
-                className={`ps-eye${anyShown ? " is-shown" : ""}`}
-                size={24}
-                tabIndex={-1}
-                label={`${anyShown ? "Hide" : "Show"} the sketches in ${folder.name}`}
-                icon={anyShown ? Eye : EyeOff}
-                pressed={anyShown}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  p.onShowFeatures?.(withEye, !anyShown);
-                }}
-                onDoubleClick={(e) => e.stopPropagation()}
-              />
-            )}
+            {withEye.length > 0 && p.onShowFeatures && !phone && <EyeToggle shown={anyShown} what={phraseWith("the sketches in {name}", { name: folder.name })} onToggle={() => p.onShowFeatures?.(withEye, !anyShown)} />}
             <span className="ps-feat-menu" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
               <Menu align="end" label={`${folder.name} actions`} items={() => p.menuForFolder?.(id) ?? []} trigger={<IconButton size={24} tabIndex={-1} label={`Actions for folder ${folder.name}`} icon={MoreHorizontal} />} />
             </span>
@@ -1099,19 +1077,7 @@ export function FeatureTree(p: FeatureTreeProps) {
         >
           <ReferencePlane className="ps-feat-icon" size={16} aria-hidden="true" />
           <span className="ps-feat-main"><span className="ps-feat-name">{label}</span></span>
-          <IconButton
-            className={`ps-eye${shown ? " is-shown" : ""}`}
-            size={24}
-            tabIndex={-1}
-            label={`${shown ? "Hide" : "Show"} ${label}`}
-            icon={shown ? Eye : EyeOff}
-            pressed={shown}
-            onClick={(e) => {
-              e.stopPropagation();
-              p.onTogglePlane(ref);
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-          />
+          <EyeToggle shown={shown} what={label} onToggle={() => p.onTogglePlane(ref)} />
         </li>
       </ContextMenu>
     );
@@ -1142,18 +1108,7 @@ export function FeatureTree(p: FeatureTreeProps) {
           <ChevronRight className={`ps-chevron${open ? " is-open" : ""}`} size={16} aria-hidden="true" />
           <DefaultGeometry className="ps-feat-icon" size={16} aria-hidden="true" />
           <span className="ps-feat-main"><span className="ps-feat-name">{phrase("Origin and planes")}</span></span>
-          <IconButton
-            className={`ps-eye${p.planesShown ? " is-shown" : ""}`}
-            size={24}
-            tabIndex={-1}
-            label={p.planesShown ? "Hide origin planes" : "Show origin planes"}
-            icon={p.planesShown ? Eye : EyeOff}
-            pressed={p.planesShown}
-            onClick={(e) => {
-              e.stopPropagation();
-              p.onTogglePlanes();
-            }}
-          />
+          <EyeToggle shown={p.planesShown} what="origin planes" onToggle={p.onTogglePlanes} />
         </div>
         {open && (
           <ul role="group" id="ps-geometry-items" className="ps-group-items">
@@ -1168,7 +1123,7 @@ export function FeatureTree(p: FeatureTreeProps) {
       {rows}
       {!features.length && !p.quietEmpty && (
         <li role="none" className="ps-tree-empty">
-          {phrase("Double-click a plane, or press Sketch, to start.")}
+          {phrase(phone ? "Nothing here yet. Tap Tools, then Sketch, to start." : "Double-click a plane, or press Sketch, to start.")}
         </li>
       )}
     </ul>

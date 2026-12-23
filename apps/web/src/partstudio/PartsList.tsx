@@ -22,9 +22,10 @@
  * (partProps.ts) shows a pin.
  */
 import { phrase } from "../i18n";
-import { Eye, EyeOff, MoreHorizontal, Pin } from "lucide-react";
+import { MoreHorizontal, Pin } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { ContextMenu, formatMass, IconButton, InlineEdit, Menu, Tooltip, type LengthUnit, type MenuItem } from "../ui";
+import { ContextMenu, formatMass, IconButton, InlineEdit, Menu, Tooltip, usePhone, type LengthUnit, type MenuItem } from "../ui";
+import { EyeToggle } from "./EyeToggle";
 import { formatVolume } from "./measure";
 import type { RegenBody } from "./regen";
 
@@ -93,6 +94,7 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
 const swatch = (b: RegenBody) => (b.color ? `rgb(${b.color.slice(0, 3).map((v) => Math.round(v * 255)).join(" ")})` : undefined);
 
 export function PartsList(p: Props) {
+  const phone = usePhone();
   const list = useRef<HTMLUListElement>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const ids = p.parts.map((r) => r.body.id);
@@ -304,19 +306,8 @@ export function PartsList(p: Props) {
               </Tooltip>
             )}
             {status?.node}
-            <IconButton
-              className={`ps-eye${visible ? " is-shown" : ""}`}
-              size={24}
-              tabIndex={-1}
-              label={`${visible ? "Hide" : "Show"} ${name}`}
-              icon={visible ? Eye : EyeOff}
-              pressed={visible}
-              onClick={(e) => {
-                e.stopPropagation();
-                p.onToggleHidden(b.id);
-              }}
-              onDoubleClick={(e) => e.stopPropagation()}
-            />
+            {/* On a phone Hide is in the row's menu; a hidden part has its way back beside its name. */}
+            {!(phone && visible) && <EyeToggle shown={visible} what={name} onToggle={() => p.onToggleHidden(b.id)} />}
             <span className="ps-feat-menu" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
               <Menu align="end" label={`${name} actions`} items={() => p.menuFor(menuRefs(ref))} trigger={<IconButton size={24} tabIndex={-1} label={`Actions for ${name}`} icon={MoreHorizontal} />} />
             </span>

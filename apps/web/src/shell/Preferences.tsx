@@ -4,19 +4,21 @@
  * occlusion. Every change applies at once; Done only closes. Opened from the
  * account menu, the palette or Mod+, on any page. Loaded lazily.
  */
-import { Monitor, Moon, Sun } from "lucide-react";
-import { Button, Dialog, Field, RadioCards, Segmented, Select, Toggle } from "../ui";
+import { Monitor, Moon, Smartphone, Sun } from "lucide-react";
+import { Button, Dialog, Field, RadioCards, Segmented, Select, Toggle, usePhone, useSimpleView } from "../ui";
 import { useOrbitInertia } from "../viewport/inertia";
 import { NAV_PRESETS, type NavPreset } from "../viewport/navPresets";
 import { chooseNavPreset } from "./AppCommands";
 import { KeyboardPrefs } from "./KeyboardPrefs";
 import { useLabelPref } from "./labelPrefs";
 import { LayoutPreferences } from "./LayoutPreferences";
-import { isLanguage, LANGUAGES, languageLabel, useI18n } from "../i18n";
+import { isLanguage, LANGUAGES, languageLabel, phrase, useI18n } from "../i18n";
 import { type AppPrefs, COMING_FROM, THEME_OPTIONS, type ThemePreference, type Units } from "./prefs";
 import { themeName } from "./themeLabel";
 
 const THEME_GLYPH: Partial<Record<ThemePreference, typeof Moon>> = { dark: Moon, light: Sun, system: Monitor };
+/** The simple view's choice, said as what it does; the coloured themes and their names belong to the expert view. */
+const SIMPLE_THEMES = ["dark", "light", "system"] as const;
 /** "None, I'm new to CAD" and "Another CAD" are words; the rest are product names, the same in every language. */
 const comingFromLabel = (id: string, label: string, t: ReturnType<typeof useI18n>["t"]) => (id === "none" ? t("prefs.comingFrom.none") : id === "other" ? t("prefs.comingFrom.other") : label);
 
@@ -28,6 +30,8 @@ export interface PreferencesProps {
 
 export default function Preferences({ open, onOpenChange, prefs }: PreferencesProps) {
   const { t, language, setLanguage } = useI18n();
+  const phone = usePhone();
+  const simple = useSimpleView();
   const [inertia, setInertia] = useOrbitInertia();
   const [treeLabels, setTreeLabels] = useLabelPref("tree");
   const [toolbarLabels, setToolbarLabels] = useLabelPref("toolbar");
@@ -38,8 +42,8 @@ export default function Preferences({ open, onOpenChange, prefs }: PreferencesPr
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t("prefs.title")}
-      description={t("prefs.description")}
+      title={phone ? phrase("Settings") : t("prefs.title")}
+      description={phone ? undefined : t("prefs.description")}
       size={560}
       className="sh-prefs"
       footer={
@@ -58,7 +62,22 @@ export default function Preferences({ open, onOpenChange, prefs }: PreferencesPr
           />
         </Field>
       </section>
-      <section className="sh-prefs-section" aria-labelledby="sh-prefs-appearance">
+      {simple ? (
+        <section className="sh-prefs-section" aria-label={phrase("Light or dark")}>
+          <RadioCards
+            label={phrase("Light or dark")}
+            className="sh-prefs-themes"
+            // A coloured theme picked in the expert view stays on, with none of these chosen, until one is.
+            value={SIMPLE_THEMES.find((id) => id === prefs.themePreference) ?? null}
+            onValueChange={(v) => prefs.setThemePreference(v)}
+            options={SIMPLE_THEMES.map((id) => ({
+              value: id,
+              label: id === "system" ? phrase("Same as this phone") : t(id === "dark" ? "theme.darkTag" : "theme.lightTag"),
+              icon: id === "system" ? Smartphone : THEME_GLYPH[id],
+            }))}
+          />
+        </section>
+      ) : <section className="sh-prefs-section" aria-labelledby="sh-prefs-appearance">
         <h3 id="sh-prefs-appearance" className="sh-prefs-title">
           {t("prefs.appearance")}
         </h3>
@@ -73,14 +92,15 @@ export default function Preferences({ open, onOpenChange, prefs }: PreferencesPr
             value: o.id,
             label: themeName(o.id, true),
             icon: THEME_GLYPH[o.id],
-            description: o.id === "system" ? t("theme.followsComputer") : o.id === "dark" ? t("theme.darkTag") : t("theme.lightTag"),
+            description: o.id === "system" ? (phone ? phrase("Same as this phone") : t("theme.followsComputer")) : o.id === "dark" ? t("theme.darkTag") : t("theme.lightTag"),
             // The theme's own background and accent, whatever theme is on (tokens.css --swatch-*).
             meta: o.id === "system" ? undefined : <span className="sh-theme-swatch" data-swatch={o.id} aria-hidden="true" />,
           }))}
         />
-      </section>
-      <LayoutPreferences />
-      <section className="sh-prefs-section" aria-labelledby="sh-prefs-mouse">
+      </section>}
+      {/* A phone has one layout, no mouse and no keyboard: their settings would change nothing in front of the reader. */}
+      {!phone && <LayoutPreferences />}
+      {!phone && <section className="sh-prefs-section" aria-labelledby="sh-prefs-mouse">
         <h3 id="sh-prefs-mouse" className="sh-prefs-title">
           {t("prefs.mouseTitle")}
         </h3>
@@ -104,13 +124,14 @@ export default function Preferences({ open, onOpenChange, prefs }: PreferencesPr
           description={t("prefs.inertiaHint")}
           labelPosition="start"
         />
-      </section>
-      <KeyboardPrefs />
-      <section className="sh-prefs-section" aria-labelledby="sh-prefs-units">
+      </section>}
+      {!phone && <KeyboardPrefs />}
+      {/* The simple view answers in centimetres whatever is chosen here. */}
+      {!simple && <section className="sh-prefs-section" aria-labelledby="sh-prefs-units">
         <h3 id="sh-prefs-units" className="sh-prefs-title">
-          {t("prefs.units")}
+          {phone ? phrase("Sizes") : t("prefs.units")}
         </h3>
-        <Field label={t("prefs.lengths")} hint={t("prefs.lengthsHint")}>
+        <Field label={phone ? phrase("Show sizes in") : t("prefs.lengths")} hint={phone ? undefined : t("prefs.lengthsHint")}>
           <Segmented
             aria-label={t("prefs.units")}
             value={prefs.units}
@@ -121,8 +142,9 @@ export default function Preferences({ open, onOpenChange, prefs }: PreferencesPr
             ]}
           />
         </Field>
-      </section>
-      <section className="sh-prefs-section" aria-labelledby="sh-prefs-display">
+      </section>}
+      {/* Shading and tool names belong to the Expert view. */}
+      {!simple && <section className="sh-prefs-section" aria-labelledby="sh-prefs-display">
         <h3 id="sh-prefs-display" className="sh-prefs-title">
           {t("prefs.display")}
         </h3>
@@ -147,7 +169,7 @@ export default function Preferences({ open, onOpenChange, prefs }: PreferencesPr
           description={t("prefs.toolbarLabelsHint")}
           labelPosition="start"
         />
-      </section>
+      </section>}
     </Dialog>
   );
 }

@@ -5,7 +5,7 @@
  * and the account has none, setting it up there and then. Loaded only when
  * needed, so the sign-in page stays as light as before.
  */
-import { phrase } from "../../../i18n";
+import { phrase, phraseWith } from "../../../i18n";
 import { ShieldCheck } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { api } from "../../../api/http";
@@ -41,7 +41,7 @@ function Code({ challenge, onAuthed, onRestart }: { challenge: MfaRequiredRespon
       const r = await api<AuthResponse>("POST", "/auth/login/2fa", { pending_token: challenge.pending_token, code: typed });
       if (r.recovery_codes_left != null) {
         toast({
-          title: `Signed in with a recovery code: ${r.recovery_codes_left} left`,
+          title: phraseWith("Signed in with a recovery code: {n} left", { n: r.recovery_codes_left }),
           description: "Make new codes, or move two-step verification to your new phone, in Account › Sign-in security.",
           tone: r.recovery_codes_left <= 2 ? "warning" : undefined,
         });
@@ -61,7 +61,7 @@ function Code({ challenge, onAuthed, onRestart }: { challenge: MfaRequiredRespon
       <h1 id="sh-auth-title" className="sh-auth-title">
         {phrase("Two-step verification")}
       </h1>
-      <p className="sh-auth-lead">{recovery ? "Enter one of the recovery codes you saved when you set it up. Each works once." : "Enter the code from your authenticator app."}</p>
+      <p className="sh-auth-lead">{phrase(recovery ? "Enter one of the recovery codes you saved when you set it up. Each works once." : "Enter the code from your authenticator app.")}</p>
       <Field label={recovery ? "Recovery code" : "Authentication code"} error={error ?? undefined}>
         <Input
           key={recovery ? "recovery" : "totp"}
@@ -95,7 +95,7 @@ function Code({ challenge, onAuthed, onRestart }: { challenge: MfaRequiredRespon
             setError(null);
           }}
         >
-          {recovery ? "Use your authenticator app" : "Use a recovery code"}
+          {phrase(recovery ? "Use your authenticator app" : "Use a recovery code")}
         </button>
         {" · "}
         <button type="button" className="sh-auth-link" onClick={onRestart}>
@@ -111,7 +111,7 @@ function Enroll({ challenge, email, onAuthed, onRestart }: { challenge: MfaRequi
   const [done, setDone] = useState<AuthResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const org = challenge.required_by ?? "Your organisation";
+  const org = challenge.required_by ?? phrase("Your organisation");
   const start = async () => {
     setBusy(true);
     setError(null);
@@ -147,14 +147,14 @@ function Enroll({ challenge, email, onAuthed, onRestart }: { challenge: MfaRequi
         />
       ) : (
         <>
-          <p className="sh-auth-lead">{org} asks everyone who signs in with a password for a second step: a code from an authenticator app on your phone. It takes a minute.</p>
+          <p className="sh-auth-lead">{phraseWith("{org} asks everyone who signs in with a password for a second step: a code from an authenticator app on your phone. It takes a minute.", { org })}</p>
           {error && (
             <p className="sh-auth-error" role="alert">
               {error}
             </p>
           )}
           <Button variant="primary" size="xl" className="sh-auth-submit" icon={ShieldCheck} loading={busy} onClick={() => void start()} autoFocus>
-            Set it up
+            {phrase("Set it up")}
           </Button>
           <p className="sh-auth-switch">
             <button type="button" className="sh-auth-link" onClick={onRestart}>

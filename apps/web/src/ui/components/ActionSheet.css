@@ -1,0 +1,164 @@
+/*
+ * ActionSheet (docs/design/mobile-chat.md §7): a modal sheet at the foot of a phone, at the right of one on its side.
+ * Sizes are in px, not the density tokens: rows are 56 px and words 16 px on every phone, in every density.
+ */
+.ui-asheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: var(--scrim);
+  animation: ui-asheet-fade-in var(--dur-4) var(--ease-out);
+}
+.ui-asheet-scrim[data-state="closed"] { animation: ui-asheet-fade-out 180ms var(--ease-out) forwards; }
+
+.ui-asheet {
+  --asheet-side: 16px;
+  --asheet-safe: env(safe-area-inset-bottom, 0px);
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px);
+  border-radius: 24px 24px 0 0;
+  background: var(--bg-panel);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 24px;
+  outline: none;
+  transform: translateY(var(--asheet-at, 0px));
+  transition: transform 180ms var(--ease-sheet);
+  animation: ui-asheet-up var(--dur-sheet) var(--ease-sheet);
+}
+.ui-asheet.is-full { height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px); }
+.ui-asheet[data-pulling] { transition: none; }
+.ui-asheet[data-state="closed"] { animation: ui-asheet-down 180ms var(--ease-out) forwards; }
+.ui-asheet.is-still[data-state="open"], .ui-asheet-scrim.is-still[data-state="open"] { animation: none; }
+@keyframes ui-asheet-up { from { transform: translateY(100%); } }
+@keyframes ui-asheet-down { to { transform: translateY(100%); } }
+@keyframes ui-asheet-fade-in { from { opacity: 0; } }
+@keyframes ui-asheet-fade-out { to { opacity: 0; } }
+
+/* The grip and the title: the part that is always there to pull. */
+.ui-asheet-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  flex: none;
+  padding: 0 calc(var(--asheet-side) - 8px) 0 var(--asheet-side);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.ui-asheet-grip { grid-column: 1 / -1; justify-self: center; width: 40px; height: 4px; margin: 10px 0; border-radius: var(--r-full); background: var(--border-control); }
+.ui-asheet-title { display: flex; align-items: center; box-sizing: border-box; min-height: 56px; margin: 0; padding: 16px 0; color: var(--text); font-size: 18px; line-height: 24px; font-weight: var(--weight-semibold); outline: none; }
+.ui-asheet .ui-asheet-close { width: 44px; height: 44px; border-radius: var(--r-full); color: var(--text-secondary); }
+.ui-asheet .ui-asheet-close > svg { width: 22px; height: 22px; }
+
+/* It belongs to the title: the title has 16 px of air under its last line, so this comes up into it. */
+.ui-asheet-note { flex: none; margin: -12px 0 8px; padding: 0 var(--asheet-side); color: var(--text-secondary); font-size: 14px; line-height: 20px; }
+
+.ui-asheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(12px + var(--asheet-safe));
+}
+.ui-asheet-foot { flex: none; padding: 8px var(--asheet-side) calc(12px + var(--asheet-safe)); }
+.ui-asheet-body:has(+ .ui-asheet-foot) { padding-bottom: 12px; }
+.ui-asheet-foot > .ui-btn { width: 100%; height: 48px; border-radius: var(--r-full); font-size: 16px; line-height: 24px; font-weight: var(--weight-semibold); }
+
+/* ---------- rows ---------- */
+.ui-asheet-group + .ui-asheet-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border-subtle); }
+.ui-asheet-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 4px var(--asheet-side);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms var(--ease-out);
+}
+.ui-asheet-row.has-hint { min-height: 72px; }
+/* A finger leaves :hover behind on the row it tapped, which then looks chosen: only a mouse gets it. */
+.ui-asheet button.ui-asheet-row:hover { background: transparent; }
+@media (hover: hover) {
+  .ui-asheet button.ui-asheet-row:hover { background: var(--bg-hover); }
+}
+.ui-asheet button.ui-asheet-row:active { background: var(--bg-active); transition-duration: 0s; }
+.ui-asheet-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ui-asheet-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--text-secondary); }
+.ui-asheet-words { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ui-asheet-hint { color: var(--text-secondary); font-size: 14px; line-height: 20px; text-wrap: pretty; }
+.ui-asheet-row.has-tile { gap: 16px; }
+.ui-asheet-row.has-tile .ui-asheet-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--bg-active); color: var(--text); }
+.ui-asheet-row.has-tile .ui-asheet-label { line-height: 22px; font-weight: var(--weight-semibold); }
+.ui-asheet-row.is-danger, .ui-asheet-row.is-danger .ui-asheet-icon { color: var(--danger); }
+.ui-asheet-row.is-done .ui-asheet-icon { color: var(--success); }
+
+/* ---------- what else a sheet holds ---------- */
+/* Two answers to one question, side by side; the safe one first. */
+.ui-asheet-choice { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px var(--asheet-side) 0; }
+/* Two halves; words too long for a half (many languages) take a row each, or they are cut. */
+.ui-asheet-choice > .ui-btn { flex: 1 1 calc(50% - 4px); min-width: max-content; height: 48px; border-radius: var(--r-full); font-size: 16px; line-height: 24px; font-weight: var(--weight-semibold); }
+.ui-asheet-field { padding: 4px var(--asheet-side) 8px; }
+.ui-asheet-field .ui-input { height: 48px; padding: 0 15px; border-radius: 16px; font-size: 16px; }
+/* As the message box: its own edge says it is listening, and lime stays for the button. */
+.ui-asheet-field .ui-input:has(.ui-input-field:focus-visible) { border-color: var(--text); outline: 1px solid var(--text); outline-offset: 0; }
+/* Waiting for what the sheet was opened for. */
+.ui-asheet-wait { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0; padding: 0 var(--asheet-side); color: var(--text-secondary); }
+.ui-asheet-wait .ui-spinner { color: inherit; }
+/* Questions and their answers, all open. */
+.ui-asheet-answers { display: grid; gap: 20px; margin: 0; padding: 0 var(--asheet-side) 16px; }
+.ui-asheet-answers dt { font-weight: var(--weight-semibold); }
+.ui-asheet-answers dd { margin: 4px 0 0; color: var(--text-secondary); }
+.ui-asheet-mail { display: flex; align-items: center; width: fit-content; min-height: 44px; color: var(--text); font-weight: var(--weight-medium); text-decoration: underline; text-underline-offset: 3px; }
+
+/* The phone's keyboard is up over the page for a field in the sheet: the sheet stands on it (ui/components/NumericKeypad). */
+html[data-kb] .ui-asheet { bottom: var(--ui-kb-h, 0px); max-height: calc(100dvh - var(--ui-kb-h, 0px) - env(safe-area-inset-top, 0px) - 12px); --asheet-safe: 0px; }
+
+/* ---------- a phone on its side: at the right, and pushed back out that way ---------- */
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
+  .ui-asheet, .ui-asheet.is-full {
+    top: 0;
+    left: auto;
+    width: min(56vw, 420px);
+    height: auto;
+    max-height: none;
+    padding-right: env(safe-area-inset-right, 0px);
+    border-radius: 24px 0 0 24px;
+    transform: translateX(var(--asheet-at, 0px));
+    animation-name: ui-asheet-in-side;
+  }
+  .ui-asheet[data-state="closed"] { animation-name: ui-asheet-out-side; }
+  .ui-asheet-grip { display: none; }
+  .ui-asheet-head { padding-top: 4px; }
+}
+@keyframes ui-asheet-in-side { from { transform: translateX(100%); } }
+@keyframes ui-asheet-out-side { to { transform: translateX(100%); } }
+
+/* Nothing slides: the sheet and the dimming only fade. */
+@media (prefers-reduced-motion: reduce) {
+  .ui-asheet { transition: none; animation: ui-asheet-fade-in var(--dur-1) var(--ease-out); }
+  .ui-asheet[data-state="closed"], .ui-asheet-scrim[data-state="closed"] { animation: ui-asheet-fade-out var(--dur-1) var(--ease-out) forwards; }
+}
+@media (forced-colors: active) {
+  .ui-asheet { border: 1px solid CanvasText; }
+  .ui-asheet-grip { background: CanvasText; }
+}

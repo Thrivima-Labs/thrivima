@@ -443,6 +443,9 @@ export function ElementTabs(props: ElementTabsProps) {
   );
 }
 
+/** On a phone the list is read, not searched, up to this many elements. */
+const FIND_FROM = 9;
+
 /** A tab's state as marks. The numbers are drawn by the stylesheet, so a tab's text is its name and nothing else. */
 export function Chips({ chips }: { chips: readonly ElementChip[] }) {
   return (
@@ -546,7 +549,7 @@ export function ElementFinder({ tabs, activeId, onOpen, request, trigger, side =
       trigger={trigger ?? <IconButton label="All tabs" icon={List} size={24} tooltipSide="top" description="Every element of this document, with a search field" />}
       initialFocus={quiet ? false : undefined}
     >
-      <Input
+      {(!quiet || tabs.length >= FIND_FROM) && <Input
         autoFocus={!quiet}
         value={q}
         placeholder={`Find ${article(noun)}`}
@@ -569,7 +572,7 @@ export function ElementFinder({ tabs, activeId, onOpen, request, trigger, side =
             choose(matches[cur]);
           }
         }}
-      />
+      />}
       <ul className="sh-tabnav-list" role="listbox" id={`${id}-list`} aria-label={noun === "tab" ? "Tabs" : "Elements"}>
         {matches.map((t, i) => (
           <li

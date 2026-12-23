@@ -18,6 +18,7 @@
 //! is written; without it, one JSON completion.
 
 use super::ai_anthropic as anthropic;
+use super::ai_thinking as thinking;
 use super::Body;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
@@ -32,6 +33,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
@@ -54,6 +56,10 @@ fn limiter(st: &AppState) -> RateLimiter {
 const STREAM_IDLE: Duration = Duration::from_secs(180);
 /// Longest a whole streamed answer may take.
 pub const ANSWER_LIMIT: Duration = Duration::from_secs(900);
+/// The host was not reached, or was silent until the time ran out.
+pub const NO_RESPONSE: &str = "the model host did not respond";
+/// It answered, and the answer was lost on the way.
+pub const UNREADABLE: &str = "the model host returned an unreadable body";
 
 #[derive(Deserialize)]
 pub struct ChatReq {
@@ -89,7 +95,9 @@ pub struct ChatReq {
     /// Output token ceiling (Anthropic requires one; a default is chosen).
     #[serde(default)]
     pub max_tokens: Option<u32>,
-    /// Anthropic only: `output_config.effort` (low … max).
+    /// How hard to think: none, low, medium, high, xhigh or max, sent as the
+    /// host documents it ([`super::ai_thinking`]). Absent or unknown: the
+    /// host's own default.
     #[serde(default)]
     pub effort: Option<String>,
     /// R7-G: the model takes images (default true). Attachments and tool
@@ -478,15 +486,60 @@ pub async fn chat(
     let messages = std::mem::take(&mut req.messages);
     req.messages = super::ai_attach::expand(&st, &a.user.id, messages, dialect, vision).await?;
     match dialect {
-        Dialect::Anthropic => anthropic::chat(req, base, egress).await.map_err(redact),
+        Dialect::Anthropic => anthropic::chat(req, base, egress, &Sent::default())
+            .await
+            .map_err(redact),
         Dialect::OpenAi => {
             req.messages =
                 super::ai_attach::openai_tool_images(std::mem::take(&mut req.messages), vision);
             let app_url = is_openrouter(&base).then(|| crate::auth::public_base(&st, &headers));
-            openai_chat(req, app_url.as_deref(), egress)
+            openai_chat(req, app_url.as_deref(), egress, &Sent::default())
                 .await
                 .map_err(redact)
         }
+    }
+}
+
+/// The body of a chat on its way. A host may turn down a field it does not know
+/// and is then asked once more without it, so the body is kept until it answers.
+/// One that is silent for minutes would keep it in memory for as long: whoever
+/// asked lets go of it when nobody waits for the answer any more.
+#[derive(Clone, Default)]
+pub struct Sent(Arc<Mutex<Kept>>);
+
+#[derive(Default)]
+struct Kept {
+    body: Option<Value>,
+    gone: bool,
+}
+
+impl Sent {
+    /// Nothing is sent from now on, and what was is not kept.
+    pub fn forget(&self) {
+        *self.lock() = Kept {
+            body: None,
+            gone: true,
+        };
+    }
+
+    /// What goes out, if anyone still waits for the answer.
+    pub(super) fn wire(&self, body: Value) -> ApiResult<Vec<u8>> {
+        let wire = serde_json::to_vec(&body)?;
+        let mut kept = self.lock();
+        if kept.gone {
+            return Err(ApiError::upstream("nobody waits for the answer any more"));
+        }
+        kept.body = Some(body);
+        Ok(wire)
+    }
+
+    /// The body, to be changed and sent once more.
+    pub(super) fn again(&self) -> Option<Value> {
+        self.lock().body.take()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Kept> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -496,13 +549,13 @@ pub async fn openai_chat(
     req: ChatReq,
     app_url: Option<&str>,
     egress: Egress,
+    sent: &Sent,
 ) -> ApiResult<Response> {
     let url = completions_url(&req.base_url, egress)?;
     let http = vetted_client(&parse_base(&url, egress)?, req.stream, egress).await?;
-    let mut body = json!({
-        "model": req.model.trim(),
-        "messages": openai_messages(req.messages),
-    });
+    let mut body = json!({ "model": req.model.trim() });
+    // Moved: the macro would copy them, and they can be megabytes of pictures.
+    body["messages"] = Value::Array(openai_messages(req.messages));
     if let Some(t) = req.temperature {
         body["temperature"] = json!(t);
     }
@@ -518,13 +571,23 @@ pub async fn openai_chat(
         // The token counts (cached input included) in the last chunk, for the console's AI usage page.
         body["stream_options"] = json!({ "include_usage": true });
     }
+    let model = req.model.trim();
+    let effort = thinking::wanted(&url, model, req.effort.as_deref());
+    // The field added for it, so a host that turns it down can go without.
+    let mut effort_field = None;
+    if let Some(e) = effort {
+        let (field, value) = thinking::openai_field(&parse_base(&url, egress)?, model, e);
+        body[field] = value;
+        effort_field = Some(field);
+    }
     let ws = workspace_header(req.workspace_id.as_deref())?;
     let attribution = match app_url {
         Some(app) if is_openrouter(&parse_base(&req.base_url, egress)?) => openrouter_headers(app),
         _ => Vec::new(),
     };
-    let send = |body: &Value| {
-        let mut builder = http.post(&url).json(body);
+    let send = |wire: Vec<u8>| {
+        let json = HeaderValue::from_static("application/json");
+        let mut builder = http.post(&url).header(CONTENT_TYPE, json).body(wire);
         if !req.api_key.trim().is_empty() {
             builder = builder.bearer_auth(req.api_key.trim());
         }
@@ -537,37 +600,55 @@ pub async fn openai_chat(
         }
         Ok::<_, ApiError>(builder.send())
     };
-    let mut resp = send(&body)?
-        .await
-        .map_err(|_| ApiError::upstream("the model host did not respond"))?;
-    // An older OpenAI-compatible host may refuse stream_options: ask once more without it.
-    if resp.status() == StatusCode::BAD_REQUEST && body.get("stream_options").is_some() {
-        let text = resp.text().await.unwrap_or_default();
-        if !text.contains("stream_options") {
-            return Err(ApiError::upstream(upstream_message(&text)));
-        }
-        if let Some(o) = body.as_object_mut() {
-            o.remove("stream_options");
-        }
-        resp = send(&body)?
+    let mut refused_effort = None;
+    let mut wire = sent.wire(body)?;
+    let resp = loop {
+        let resp = send(wire)?
             .await
-            .map_err(|_| ApiError::upstream("the model host did not respond"))?;
-    }
+            .map_err(|_| ApiError::upstream(NO_RESPONSE))?;
+        if !matches!(
+            resp.status(),
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
+        ) {
+            break resp;
+        }
+        // A host may refuse a field it does not know: ask once more without the one it names.
+        let text = resp.text().await.unwrap_or_default();
+        let Some(mut body) = sent.again() else {
+            return Err(ApiError::upstream(upstream_message(&text)));
+        };
+        let drop = if body.get("stream_options").is_some() && text.contains("stream_options") {
+            "stream_options"
+        } else if let Some(field) = effort_field.filter(|_| thinking::is_refusal(&text)) {
+            effort_field = None;
+            refused_effort = effort;
+            field
+        } else {
+            return Err(ApiError::upstream(upstream_message(&text)));
+        };
+        if let Some(o) = body.as_object_mut() {
+            o.remove(drop);
+        }
+        wire = sent.wire(body)?;
+    };
+    sent.forget();
     let status = resp.status();
+    if let Some(e) = refused_effort.filter(|_| status.is_success()) {
+        thinking::remember_refusal(&url, model, e);
+    }
     if status.is_success() && req.stream && is_event_stream(&resp) {
         return Ok(sse_response(pass_through(resp)));
     }
     let text = resp
         .text()
         .await
-        .map_err(|_| ApiError::upstream("the model host returned an unreadable body"))?;
+        .map_err(|_| ApiError::upstream(UNREADABLE))?;
     if !status.is_success() {
         return Err(ApiError::upstream(upstream_message(&text)));
     }
     // A host that ignored `stream` answers with one JSON body; the client
     // reads either.
-    let parsed: Value = serde_json::from_str(&text)
-        .map_err(|_| ApiError::upstream("the model host returned an unreadable body"))?;
+    let parsed: Value = serde_json::from_str(&text).map_err(|_| ApiError::upstream(UNREADABLE))?;
     Ok(Json(parsed).into_response())
 }
 
@@ -579,8 +660,8 @@ pub fn is_event_stream(resp: &reqwest::Response) -> bool {
 }
 
 /// An SSE response whose body is fed by a task through `rx`. When the
-/// browser goes away the receiver is dropped, the task's next send fails and
-/// it drops the upstream request.
+/// browser goes away the receiver is dropped, the task sees that and drops the
+/// upstream request.
 pub fn sse_response(rx: mpsc::Receiver<Bytes>) -> Response {
     let stream = futures_util::stream::unfold(rx, |mut rx| async move {
         rx.recv()
@@ -623,13 +704,18 @@ pub async fn next_chunk(
 }
 
 /// Relay an OpenAI-compatible event stream unchanged, ending with an error
-/// event if the host stalls or drops the connection.
+/// event if the host stalls or drops the connection. When nobody listens any
+/// more the host is hung up on, even while it is silent: most stop writing then.
 fn pass_through(mut resp: reqwest::Response) -> mpsc::Receiver<Bytes> {
     let (tx, rx) = mpsc::channel::<Bytes>(32);
     tokio::spawn(async move {
         let deadline = tokio::time::Instant::now() + ANSWER_LIMIT;
         loop {
-            match next_chunk(&mut resp, deadline).await {
+            let chunk = tokio::select! {
+                () = tx.closed() => return,
+                c = next_chunk(&mut resp, deadline) => c,
+            };
+            match chunk {
                 Ok(Some(b)) => {
                     if tx.send(b).await.is_err() {
                         return;
@@ -656,6 +742,18 @@ mod tests {
     const SHARED: Egress = Egress {
         allow_private: false,
     };
+
+    #[test]
+    fn a_body_nobody_waits_for_is_neither_kept_nor_sent() {
+        let (sent, body) = (Sent::default(), json!({ "model": "a" }));
+        assert_eq!(sent.wire(body.clone()).unwrap(), br#"{"model":"a"}"#);
+        assert_eq!(sent.again(), Some(body.clone()));
+        assert_eq!(sent.again(), None);
+        sent.wire(body.clone()).unwrap();
+        sent.clone().forget();
+        assert_eq!(sent.again(), None);
+        assert!(sent.wire(body).is_err());
+    }
 
     #[test]
     fn completions_url_appends_the_openai_path() {

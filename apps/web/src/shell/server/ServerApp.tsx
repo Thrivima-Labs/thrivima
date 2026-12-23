@@ -1,40 +1,50 @@
 /** Server mode: accounts, projects, real-time documents, versions, sharing, comments. */
 import { cloud } from "../../cloud/registry";
+import { phraseWith } from "../../i18n";
 import { KeyRound, LogOut, ShieldCheck, Users } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { noteOwner } from "../../ai/agent/requestOwner";
+import { onOpenRunDocument, runsOver, stopAllRuns } from "../../ai/agent/runs";
+import { forgetPlatform, refreshPlatform } from "../../ai/platform";
 import { api } from "../../api/http";
 import type { DocInfo, Me } from "../../api/types";
 import { setProgressScope } from "../../learn/progress";
-import { decodeSegment, relativeTime, useCommands } from "../../ui";
+import { decodeSegment, relativeTime, toast, useCommands, usePhone } from "../../ui";
 import type { ShellCommand } from "../commandMeta";
+import { bringGuestAlong, guestAtTheDoor, guestDesignsAre, guestLeft, guestPlace, isLocalDocPath, noteAccount, signInRoute, startGuest, useInFront, whoIsSignedIn } from "../guest";
 import { setLessonAccount, startServerLesson } from "../lessons";
+import { dropSessions } from "../heldSessions";
 import { LearnRoute } from "../LearnRoute";
-import { NotFound, ShellPage } from "../NotFound";
+import { NotFound, PrivateDesign, ShellPage } from "../NotFound";
 import { setPaletteDocumentSearch } from "../palette/state";
 import type { AppPrefs } from "../prefs";
+import { forgetPerson, tellSignedOut } from "../signedOut";
+import { replaceHash, useAsk } from "../router";
+import { part } from "../../ui/lib/parts";
 import { Splash } from "../Splash";
 import { abortApiRequests, trackApiRequests } from "./inflight";
-import { onOpenRunDocument, stopAllRuns } from "../../ai/agent/runs";
 import { clearPrefetch, prefetchDocDetail, takePrefetchedMe } from "./prefetch";
 import { ServerDashboard } from "./ServerDashboard";
 import { ServerHeader } from "./ServerHeader";
 
 // Sign-in is not part of a signed-in first screen: it loads when it is needed.
 // Nor are a document (Component, viewport, three.js) and Team, which the dashboard doesn't show.
-const AuthPage = lazy(() => import("./AuthPage"));
+const AuthPage = lazy(part(() => import("./AuthPage")));
 const loadServerDocument = () => import("./ServerDocument");
-const ServerDocument = lazy(() => loadServerDocument().then((m) => ({ default: m.ServerDocument })));
+const ServerDocument = lazy(part(() => loadServerDocument().then((m) => ({ default: m.ServerDocument }))));
 /** Start downloading the ServerDocument chunk early while auth/WASM boot in parallel. */
 export function preloadServerDocument(): void {
-  void loadServerDocument();
+  // Lost on the way: the page asks for it again.
+  void loadServerDocument().catch(() => undefined);
 }
-const TeamPage = lazy(() => import("../../collab/admin/TeamPage").then((m) => ({ default: m.TeamPage })));
-const ResetPassword = lazy(() => import("./AuthPage").then((m) => ({ default: m.ResetPassword })));
-const AccountPage = lazy(() => import("../account/AccountPage").then((m) => ({ default: m.AccountPage })));
+const TeamPage = lazy(part(() => import("../../collab/admin/TeamPage").then((m) => ({ default: m.TeamPage }))));
+const ResetPassword = lazy(part(() => import("./AuthPage").then((m) => ({ default: m.ResetPassword }))));
+const AccountPage = lazy(part(() => import("../account/AccountPage").then((m) => ({ default: m.AccountPage }))));
 
 export function ServerApp({ route, go, prefs }: { route: string[]; go: (p: string) => void; prefs: AppPrefs }) {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [signingOut, setSigningOut] = useState(false);
+  const userId = me?.user.id ?? null;
   useEffect(() => {
     let live = true;
     trackApiRequests();
@@ -70,22 +80,44 @@ export function ServerApp({ route, go, prefs }: { route: string[]; go: (p: strin
   useEffect(() => onOpenRunDocument((d) => goRef.current(`d/${d.docId}/${encodeURIComponent(d.branch ?? "main")}${d.tabId ? `/${d.tabId}` : ""}`)), []);
   useEffect(() => {
     if (!signingOut) return;
-    abortApiRequests();
-    clearPrefetch();
-    api("POST", "/auth/logout")
+    // A request that is stopped here gets its coins back, and that has to be asked while the session is there. So has
+    // one that ended a moment ago.
+    stopAllRuns();
+    runsOver(4000)
+      .then(() => (userId ? forgetPerson(userId) : undefined))
+      .then(() => {
+        dropSessions();
+        abortApiRequests();
+        clearPrefetch();
+        return api("POST", "/auth/logout");
+      })
       .catch(() => undefined)
       .finally(() => {
+        if (userId) tellSignedOut(userId);
+        forgetPlatform();
         setMe(null);
         setSigningOut(false);
       });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signingOut]);
 
+  // Before the requests of this page: each is written down with its person (unfinished.ts).
+  useEffect(() => noteOwner(me === undefined ? null : (me?.user.id ?? "guest")), [me]);
+  // Nobody is signed in (the session ran out, or a guest came to sign in): a request a left design kept running ends too.
+  useEffect(() => {
+    if (me !== null) return;
+    stopAllRuns();
+    dropSessions();
+  }, [me]);
+
   // Lesson progress belongs to the account, not to the browser: the server keeps it.
-  const userId = me?.user.id ?? null;
   useEffect(() => setProgressScope(userId, { server: true }), [userId]);
   // Cloud-only post-sign-in hooks (e.g. partner referral claim): no-op in open-core builds.
   useEffect(() => {
     if (!userId) return;
+    noteAccount();
+    // Before this the page may have held a guest's coins and prices: ask for this account's.
+    void refreshPlatform();
     cloud.onAuthed?.();
   }, [userId]);
   useEffect(() => {
@@ -124,6 +156,78 @@ export function ServerApp({ route, go, prefs }: { route: string[]; go: (p: strin
     : [];
   useCommands("app", commands, [signedIn]);
 
+  // A phone's first visit goes straight to making something; signing in is a button there, not a wall here.
+  const phone = usePhone();
+  const asGuest = me === null && !signingOut && guestAtTheDoor(phone, route);
+  const inFront = useInFront();
+  const waited = useRef(false);
+  useEffect(() => {
+    if (!asGuest) return;
+    if (!inFront) return void (waited.current = true);
+    if (!waited.current) return startGuest(location.hash || "#/");
+    // They were in another tab meanwhile, perhaps to sign in there.
+    let live = true;
+    void whoIsSignedIn().then((m) => {
+      if (!live) return;
+      waited.current = false;
+      if (m) setMe(m);
+      else startGuest(location.hash || "#/");
+    });
+    return () => {
+      live = false;
+    };
+  }, [asGuest, inFront]);
+
+  // This sign-in ended a guest session: what they made goes into the account first, and the design they were on opens
+  // (shell/guestCarry.ts). Read once per account: the mark goes when that is done.
+  const fromGuest = useMemo(() => !!me && guestLeft() !== null, [me]);
+  const [brought, setBrought] = useState(false);
+  const bringing = fromGuest && !brought && !signingOut;
+  useEffect(() => {
+    if (!bringing || !me) return;
+    let live = true;
+    // The Assistant opens with the design: with the account's coins, not the ones the guest had left.
+    void refreshPlatform();
+    void bringGuestAlong(me).then((path) => {
+      if (!live) return;
+      if (path) replaceHash(path);
+      setBrought(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [bringing, me]);
+
+  // A link to a design with nobody signed in. A phone says so first; the form has its place in the address, so Back leaves it.
+  const locked = me === null && phone && route[0] === "d" && !!route[1] && !isLocalDocPath(route);
+  const signInHere = useAsk("signin");
+  useEffect(() => {
+    if (me && signInHere.asked) signInHere.drop();
+  }, [me, signInHere]);
+
+  // Signed in at the phone's sign-in address: on to the documents.
+  const atSignIn = !!me && !bringing && signInRoute(route) !== null;
+  useEffect(() => {
+    if (atSignIn) replaceHash("");
+  }, [atSignIn]);
+
+  // Back from there to a design kept in this browser, which an account can't open: its copy in the account opens instead.
+  const guestDesign = me && !bringing && isLocalDocPath(route) ? route[1] : null;
+  useEffect(() => {
+    if (!guestDesign || !me) return;
+    let live = true;
+    void import("../guestCarry")
+      .then((m) => m.accountCopy(guestDesign, me), () => null)
+      .then((path) => {
+        if (!live) return;
+        if (!path) toast({ title: phraseWith("That design is only {place}", { place: guestPlace() }), description: guestDesignsAre(), tone: "warning" });
+        replaceHash(path ?? "");
+      });
+    return () => {
+      live = false;
+    };
+  }, [guestDesign, me]);
+
   if (window.location.pathname === "/reset-password") {
     return (
       <Suspense fallback={<Splash stage="Opening…" />}>
@@ -133,13 +237,16 @@ export function ServerApp({ route, go, prefs }: { route: string[]; go: (p: strin
   }
   if (signingOut) return <Splash stage="Signing out…" />;
   if (me === undefined) return <Splash stage="Connecting to Thrivima…" />;
+  if (asGuest) return <Splash stage="Opening Thrivima…" />;
+  if (locked && !signInHere.asked) return <PrivateDesign go={go} prefs={prefs} onSignIn={signInHere.ask} />;
   if (!me) {
     return (
       <Suspense fallback={<Splash stage="Opening sign-in…" />}>
-        <AuthPage onAuthed={setMe} />
+        <AuthPage onAuthed={setMe} onBack={locked ? signInHere.back : undefined} />
       </Suspense>
     );
   }
+  if (bringing) return <Splash stage="Bringing your designs with you…" />;
   const CheckoutReturn = cloud.CheckoutReturn;
   if (CheckoutReturn && cloud.isBillingReturnPath?.(window.location.pathname)) {
     return (
@@ -150,6 +257,7 @@ export function ServerApp({ route, go, prefs }: { route: string[]; go: (p: strin
       </ShellPage>
     );
   }
+  if (atSignIn || guestDesign) return <Splash stage="Opening Thrivima…" />;
   const PlanModal = cloud.PlanRequiredModal;
   return (
     <>

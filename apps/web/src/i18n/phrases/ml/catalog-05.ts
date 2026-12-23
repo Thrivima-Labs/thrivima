@@ -145,5 +145,14 @@ const part: Record<string, string> = {
   // Top-down design: Remove parts.
   "Remove parts": "പാർട്ടുകൾ നീക്കുക",
   "Drop parts from this point in the tree, such as scaffold geometry you derived and used.": "ട്രീയിലെ ഈ പോയിന്റ് മുതൽ പാർട്ടുകൾ നീക്കുക, ഉദാഹരണത്തിന് നിങ്ങൾ ഡിറൈവ് ചെയ്ത് ഉപയോഗിച്ച സ്കാഫോൾഡ് ജ്യാമിതി.",
+  // GraphiScript: where the script's origin sits.
+  "Flip normal": "നോർമൽ ഫ്ലിപ്പ് ചെയ്യുക",
+  "Offset X": "ഓഫ്സെറ്റ് X",
+  "Offset Y": "ഓഫ്സെറ്റ് Y",
+  "Offset Z": "ഓഫ്സെറ്റ് Z",
+  "Optional axis or sketch point setting the origin on the placement plane.": "പ്ലേസ്‌മെന്റ് പ്ലെയിനിലെ ഒറിജിൻ നിശ്ചയിക്കുന്ന ആക്സിസ് അല്ലെങ്കിൽ സ്കെച്ച് പോയിന്റ് (ഓപ്ഷണൽ).",
+  "Optional planar face or plane for the script's XY plane.": "സ്ക്രിപ്റ്റിന്റെ XY പ്ലെയിനിനുള്ള പരന്ന ഫേസ് അല്ലെങ്കിൽ പ്ലെയിൻ (ഓപ്ഷണൽ).",
+  "Origin axis / point": "ഒറിജിൻ ആക്സിസ് / പോയിന്റ്",
+  "Placement plane": "പ്ലേസ്‌മെന്റ് പ്ലെയിൻ",
 };
 export default part;

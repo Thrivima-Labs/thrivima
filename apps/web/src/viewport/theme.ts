@@ -240,6 +240,9 @@ function blocks(): TokenBlocks | null {
   return documentBlocks;
 }
 
+/** Reads the tokens before a view asks for them: it goes through every style rule of the page. */
+export const warmTokens = (): void => void blocks();
+
 // A missing token draws mid grey rather than throwing: the view stays usable
 // and the unit test names the token.
 const MISSING: Tone = Object.freeze({ color: srgb([0.5, 0.5, 0.5]), alpha: 1, css: "grey" });

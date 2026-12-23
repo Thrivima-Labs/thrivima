@@ -4,6 +4,7 @@
  * NotificationCenter.tsx.
  */
 import { cloud } from "../cloud/registry";
+import { phrase, phraseWith } from "../i18n";
 import type { DeepLink } from "./deepLink";
 import { humanize, plainBody, truncate } from "./format";
 
@@ -25,7 +26,7 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? 
 
 /**
  * What happened, after the actor's name ("mentioned you"), and the line under
- * it: the comment's words, the review's or release's title.
+ * it: the comment's words, the review's or release's title. In English, for phrase(), unless a name is part of it.
  */
 export function notificationText(n: Notification): { action: string; detail: string | null } {
   const cm = cloud.notifyCloudMeta?.(n);
@@ -51,7 +52,7 @@ export function notificationText(n: Notification): { action: string; detail: str
       return { action: "shared a document with you", detail: `You ${role === "owner" ? "are an owner" : role}` };
     }
     case "org_invite":
-      return { action: `added you to ${str(d.org_name) ?? "an organisation"}`, detail: null };
+      return { action: phraseWith("added you to {org}", { org: str(d.org_name) ?? phrase("an organisation") }), detail: null };
     case "release_approval_requested":
       return { action: "asked you to approve a release", detail: quoted };
     case "release_approved":
@@ -98,11 +99,13 @@ export function groupNotifications(items: readonly Notification[], names: Readon
   const byKey = new Map<string, NotificationGroup>();
   const sorted = [...items].sort((a, b) => b.created_at - a.created_at);
   for (const n of sorted) {
-    const key = n.document_id ?? "";
+    const about = n.document_id ? undefined : cloud.notifyCloudMeta?.(n)?.group;
+    // A heading of its own never shares a key with a document's id.
+    const key = n.document_id ?? (about ? `about:${about}` : "");
     let g = byKey.get(key);
     if (!g) {
       const own = str(n.data?.document_name);
-      g = { key, title: key ? (names.get(key) ?? own ?? null) : null, items: [] };
+      g = { key, title: about ?? (key ? (names.get(key) ?? own ?? null) : null), items: [] };
       byKey.set(key, g);
     }
     if (!g.title && key) g.title = str(n.data?.document_name);

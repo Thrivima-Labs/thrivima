@@ -12,13 +12,14 @@ import { orderedTabs, type Document } from "../../doc/types";
 import { PartStudio } from "../../partstudio/PartStudio";
 import { publicRegen } from "../../partstudio/publicRegen";
 import { AssemblyTab } from "../../tabs/AssemblyTab";
-import { Button, EmptyState, Spinner } from "../../ui";
+import { Button, EmptyState, Spinner, usePhone } from "../../ui";
 import { DocumentShell } from "../DocumentShell";
 import { fallbackExports } from "../ExportMenu";
 import { GuestSignIn, isGuest } from "../guest";
 import { NotFound } from "../NotFound";
 import { setPaletteSelection } from "../palette/state";
 import type { AppPrefs } from "../prefs";
+import { DesignDidNotOpen, ViewOnlyMain } from "./ViewOnly";
 import { ViewerSession } from "./viewerSession";
 import "../tour/tour.css";
 
@@ -33,8 +34,11 @@ type Loaded = { s: "loading" } | { s: "missing" } | { s: "error"; message: strin
 
 export function PublicDocumentPage({ docId, tabId, go, prefs }: PublicDocumentPageProps) {
   const [state, setState] = useState<Loaded>({ s: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const phone = usePhone();
   useEffect(() => {
     let live = true;
+    setState({ s: "loading" });
     fetch(`/api/public/documents/${encodeURIComponent(docId)}`, { credentials: "include" })
       .then(async (r) => {
         if (!live) return;
@@ -47,15 +51,16 @@ export function PublicDocumentPage({ docId, tabId, go, prefs }: PublicDocumentPa
     return () => {
       live = false;
     };
-  }, [docId]);
+  }, [docId, attempt]);
   const session = useMemo(() => (state.s === "ok" ? new ViewerSession(state.doc) : null), [state]);
   const regen = useMemo(() => publicRegen(docId), [docId]);
 
   if (state.s === "missing") return <NotFound kind="page" go={go} prefs={prefs} />;
+  if (state.s === "error") return <DesignDidNotOpen detail={state.message} onRetry={() => setAttempt((n) => n + 1)} go={go} prefs={prefs} />;
   if (state.s !== "ok" || !session) {
     return (
       <div className="sh-public-loading" role="status">
-        {state.s === "error" ? <p>{phrase("Could not open this document:")} {state.message}</p> : <><Spinner size={20} /> {phrase("Opening the published document…")}</>}
+        <Spinner size={20} /> {phrase(phone ? "Opening the design…" : "Opening the published document…")}
       </div>
     );
   }
@@ -63,6 +68,19 @@ export function PublicDocumentPage({ docId, tabId, go, prefs }: PublicDocumentPa
   const tabs = orderedTabs(doc);
   const active = doc.tabs[tabId ?? ""] ?? tabs[0];
   const guest = isGuest();
+  const tab = (
+    <>
+      {active?.kind.type === "part_studio" && (
+        <PartStudio key={active.id} session={session} tabId={active.id} regen={regen} theme={prefs.theme} navPreset={prefs.navPreset} onSelectionChange={setPaletteSelection} />
+      )}
+      {active?.kind.type === "assembly" && (
+        <AssemblyTab key={active.id} session={session} tabId={active.id} theme={prefs.theme} navPreset={prefs.navPreset} regenFor={(t, cfg) => regen.regen(doc, t, null, cfg)} />
+      )}
+      {active && active.kind.type !== "part_studio" && active.kind.type !== "assembly" && (
+        <EmptyState icon={Server} title={phrase("Not shown in a published document")} description="Components and Assemblies are shown here. Open the document on a Thrivima account to see this tab." />
+      )}
+    </>
+  );
 
   return (
     <DocumentShell
@@ -76,20 +94,12 @@ export function PublicDocumentPage({ docId, tabId, go, prefs }: PublicDocumentPa
       prefs={prefs}
       user={null}
       readOnlyReason="View only: a published document"
-      headerStart={<span className="sh-public-badge"><Eye size={14} aria-hidden="true" /> {phrase("View only")}</span>}
-      headerEnd={guest ? <GuestSignIn /> : <Button variant="primary" size="md" onClick={() => go("")}>{phrase("Open Thrivima")}</Button>}
+      headerStart={phone ? undefined : <span className="sh-public-badge"><Eye size={14} aria-hidden="true" /> {phrase("View only")}</span>}
+      headerEnd={phone ? undefined : guest ? <GuestSignIn /> : <Button variant="primary" size="md" onClick={() => go("")}>{phrase("Open Thrivima")}</Button>}
       exportFallback={() => fallbackExports(active?.kind.type)}
       thumbnailKey={`public:${docId}`}
     >
-      {active?.kind.type === "part_studio" && (
-        <PartStudio key={active.id} session={session} tabId={active.id} regen={regen} theme={prefs.theme} navPreset={prefs.navPreset} onSelectionChange={setPaletteSelection} />
-      )}
-      {active?.kind.type === "assembly" && (
-        <AssemblyTab key={active.id} session={session} tabId={active.id} theme={prefs.theme} navPreset={prefs.navPreset} regenFor={(t, cfg) => regen.regen(doc, t, null, cfg)} />
-      )}
-      {active && active.kind.type !== "part_studio" && active.kind.type !== "assembly" && (
-        <EmptyState icon={Server} title={phrase("Not shown in a published document")} description="Components and Assemblies are shown here. Open the document on a Thrivima account to see this tab." />
-      )}
+      {phone ? <ViewOnlyMain note="Made with Thrivima." action="Make your own" onAction={() => go("")}>{tab}</ViewOnlyMain> : tab}
     </DocumentShell>
   );
 }

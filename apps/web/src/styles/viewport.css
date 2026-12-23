@@ -120,6 +120,11 @@
 .vp-section-badge.is-picking { border-color: var(--accent-solid); }
 .vp-section-badge > svg { color: var(--accent-text); flex: none; margin-right: var(--sp-1); }
 .vp-section-text { margin-right: var(--sp-1); }
+/* A phone: what is cut, and under it what can be done, in words. Below Steps and View, which hold the top corners. */
+.vp-section-badge.is-phone { flex-direction: column; align-items: stretch; gap: var(--sp-1_5); width: max-content; margin-top: 44px; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: 16px; font-size: 14px; line-height: 20px; }
+.vp-section-badge.is-phone > .vp-section-text { overflow: hidden; text-overflow: ellipsis; }
+.vp-section-acts { display: flex; gap: var(--sp-1_5); margin-left: calc(-1 * var(--sp-1)); }
+.vp-section-acts > .ui-btn { height: 44px; padding: 0 var(--sp-3); border-radius: var(--r-full); font-size: 14px; }
 
 /* Floating live distance pill beside the 3D section drag arrow (viewport/sectionGizmo.ts). */
 .vp-section-arrow-tip {

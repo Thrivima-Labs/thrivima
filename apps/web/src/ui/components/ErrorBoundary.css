@@ -63,9 +63,12 @@
   color: var(--text-secondary);
 }
 
+.ui-error-more { width: 100%; color: var(--text-secondary); font-size: var(--text-md); line-height: var(--text-md-lh); }
+.ui-error-more > summary { cursor: pointer; }
+.ui-error-more > summary:focus-visible { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ui-error-detail {
   width: 100%;
-  margin: 0;
+  margin: var(--sp-2) 0 0;
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-md);
   background: var(--bg-input);
@@ -83,4 +86,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
+}
+
+/* Phones: words read at arm's length, buttons the width of the card. */
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  .ui-error-boundary { padding: 16px; }
+  .ui-error-card { padding: 20px; border-radius: 16px; }
+  .ui-error-icon { border-radius: 12px; }
+  .ui-error-title { font-size: 18px; line-height: 24px; }
+  .ui-error-desc { font-size: 16px; line-height: 24px; }
+  .ui-error-actions { flex-direction: column; width: 100%; }
+  .ui-error-actions .ui-btn { width: 100%; height: 48px; border-radius: var(--r-full); font-size: 16px; }
+  .ui-error-more > summary { display: flex; align-items: center; min-height: 44px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 }

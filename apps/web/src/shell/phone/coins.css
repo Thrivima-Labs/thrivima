@@ -1,0 +1,117 @@
+/*
+ * The coins: the button in the header (CoinButton.tsx) and the page behind it (CoinsSheet.tsx), docs/design/mobile-chat.md
+ * §7. The coin's colour is only ever on the coin; how many are left is said in words.
+ */
+
+/* ---------- the button: 28 px and quiet in a desktop header, a 44 px target round a 32 px pill on phones ---------- */
+.coin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 0;
+  height: var(--control-md);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.coin-btn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-md);
+  font-size: var(--text-md);
+  line-height: 20px;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  transition: background-color 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+button.coin-btn:hover:not(:disabled) { background: transparent; }
+@media (hover: hover) {
+  .coin-btn:hover .coin-btn-pill { background: var(--bg-hover); }
+}
+.coin-btn:active .coin-btn-pill, .coin-btn[aria-expanded="true"] .coin-btn-pill { background: var(--bg-active); }
+.coin-btn:focus-visible { outline: none; }
+.coin-btn:focus-visible .coin-btn-pill { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.coin-btn-icon { width: 16px; height: 16px; }
+.coin-btn-n { font-variant-numeric: tabular-nums; }
+.coin-btn.is-low .coin-btn-n { color: var(--warning); }
+
+/*
+ * In a computer's bar over a document the coins must cost nothing: the verdict band and the names beside it need all the
+ * room there is. The word is in the tooltip, and the rest comes from the padding around the bar's own controls, whose
+ * selectors here win by weight, not by where a style sheet stands.
+ */
+.coin-btn.is-short .coin-btn-pill { gap: 4px; padding: 0 4px; }
+:root .sh-doc > .sh-header:has(> .sh-header-end > .coin-btn.is-short) { padding-right: 4px; }
+:root .sh-doc > .sh-header > .sh-header-end:has(> .coin-btn.is-short) .ui-btn { gap: 4px; padding-right: 7px; padding-left: 7px; }
+:root .sh-doc > .sh-header > .sh-header-end:has(> .coin-btn.is-short) .ui-iconbtn--32 { width: var(--control-md); }
+:root .sh-doc > .sh-header > .sh-header-center:has(+ .sh-header-end > .coin-btn.is-short) { min-width: 36px; padding-right: 4px; padding-left: 4px; }
+/* What the band's one cell needs in words and numbers (system.css); the rest of its share goes to the names. */
+@media (min-width: 1280px) {
+  :root .sh-doc > .sh-header > .sh-header-center:has(+ .sh-header-end > .coin-btn.is-short) { min-width: 200px; }
+}
+
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  .coin-btn { height: 44px; }
+  .coin-btn-pill { height: 32px; padding: 0 10px; border-radius: var(--r-full); background: var(--bg-raised); font-size: 16px; font-weight: var(--weight-semibold); }
+  .coin-btn-icon { width: 18px; height: 18px; }
+  .coin-btn:active .coin-btn-pill { background: var(--bg-active); transform: scale(0.97); transition-duration: 80ms; }
+}
+/* In a document there the name needs the room more: the coin gives way, and signing in waits under ⋯. */
+.sh-doc > .sh-header.is-compact:not(.is-simple, .is-tablet) > .coin-btn .coin-btn-icon,
+.sh-doc > .sh-header.is-compact:not(.is-simple, .is-tablet):has(> .coin-btn) > .sh-header-overflow:not(.is-open) > .sh-guest-signin { display: none; }
+/* The narrowest phones: the coin goes, never the word that says what the number counts. */
+@media (max-width: 374px) {
+  .coin-btn-icon { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coin-btn:active .coin-btn-pill { transform: none; }
+}
+
+/* ---------- the page ---------- */
+.coin-page { padding: 0 16px 8px; font-size: 16px; line-height: 24px; }
+.coin-page p, .coin-page dl, .coin-page dd, .coin-page ul { margin: 0; }
+.coin-page ul { padding: 0; list-style: none; }
+.coin-have { padding: 8px 0 0; text-align: center; }
+.coin-have-n { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--text); font-size: 48px; line-height: 52px; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.coin-have-of { color: var(--text-secondary); }
+.coin-bar { height: 8px; margin: 16px 0 12px; overflow: hidden; border-radius: var(--r-full); background: var(--bg-active); }
+.coin-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--on-solid); }
+.coin-have-line { color: var(--text); text-wrap: balance; }
+.coin-have > .coin-have-line + .coin-have-line { margin-top: 4px; }
+
+.coin-page section { margin-top: 32px; }
+.coin-page h3 { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 20px; font-weight: var(--weight-medium); }
+.coin-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; line-height: 22px; }
+.coin-row dt, .coin-row-words { min-width: 0; }
+.coin-row dd, .coin-row-n { flex: none; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.coin-row-n.is-words { color: var(--text-secondary); font-weight: var(--weight-medium); }
+.coin-row-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coin-row-when { display: block; color: var(--text-secondary); font-size: 14px; line-height: 20px; }
+.coin-rules { display: grid; gap: 4px; padding-top: 4px !important; color: var(--text-secondary); font-size: 14px; line-height: 20px; text-wrap: pretty; }
+.coin-wait { display: grid; gap: 28px; padding: 18px 0; }
+.coin-fail { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; }
+.ui-asheet .coin-fail .ui-btn { border: 0; border-radius: var(--r-full); padding: 0 16px; background: var(--bg-active); box-shadow: none; font-size: 16px; font-weight: var(--weight-semibold); }
+.coin-more { margin: 0 0 8px; color: var(--text-secondary); font-size: 14px; line-height: 20px; text-align: center; text-wrap: balance; }
+
+/* In the desktop dialog: the kit's sizes, and the dialog's own gutters. */
+.coin-dialog .coin-page { padding: 0; font-size: var(--text-md); line-height: var(--text-md-lh); }
+.coin-dialog .coin-have { padding: 0; }
+.coin-dialog .coin-have-n { gap: 8px; font-size: 32px; line-height: 40px; }
+.coin-dialog .coin-have-n > svg { width: 24px; height: 24px; }
+.coin-dialog .coin-bar { height: 6px; margin: 12px 0 8px; }
+.coin-dialog .coin-page section { margin-top: 20px; }
+.coin-dialog .coin-page h3, .coin-dialog .coin-row-when, .coin-dialog .coin-rules { font-size: var(--text-sm); line-height: var(--text-sm-lh); }
+.coin-dialog .coin-page h3 { margin-bottom: 4px; }
+.coin-dialog .coin-row { min-height: 32px; line-height: var(--text-md-lh); }
+.coin-dialog .coin-row:has(.coin-row-when) { min-height: 44px; }
+.coin-dialog .coin-wait { gap: 16px; padding: 8px 0; }
+.coin-dialog .coin-more { flex: 1 1 auto; margin: 0; text-align: left; font-size: var(--text-sm); line-height: var(--text-sm-lh); }

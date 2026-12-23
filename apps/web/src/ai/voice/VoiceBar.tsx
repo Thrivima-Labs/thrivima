@@ -18,6 +18,7 @@ import { aiUsageSession } from "../../cloud/usage";
 import { currentWorkspace } from "./currentWorkspace";
 import { clearMark, getMarks, markIsEmpty, markSketchArgs, markSummary, marksSummary, markUsed, MARK_SKETCH_TOOL, MAX_MARKS, POINT_TOOL, pointedResult, removeMark, subscribeMark, wantOf } from "./mark";
 import { MarkLayer } from "./MarkLayer";
+import type { Photo } from "./photo";
 import { onPushToTalk, onVoiceWish, setVoiceStatus } from "./launch";
 import { holdToTalkText, PushToTalkState, usePushToTalk, type PttTarget } from "./pushToTalk";
 import { VoiceSession, type LiveSocket, type RelayAnswer, type VoiceLive, type VoiceStatus, type VoiceTurn } from "./voiceSession";
@@ -62,8 +63,11 @@ export interface VoiceBarProps {
   onSetup(): void;
   /** Goes up each time the Talk button on the 3D view asks for voice: start now (or ask for the key). */
   autoStart?: number;
-  /** A message typed in the chat for Gemini: into the open session, or one started with the microphone off. A new id each time. */
-  typed?: { id: number; text: string } | null;
+  /**
+   * A message typed in the chat for Gemini, with the photo sent along, if any: into the open session, or one
+   * started with the microphone off. A new id each time.
+   */
+  typed?: { id: number; text: string; photo?: Pick<Photo, "data" | "thumb"> | null } | null;
   /** Drawing on the model to point (the Component's marks); off where there are no faces to mark (an assembly). Default on. */
   marks?: boolean;
 }
@@ -340,7 +344,7 @@ export function VoiceBar({ scope, relay, partOf, workspace, blockedReason, selec
   useEffect(() => {
     if (!typed || typed.id === handledText.current) return;
     handledText.current = typed.id;
-    void startRef.current({ microphone: false }).then((s) => s?.sendText(typed.text));
+    void startRef.current({ microphone: false }).then((s) => s?.sendText(typed.text, typed.photo ?? undefined));
   }, [typed]);
 
   // Marks show whether Talk is on or not; drawing new ones needs Talk and the pencil.
@@ -426,9 +430,15 @@ export function VoiceBar({ scope, relay, partOf, workspace, blockedReason, selec
         <Button variant="danger" size="md" icon={PhoneOff} onClick={() => void stop()}>{phrase("End")}</Button>
       </div>
       {detail && <p className="ai-voice-detail" role="alert">{detail}</p>}
-      {live.user || live.reply ? (
+      {live.user || live.reply || live.photo ? (
         <div className="ai-voice-live" aria-live="polite">
-          {live.user && <p className="ai-voice-heard">{live.typed ? <Keyboard size={12} {...ICON_STROKE} aria-hidden="true" /> : <Mic size={12} {...ICON_STROKE} aria-hidden="true" />}{live.user}</p>}
+          {(live.user || live.photo) && (
+            <p className="ai-voice-heard">
+              {live.typed ? <Keyboard size={12} {...ICON_STROKE} aria-hidden="true" /> : <Mic size={12} {...ICON_STROKE} aria-hidden="true" />}
+              {live.photo && <img className="ai-voice-photo" src={live.photo} alt="The photo sent to Gemini" />}
+              {live.user}
+            </p>
+          )}
           {live.reply && <p className="ai-voice-said">{live.reply}</p>}
         </div>
       ) : (

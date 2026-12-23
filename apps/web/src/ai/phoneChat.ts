@@ -29,6 +29,11 @@ export interface PhoneChatLayout {
    * only its voice pill then, if Talk is on.
    */
   suppressed: boolean;
+  /**
+   * The phone's simple view (docs/design/mobile-chat.md §7): the message box, the model and plain words. The panel
+   * leaves out what only someone setting the Assistant up needs (models, keys, settings, context).
+   */
+  simple: boolean;
   /** The Tools button, which the host renders and AgentPanel places at the start of the composer row. */
   lead?: ReactNode;
 }
@@ -87,3 +92,65 @@ export function usePhoneChatCover(): PhoneChatRect | null {
  * numeric keypad count without the mark.
  */
 export const PHONE_CHAT_HIDE_ATTR = "data-phone-chat-hide";
+
+// ------------------------------------------------------------------ the design, for the simple view
+
+/** How giving the print file away ended. "closed": the share sheet was closed again, which is a change of mind and no failure. */
+export type FileSent = "shared" | "saved" | "closed" | "failed";
+
+/**
+ * What the simple view's chat may do with the design on the canvas (docs/design/mobile-chat.md §7). The canvas there
+ * has no buttons: Save, Undo and Redo stand by the thumb, over the message box, so the Component offers them
+ * and AgentPanel shows them.
+ */
+export interface PhoneDesign {
+  /** "none": nothing made yet. "opening": made, and not drawn yet. "failed": it could not be drawn. */
+  state: "none" | "opening" | "ready" | "failed";
+  /** Whether this person may keep a file of it. */
+  canSave: boolean;
+  /** The file for a 3D printer (always a 3MF), through the phone's share sheet where it takes files, else into the downloads. */
+  saveFile(): Promise<FileSent>;
+  /** Whether saveFile starts with the share sheet. */
+  sharesFile: boolean;
+  /** Whether it worked. */
+  savePicture(): Promise<boolean>;
+  /** The picture through the phone's own share sheet; null where the browser has none for pictures. */
+  sharePicture: (() => Promise<boolean>) | null;
+  undo(): void;
+  redo(): void;
+  canRedo: boolean;
+  /** Draws it again after "failed". */
+  again(): void;
+}
+
+const designs = new Map<string, PhoneDesign>();
+const designListeners = new Set<() => void>();
+
+/** The Component in tab `tabId` offers its design; returns how to take the offer back. */
+export function offerPhoneDesign(tabId: string, design: PhoneDesign): () => void {
+  designs.set(tabId, design);
+  for (const l of [...designListeners]) l();
+  return () => {
+    if (designs.get(tabId) !== design) return;
+    designs.delete(tabId);
+    for (const l of [...designListeners]) l();
+  };
+}
+
+const subscribeDesigns = (onChange: () => void): (() => void) => {
+  designListeners.add(onChange);
+  return () => void designListeners.delete(onChange);
+};
+
+/** The design in tab `tabId`, or null outside a Component in the simple view. */
+export const usePhoneDesign = (tabId: string | undefined): PhoneDesign | null => useSyncExternalStore(subscribeDesigns, () => (tabId ? designs.get(tabId) ?? null : null), () => null);
+
+const turnListeners = new Set<() => void>();
+/** The person began to turn or zoom the design: what was said about it can leave the screen. */
+export const notePhoneDesignTurned = (): void => {
+  for (const l of [...turnListeners]) l();
+};
+export const onPhoneDesignTurned = (f: () => void): (() => void) => {
+  turnListeners.add(f);
+  return () => void turnListeners.delete(f);
+};

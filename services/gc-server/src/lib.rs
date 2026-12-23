@@ -37,7 +37,7 @@ pub mod webhooks;
 pub mod ws;
 
 use axum::extract::DefaultBodyLimit;
-use axum::http::{header, HeaderValue, Method};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::Router;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -123,12 +123,19 @@ pub fn app(state: AppState) -> Router {
         // Content-hashed Vite assets under `/assets/` never change in place: mark them immutable so
         // reloads skip network revalidation of multi-megabyte JS/WASM chunks; keep HTML `no-cache`
         // so fresh deploys pick up the new entry manifest immediately.
+        // A file missing there is a 404 and never index.html: during a release a browser may ask
+        // for a file of the other version, and would keep that page under its name for a year.
         let index = dir.join("index.html");
         let static_cache = axum::middleware::from_fn(
             |req: axum::extract::Request, next: axum::middleware::Next| async move {
                 let is_hashed_asset = req.uri().path().starts_with("/assets/");
                 let mut res = next.run(req).await;
-                if res.status().is_success() && !res.headers().contains_key(header::CACHE_CONTROL) {
+                if is_hashed_asset && res.status() == StatusCode::NOT_FOUND {
+                    res.headers_mut()
+                        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                } else if res.status().is_success()
+                    && !res.headers().contains_key(header::CACHE_CONTROL)
+                {
                     if is_hashed_asset {
                         res.headers_mut().insert(
                             header::CACHE_CONTROL,
@@ -149,6 +156,7 @@ pub fn app(state: AppState) -> Router {
         );
         router = router.fallback_service(
             axum::Router::new()
+                .nest_service("/assets", ServeDir::new(dir.join("assets")))
                 .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
                 .layer(static_cache),
         );

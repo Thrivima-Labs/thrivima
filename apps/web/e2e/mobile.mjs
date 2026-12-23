@@ -166,7 +166,7 @@ for (const size of ["phone", "tablet"]) {
   assert(g.barInSketch?.suppressed === true, "touch: while sketching, the chat bar steps aside", g.barInSketch);
   // The tree's sheet opened the sketch; its button puts it away if it is still up.
   if (await p.locator(".ui-dock-sheet[aria-label='Features and parts']").isVisible().catch(() => false)) {
-    await p.getByRole("button", { name: "Show Features and parts", exact: true }).first().click();
+    await p.getByRole("button", { name: "Steps", exact: true }).first().click();
     await p.waitForTimeout(400);
   }
   const dof = async () => Number((await p.locator(".sketch-status").first().innerText().catch(() => "")).match(/(\d+) degrees? of freedom/)?.[1] ?? NaN);
@@ -249,7 +249,7 @@ for (const size of ["phone", "tablet"]) {
 
   step("sheet: the feature tree is a sheet too, and opening it closes the panel");
   await m.openPanel(p, "Versions & history", "Versions");
-  await p.getByRole("button", { name: "Show Features and parts", exact: true }).first().click();
+  await p.getByRole("button", { name: "Steps", exact: true }).first().click();
   await p.waitForTimeout(500);
   s.treeSheet = await p.locator(".ui-dock-sheet[aria-label='Features and parts']").isVisible().catch(() => false);
   s.panelAfterTree = await p.locator("[data-dock-panel]").count();
@@ -329,6 +329,7 @@ for (const size of ["phone", "tablet"]) {
   assert(k.chatAfter, "keypad: the dialog closed, the chat bar comes back", await pc.barState(p));
 
   step("dialog: a modal dialog fills the phone's screen with its close button and footer in view");
+  await p.getByRole("button", { name: "More actions", exact: true }).first().click();
   await p.locator("header").getByRole("button", { name: "Share", exact: true }).click();
   const d = p.getByRole("dialog").first();
   await d.waitFor();

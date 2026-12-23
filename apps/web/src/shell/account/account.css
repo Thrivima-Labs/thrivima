@@ -115,3 +115,28 @@
   justify-content: space-between;
   gap: var(--sp-2);
 }
+
+/* ---------------------------------------------------------------- a phone's Account (AccountHub.tsx) */
+.ac-hub { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px 16px max(32px, env(safe-area-inset-bottom, 0px)); }
+.ac-hub:focus { outline: none; }
+.ac-hub-who { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.ac-hub-who > div { min-width: 0; }
+.ac-hub-who h1 { margin: 0; color: var(--text); font-size: 18px; line-height: 24px; font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.ac-hub-who p { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.ac-rows { margin: 0 0 16px; padding: 0; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-panel); list-style: none; overflow: hidden; }
+.ac-rows > li + li { border-top: 1px solid var(--border-subtle); }
+.ac-row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 56px; padding: 8px 16px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+button.ac-row:hover:not(:disabled), a.ac-row:hover { background: var(--bg-hover); }
+.ac-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 14px; }
+.ac-row-icon, .ac-row-go { flex: none; color: var(--text-secondary); }
+.ac-row-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.ac-row-label { font-size: 16px; line-height: 22px; }
+.ac-row-hint { color: var(--text-secondary); font-size: 14px; line-height: 20px; text-wrap: pretty; }
+.ac-row-badge { flex: none; min-width: 24px; padding: 2px 7px; border-radius: 999px; background: var(--accent-solid); color: var(--accent-ink); font-size: 14px; line-height: 20px; text-align: center; font-weight: var(--weight-semibold); }
+/* A section's own page: up to the list, in words. */
+.ac-up { display: inline-flex; align-items: center; justify-self: start; gap: 4px; min-height: 44px; margin: 4px 0 0 8px; padding: 0 12px 0 4px; border-radius: var(--r-full); color: var(--text); font-size: 16px; text-decoration: none; }
+.ac-up:hover { background: var(--bg-hover); }
+.ac-up:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The simple view's header names the page: its own heading is for screen readers alone. */
+.ad-body.is-simple { grid-template-rows: minmax(0, 1fr); }
+.ad-body.is-simple .ad-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

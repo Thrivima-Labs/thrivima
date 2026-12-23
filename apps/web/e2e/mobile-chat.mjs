@@ -133,9 +133,9 @@ async function atRest(p, key, { landscape = false } = {}) {
   assert(Object.values(r.gone).every((x) => !x), `${key}: no rail, tool row, orientation block, filter strip or floating Talk on the Component`, r.gone);
   r.canvasButtons = {
     view: await p.getByRole("button", { name: "View", exact: true }).filter({ visible: true }).count(),
-    tree: await p.getByRole("button", { name: "Show Features and parts", exact: true }).filter({ visible: true }).count(),
+    tree: await p.getByRole("button", { name: "Steps", exact: true }).filter({ visible: true }).count(),
   };
-  assert(r.canvasButtons.view > 0 && r.canvasButtons.tree > 0, `${key}: the canvas carries View and Show Features and parts`, r.canvasButtons);
+  assert(r.canvasButtons.view > 0 && r.canvasButtons.tree > 0, `${key}: the canvas carries View and Steps`, r.canvasButtons);
   await shot(p, `${key}-a-rest`);
 
   // Expanded and collapsed again: the canvas never moves, the message box stays where the bar had it.

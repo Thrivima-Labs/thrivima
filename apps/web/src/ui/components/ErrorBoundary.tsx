@@ -2,6 +2,7 @@ import { phrase } from "../../i18n";
 import { AlertTriangle, Home, RotateCcw } from "lucide-react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "./Button";
+import { isLoadFailure } from "../lib/parts";
 import { ICON_STROKE } from "./cx";
 import "./ErrorBoundary.css";
 
@@ -56,7 +57,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   render(): ReactNode {
     const { error } = this.state;
     if (!error) return this.props.children;
-    const title = this.props.title ?? "Something went wrong";
+    const load = isLoadFailure(error);
+    const offline = load && typeof navigator !== "undefined" && navigator.onLine === false;
+    const title = this.props.title ?? (offline ? "You're offline" : load ? "This page didn't finish loading" : "Something went wrong");
     const homeLabel = this.props.homeLabel ?? "Go home";
     return (
       <div className="ui-error-boundary" role="alert">
@@ -66,11 +69,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               <AlertTriangle size={20} {...ICON_STROKE} />
             </span>
             <div className="ui-error-heading">
-              <h1 className="ui-error-title">{title}</h1>
-              <p className="ui-error-desc">{phrase("An unexpected error interrupted this screen. Reload the page or return home to continue.")}</p>
+              <h1 className="ui-error-title">{phrase(title)}</h1>
+              <p className="ui-error-desc">{phrase(load ? "Check your internet, then reload. Your designs are kept." : "Reload the page to carry on. If it happens again, go home and open your work from there.")}</p>
             </div>
           </div>
-          {error.message && <pre className="ui-error-detail">{error.message}</pre>}
           <div className="ui-error-actions">
             <Button variant="primary" size="md" icon={RotateCcw} onClick={this.reload}>
               {phrase("Reload")}
@@ -79,6 +81,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               {homeLabel}
             </Button>
           </div>
+          {/* Code means nothing to the person reading, and everything to whoever helps them: there when it is asked for. */}
+          {error.message && !load && (
+            <details className="ui-error-more">
+              <summary>{phrase("Details for support")}</summary>
+              <pre className="ui-error-detail">{error.message}</pre>
+            </details>
+          )}
         </div>
       </div>
     );

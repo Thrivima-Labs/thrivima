@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { closeReason, CONTEXT_KEEP, CONTEXT_TRIGGER, floatToPcm16Base64, liveUrl, parseServerMessage, pcm16Base64ToFloat, setupMessage, toolResponseMessage } from "./liveProtocol";
+import { closeReason, CONTEXT_KEEP, CONTEXT_TRIGGER, floatToPcm16Base64, imageMessage, liveUrl, parseServerMessage, pcm16Base64ToFloat, setupMessage, textMessage, toolResponseMessage } from "./liveProtocol";
 
 describe("Gemini Live wire format", () => {
+  it("sends a still picture as one JPEG video frame, and text as realtime input", () => {
+    expect(imageMessage("QUJD")).toEqual({ realtimeInput: { video: { data: "QUJD", mimeType: "image/jpeg" } } });
+    expect(textMessage("make a handle")).toEqual({ realtimeInput: { text: "make a handle" } });
+  });
+
   it("puts the key in the query string, escaped", () => {
     expect(liveUrl(" a+b/c ")).toMatch(/BidiGenerateContent\?key=a%2Bb%2Fc$/);
   });

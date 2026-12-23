@@ -13,13 +13,14 @@
 // worker, the latin-ext font subsets); it is reported as one total with its
 // own guard so it can't balloon unnoticed.
 //
-//   node tools/check-bundle.mjs [--json] [--verbose]
+//   node tools/check-bundle.mjs [--json] [--verbose] [--dist=<vite outDir>]
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const dist = join(dirname(fileURLToPath(import.meta.url)), "../apps/web/dist");
+const distArg = process.argv.find((a) => a.startsWith("--dist="))?.slice("--dist=".length);
+const dist = distArg ? resolve(distArg) : join(dirname(fileURLToPath(import.meta.url)), "../apps/web/dist");
 const MiB = 1024 * 1024;
 const FIRST_LOAD_BUDGET = 3 * MiB;
 // Lazy total, gzip: 0.97 MiB at the integration-week cut (2026-11-09). The cap
@@ -125,6 +126,14 @@ const LAZY_BUDGET = 3.05 * MiB;
 // while CI stopped early. It measures 72,172 B, leaving 1,556 B of slack.
 const ADMIN_BUDGET = 72 * 1024;
 const ADMIN_SRC = /(?:^|\/)(?:src|cloud\/web)\/admin\//;
+// Separate apps of a hosted distribution, each on its own paths and sent only
+// by a server that turns it on, are counted on their own and not in the lazy
+// total: cloud/web/bundle-budgets.json lists them as { name, src, budget }
+// (src: a regular expression on the source path; budget: gzipped bytes). Chunks
+// only such an app imports are its own too; what it shares with the CAD app
+// still counts there. A checkout without the file has none.
+const APPS_FILE = join(dirname(fileURLToPath(import.meta.url)), "../cloud/web/bundle-budgets.json");
+const APP_BUDGETS = existsSync(APPS_FILE) ? JSON.parse(readFileSync(APPS_FILE, "utf8")).map((a) => ({ ...a, re: new RegExp(a.src) })) : [];
 // Interface languages (src/i18n): each language other than English is its own
 // pair of chunks (messages/<code>.ts, phrases/<code>.ts), fetched only when a
 // user picks it, so a user downloads one language at most. Counted per
@@ -169,7 +178,7 @@ const FIRST_PAINT_FONT = "InterVariable";
 
 const opts = new Set(process.argv.slice(2));
 const manifestPath = join(dist, ".vite/manifest.json");
-if (!existsSync(manifestPath)) fail("apps/web/dist/.vite/manifest.json is missing; run `pnpm --filter @graphicad/web build` first");
+if (!existsSync(manifestPath)) fail(`${manifestPath} is missing; run \`pnpm --filter @graphicad/web build\` first`);
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 const entryKey = Object.keys(manifest).find((k) => manifest[k].isEntry && k.endsWith("index.html"));
 if (!entryKey) fail("the manifest has no index.html entry");
@@ -246,6 +255,20 @@ const admin = new Set(
     .filter((f) => !reached.has(f)),
 );
 const adminBytes = [...admin].reduce((n, f) => n + gz(f), 0);
+const apps = APP_BUDGETS.map((a) => {
+  const keys = new Set(Object.keys(manifest).filter((k) => a.re.test(k)));
+  for (let grew = keys.size > 0; grew; ) {
+    grew = false;
+    for (const [k, v] of Object.entries(manifest)) {
+      if (keys.has(k) || v.isEntry || v.isDynamicEntry) continue;
+      const by = Object.keys(manifest).filter((p) => manifest[p].imports?.includes(k));
+      if (by.length && by.every((p) => keys.has(p))) grew = !!keys.add(k);
+    }
+  }
+  const files = new Set([...keys].flatMap((k) => [manifest[k].file, ...(manifest[k].css ?? []), ...(manifest[k].assets ?? [])]).filter((f) => !reached.has(f)));
+  return { name: a.name, budget: a.budget, files, bytes: [...files].reduce((n, f) => n + gz(f), 0) };
+});
+const appFiles = new Set(apps.flatMap((a) => [...a.files]));
 // Each language's own chunks; English ships with the app and is already in the first load.
 const languages = new Map();
 for (const [k, v] of Object.entries(manifest)) {
@@ -275,7 +298,7 @@ const sim = new Set([
   ...allFiles.filter((f) => !reached.has(f) && SIM_ASSET.test(f.slice("assets/".length))),
 ]);
 const simBytes = [...sim].reduce((n, f) => n + gz(f), 0);
-const lazy = allFiles.filter((f) => !reached.has(f) && !admin.has(f) && !languageFiles.has(f) && !sim.has(f));
+const lazy = allFiles.filter((f) => !reached.has(f) && !admin.has(f) && !languageFiles.has(f) && !sim.has(f) && !appFiles.has(f));
 const lazyBytes = lazy.reduce((n, f) => n + gz(f), 0);
 const worst = routes.reduce((a, b) => (b.bytes > a.bytes ? b : a));
 const shellBytes = [...shell].reduce((n, f) => n + gz(f), 0);
@@ -285,7 +308,7 @@ const mib = (n) => `${(n / MiB).toFixed(2)} MiB`;
 const short = (f) => f.slice("assets/".length);
 if (opts.has("--json")) {
   const rows = (files) => files.map((f) => [short(f), gz(f)]);
-  console.log(JSON.stringify({ shell: shellBytes, routes: routes.map(({ name, bytes, files }) => ({ name, bytes, files: rows(files) })), lazy: { bytes: lazyBytes, files: rows(lazy) }, sim: { bytes: simBytes, files: rows([...sim]) }, admin: { bytes: adminBytes, files: rows([...admin]) }, languages: languageRows.map((l) => ({ code: l.code, bytes: l.bytes, files: rows(l.files) })), learn: learnRows.map((l) => ({ code: l.code, bytes: l.bytes, files: rows(l.files) })), budget: { firstLoad: FIRST_LOAD_BUDGET, lazy: LAZY_BUDGET, simWasm: SIM_WASM_BUDGET, admin: ADMIN_BUDGET, language: LANGUAGE_BUDGET, learn: LEARN_BUDGET } }, null, 2));
+  console.log(JSON.stringify({ shell: shellBytes, routes: routes.map(({ name, bytes, files }) => ({ name, bytes, files: rows(files) })), lazy: { bytes: lazyBytes, files: rows(lazy) }, sim: { bytes: simBytes, files: rows([...sim]) }, admin: { bytes: adminBytes, files: rows([...admin]) }, apps: apps.map((a) => ({ name: a.name, bytes: a.bytes, budget: a.budget, files: rows([...a.files]) })), languages: languageRows.map((l) => ({ code: l.code, bytes: l.bytes, files: rows(l.files) })), learn: learnRows.map((l) => ({ code: l.code, bytes: l.bytes, files: rows(l.files) })), budget: { firstLoad: FIRST_LOAD_BUDGET, lazy: LAZY_BUDGET, simWasm: SIM_WASM_BUDGET, admin: ADMIN_BUDGET, language: LANGUAGE_BUDGET, learn: LEARN_BUDGET } }, null, 2));
 } else {
   const top = opts.has("--verbose") ? Infinity : 8;
   const largest = (files) => files.map((f) => [gz(f), f]).sort((a, b) => b[0] - a[0]).slice(0, top);
@@ -303,13 +326,18 @@ if (opts.has("--json")) {
     console.log(`sim / MuJoCo WASM (opt-in, on demand): ${mib(simBytes)} in ${sim.size} files`);
     list([...sim]);
   }
+  for (const a of apps.filter((x) => x.bytes > 0)) {
+    console.log(`${a.name} (its own pages, on demand): ${kib(a.bytes).trim()} in ${a.files.size} files`);
+    list([...a.files]);
+  }
   console.log(`languages (one per user, on demand): ${languageRows.map((l) => `${l.code} ${kib(l.bytes).trim()}`).join(" · ") || "none"}`);
   console.log(`Learn text (one per user, when Learn opens): ${learnRows.map((l) => `${l.code} ${kib(l.bytes).trim()}`).join(" · ") || "none"}`);
   console.log("");
   for (const r of routes) console.log(`first load, ${`${r.name}:`.padEnd(17)}${mib(r.bytes)} gzipped`);
   const simSummary = simBytes > 0 ? ` · sim/MuJoCo ${mib(simBytes)} (budget ${mib(SIM_WASM_BUDGET)})` : "";
   const adminSummary = adminBytes > 0 ? ` · admin console ${kib(adminBytes).trim()} (budget ${kib(ADMIN_BUDGET).trim()})` : "";
-  console.log(`first load: ${mib(worst.bytes)} gzipped (${worst.name}; budget ${mib(FIRST_LOAD_BUDGET)}) · lazy ${mib(lazyBytes)} (budget ${mib(LAZY_BUDGET)})${simSummary}${adminSummary} · largest language ${kib(languageRows[0]?.bytes ?? 0).trim()} (budget ${kib(LANGUAGE_BUDGET).trim()}) · largest Learn text ${kib(learnRows[0]?.bytes ?? 0).trim()} (budget ${kib(LEARN_BUDGET).trim()})`);
+  const appSummary = apps.filter((a) => a.bytes > 0).map((a) => ` · ${a.name} ${kib(a.bytes).trim()} (budget ${kib(a.budget).trim()})`).join("");
+  console.log(`first load: ${mib(worst.bytes)} gzipped (${worst.name}; budget ${mib(FIRST_LOAD_BUDGET)}) · lazy ${mib(lazyBytes)} (budget ${mib(LAZY_BUDGET)})${simSummary}${adminSummary}${appSummary} · largest language ${kib(languageRows[0]?.bytes ?? 0).trim()} (budget ${kib(LANGUAGE_BUDGET).trim()}) · largest Learn text ${kib(learnRows[0]?.bytes ?? 0).trim()} (budget ${kib(LEARN_BUDGET).trim()})`);
 }
 let over = false;
 if (worst.bytes > FIRST_LOAD_BUDGET) {
@@ -339,6 +367,12 @@ for (const l of learnRows) {
 if (adminBytes > 0 && adminBytes > ADMIN_BUDGET) {
   console.error(`admin console budget exceeded: ${kib(adminBytes).trim()}`);
   over = true;
+}
+for (const a of apps) {
+  if (a.bytes > a.budget) {
+    console.error(`${a.name} budget exceeded: ${kib(a.bytes).trim()}`);
+    over = true;
+  }
 }
 process.exit(over ? 1 : 0);
 

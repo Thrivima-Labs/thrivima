@@ -1,0 +1,123 @@
+/*
+ * The message box of the simple view: one box, the same at home and in a design (spec B1). Load it from what uses it.
+ *
+ *   .tv-box                    the box, open: words on top, .tv-box-foot under them
+ *   .tv-box.is-rest            one line, 52 high, the send button beside the words (a design, empty and unfocused)
+ *   .tv-box.is-lit             its border lights up for a moment: something else put words in it
+ *   .tv-box-text               the words (a textarea or an editable); .tv-box > textarea works too
+ *   .tv-box-foot               attach, cost, send
+ *   .tv-cost                   the two cost lines (CoinCost.tsx)
+ *   .tv-send                   the round send button (SendHorizontal 20); .is-ready (or data-ready) makes it lime
+ *   .tv-send.has-word          the same slot with a word: Make it, Get coins; .is-quiet for Stop
+ *
+ * Heights are the point of it: 122 at home with two rows, 98 in a design with one, 52 at rest.
+ */
+.tv-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 6px 6px 15px;
+  border: 1px solid var(--border-control);
+  border-radius: 24px;
+  background: var(--bg-raised);
+  color: var(--text);
+  transition: border-color var(--dur-3) var(--ease-out);
+}
+/* The box says it is listening with its own edge; lime stays for the button. */
+.tv-box:focus-within, .tv-box.is-lit { border-color: var(--text); }
+.tv-box:has(.tv-send:focus-visible, .tv-box-foot button:focus-visible):not(:has(.tv-box-text:focus, textarea:focus)) { border-color: var(--border-control); }
+
+/* The words. 16 px, or iOS zooms the page when the box takes focus. */
+.tv-box .tv-box-text,
+.tv-box > textarea {
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px 0 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 24px;
+  resize: none;
+  scrollbar-width: none;
+}
+.tv-box .tv-box-text::placeholder,
+.tv-box > textarea::placeholder { color: var(--text-secondary); opacity: 1; }
+
+.tv-box-foot { display: flex; flex: none; align-items: center; gap: var(--sp-2); min-width: 0; min-height: 48px; }
+
+/* What it costs, on the left, where the eye is before the thumb reaches the button. Long text wraps; nothing is cut. */
+.tv-cost { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 18px; font-variant-numeric: tabular-nums; animation: tv-cost-in var(--dur-3) var(--ease-out); }
+.tv-cost-line { display: flex; align-items: center; gap: var(--sp-1_5); color: var(--text); font-weight: var(--weight-semibold); }
+.tv-cost-line > svg { flex: none; }
+.tv-cost-have { display: block; }
+/* "See coins" is a long word in some languages: on the narrowest phones the lines go over the button, not under it. */
+.tv-box-foot:has(> .tv-cost.is-short) { flex-wrap: wrap; }
+.tv-cost.is-short { flex-basis: 96px; }
+.tv-cost.is-short .tv-cost-have { color: var(--warning); font-weight: var(--weight-medium); }
+@keyframes tv-cost-in { from { opacity: 0; } }
+
+/* The send slot: always the box's bottom right corner. */
+.tv-send {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  box-sizing: border-box;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  --send-fill: var(--bg-active);
+  --send-pressed: color-mix(in srgb, var(--bg-active) 90%, var(--text));
+  background: var(--send-fill);
+  box-shadow: none;
+  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--dur-3) var(--ease-out),
+    color var(--dur-3) var(--ease-out),
+    transform var(--dur-3) var(--ease-out);
+}
+.tv-send > svg { flex: none; }
+.tv-send.is-ready, .tv-send[data-ready], .tv-send.has-word:not(.is-quiet) { --send-fill: var(--accent-solid); --send-pressed: var(--accent-solid-hover); box-shadow: inset 0 0 0 1px var(--accent-border); color: var(--accent-ink); }
+.tv-send.has-word { width: auto; padding: 0 var(--sp-5); font-size: 16px; line-height: 24px; font-weight: var(--weight-semibold); white-space: nowrap; }
+.tv-send.has-word:not(.is-quiet) { height: 48px; }
+.tv-send.has-word.is-quiet { padding: 0 var(--sp-4); color: var(--text); }
+/* The kit's Button wraps its icon and words, and draws the icon at 16. */
+.tv-send.ui-btn .ui-btn-content { gap: var(--sp-2); }
+.tv-send.ui-btn .ui-btn-icon, .tv-send.ui-btn .ui-btn-spinner > svg { width: 20px; height: 20px; }
+/* A finger leaves :hover behind where it tapped: only the press may change the colour (legacy.css paints every hover). */
+.tv-send.tv-send:hover:not(:disabled) { background: var(--send-fill); }
+/* Pressed, from the moment the finger lands. */
+.tv-send.tv-send:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { background: var(--send-pressed); transform: scale(0.97); transition-duration: var(--dur-1); }
+.tv-send:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Rest: one line. The same edge and the same corner for the send button, so opening it moves nothing sideways. */
+.tv-box.is-rest { flex-direction: row; align-items: center; gap: var(--sp-2); height: 52px; padding: 3px 3px 3px 15px; border-radius: 26px; }
+.tv-box.is-rest .tv-box-text, .tv-box.is-rest > textarea { flex: 1 1 auto; width: auto; height: 24px; overflow: hidden; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-send.tv-send:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { transform: none; }
+}
+@media (forced-colors: active) {
+  .tv-send { border: 1px solid ButtonText; }
+}

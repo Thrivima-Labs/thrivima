@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readoutRows } from "./surfacingReadout";
+import { readoutRows } from "./surfacingReadoutRows";
 
 describe("surfacing readout", () => {
   it("shows a G2 match seam and flags a miss", () => {

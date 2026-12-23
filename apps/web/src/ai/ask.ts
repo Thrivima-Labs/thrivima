@@ -25,6 +25,8 @@ export interface AssistantAsk {
    * land in whichever Assistant mounts next if creating it failed or the user went elsewhere.
    */
   target?: { docId: string; tabId?: string };
+  /** While this says so the ask is not too old: the person looks at a card that says it is being made (shell/phone/making.ts). */
+  waits?: () => boolean;
 }
 
 /** Where an Assistant is, or where an ask is for. */
@@ -47,7 +49,7 @@ const takes = (ask: AssistantAsk, at?: AskWhere) =>
 export function onAssistantAsk(fn: Listener, at?: AskWhere): () => void {
   const l = { fn, at };
   listeners.add(l);
-  if (pending && pending.until < Date.now()) pending = null;
+  if (pending && pending.until < Date.now() && !pending.ask.waits?.()) pending = null;
   if (pending && takes(pending.ask, at)) {
     const { ask } = pending;
     pending = null;
@@ -65,6 +67,11 @@ export function askAssistant(ask: AssistantAsk): void {
     return;
   }
   for (const l of to) l.fn(ask);
+}
+
+/** A request queued for `docId` and not taken yet is not wanted any more. */
+export function dropAsk(docId: string): void {
+  if (pending?.ask.target?.docId === docId) pending = null;
 }
 
 /** Composer seed naming the thing that was right-clicked. */

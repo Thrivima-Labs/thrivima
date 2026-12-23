@@ -1,0 +1,36 @@
+/*
+ * A ready-made design's picture where the design will be (ExamplePicture.tsx): over the canvas and its islands, and over
+ * the home it was asked for on; under the chat, the sheets and the menus.
+ */
+.sh-example {
+  /* The room its design will have: over the box and the card that introduces it, which are not there yet (the home's own
+     box is another height). A card on more lines pushes it up. */
+  --box: calc(68px + env(safe-area-inset-bottom, 0px));
+  --card: max(var(--ui-chat-cover-h, 0px), 124px);
+  position: fixed;
+  inset: calc(var(--header-h) + env(safe-area-inset-top, 0px)) 0 0;
+  z-index: calc(var(--z-island) + 1);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  /* The gap under a design: viewport/phoneFraming.ts coverInsets. */
+  padding-bottom: calc(var(--box) + var(--card) + 8px);
+  overflow: hidden;
+  container-type: size;
+  background: linear-gradient(180deg, var(--viewport-top), var(--viewport-bottom));
+  transition: padding-bottom 200ms var(--ease-out), opacity 200ms var(--ease-out);
+}
+.sh-example.is-going { opacity: 0; }
+.sh-example > div { grid-area: 1 / 1; position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; }
+.sh-example img { position: absolute; max-width: none; animation: ps-fade-in 120ms var(--ease-out); }
+.sh-example > p { grid-area: 1 / 1; align-self: end; margin: 0; color: var(--text-secondary); font-size: 16px; line-height: 24px; animation: ps-fade-in 200ms var(--ease-out) 1200ms backwards; }
+/* The page's own sign that there is nothing to show yet: there is. */
+:root:has(.sh-example) .ai-stage { visibility: hidden; }
+
+/* On its side the box and the card stand in a column at the right. */
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  .sh-example { padding: 0 392px 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sh-example { transition: none; }
+}

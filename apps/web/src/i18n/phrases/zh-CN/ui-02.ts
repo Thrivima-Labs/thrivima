@@ -90,7 +90,7 @@ const part: Record<string, string> = {
   "Check the OpenSCAD parts for 3D printing: build volume and overhangs": "检查 OpenSCAD 零件的 3D 打印适用性：打印体积和悬垂",
   "Check the values": "请检查数值",
   "Check the values.": "请检查数值。",
-  "Check your name, email and password, then try again.": "请检查您的姓名、电子邮件和密码，然后重试。",
+  "Check your name, email and password, then try again.": "请检查你的姓名、电子邮件和密码，然后重试。",
   "Checking": "正在检查",
   "Checking DFM…": "正在检查 DFM…",
   "Checking the annotations": "正在检查注解",

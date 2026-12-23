@@ -12,3 +12,12 @@
 @keyframes ps-plane-pick-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ps-plane-pick-card { animation: none; } }
 @media (max-width: 1100px) { .ps-plane-pick-text > span { display: none; } }
+/* An upright phone: the words get a line of their own with Cancel at its end, and the planes stand under them, a thumb high. */
+@media (max-width: 599px) {
+  .ps-plane-pick { top: var(--sp-2); padding: 0 var(--sp-2); }
+  .ps-plane-pick-card { flex: 1; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); max-width: 420px; }
+  .ps-plane-pick-text { flex: 1; font-size: var(--text-md); line-height: var(--text-md-lh); }
+  .ps-plane-pick-actions { order: 1; flex: 1 0 100%; gap: var(--sp-2); }
+  .ps-plane-pick-actions > .ui-btn { flex: 1; min-height: 44px; font-size: var(--text-md); }
+  .ps-plane-pick-actions .ui-btn-icon { display: none; }
+}

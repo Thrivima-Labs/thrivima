@@ -5,7 +5,7 @@ import { friendlyError } from "../../ui/format/errors";
 import { resetPlatformForTests, setTurnstileToken, takeTurnstileToken } from "../platform";
 import { PLATFORM_BASE } from "../settings";
 import { summarizeChanges } from "./changes";
-import { completionsUrl, effortFor, httpModel, isAnthropic, isTransient, messageOf, onServerKey, plainMessages, readStream, temperatureFor, usageOf, type ChatUsage } from "./llm";
+import { completionsUrl, effortFor, httpModel, isAnthropic, isCutOff, isTransient, messageOf, onServerKey, plainMessages, readStream, temperatureFor, usageOf, type ChatUsage } from "./llm";
 import { resolvePlaceholders } from "./scripted";
 
 const stream = (chunks: string[]) =>
@@ -15,6 +15,27 @@ const stream = (chunks: string[]) =>
       c.close();
     },
   });
+
+describe("what a request may cost", () => {
+  it("tells Thrivima's server the price the person saw, so a higher one is asked about first", async () => {
+    const real = globalThis.fetch;
+    const sent: Headers[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      // The balance is asked for again after each answer: not what this looks at.
+      if (url !== "/api/platform/chat") return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      sent.push(new Headers(init?.headers));
+      return new Response(stream(['data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n']), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof fetch;
+    try {
+      const ask = { messages: [{ role: "user" as const, content: "a pen holder" }], tools: [], requestId: "r1", size: "medium" as const };
+      await httpModel({ baseUrl: PLATFORM_BASE, model: "pm_x", apiKey: "" })({ ...ask, price: 5 });
+      await httpModel({ baseUrl: PLATFORM_BASE, model: "pm_x", apiKey: "" })(ask);
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(sent.map((h) => [h.get("x-gc-request"), h.get("x-gc-size"), h.get("x-gc-price")])).toEqual([["r1", "medium", "5"], ["r1", "medium", null]]);
+  });
+});
 
 describe("providers", () => {
   it("sends no temperature to Claude, which rejects one below 1", () => {
@@ -100,6 +121,17 @@ describe("responses", () => {
     ]));
     expect(msg.tool_calls).toEqual([{ id: "g1", type: "function", function: { name: "set_variable", arguments: "{}" }, extra_content: { google: { thought_signature: "SIG" } } }]);
     expect(plainMessages([msg])[0].tool_calls?.[0].extra_content).toEqual({ google: { thought_signature: "SIG" } });
+  });
+
+  it("takes an answer that just ends for cut off, unless something in it said it was whole", async () => {
+    const half = 'data: {"choices":[{"delta":{"content":"Now I will give it its"}}]}\n\n';
+    const e = await readStream(stream([half])).catch((x: unknown) => x);
+    expect(isCutOff(e)).toBe(true);
+    // The server's own way of saying it, and the three signs of a whole answer.
+    expect(isCutOff(new ApiError(502, "the model host ended the answer early"))).toBe(true);
+    expect(isCutOff(new ApiError(502, "the model host stopped responding"))).toBe(false);
+    for (const end of ["data: [DONE]", 'data: {"choices":[{"delta":{},"finish_reason":"length"}]}', 'data: {"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":2}}'])
+      expect((await readStream(stream([half, end]))).content).toBe("Now I will give it its");
   });
 
   it("reports a tool call while its arguments stream in", async () => {

@@ -1,6 +1,8 @@
 import { phrase } from "../../i18n";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import type { ComponentPropsWithoutRef, ReactElement, ReactNode, RefObject } from "react";
+import { type ComponentPropsWithoutRef, type ReactElement, type ReactNode, type RefObject, useState } from "react";
+import { useBackCloses } from "../../shell/phone/back";
+import { usePhone } from "../lib/media";
 import { noteOverlayClosed } from "./focusReturn";
 import { fieldOwnsEscape, leaveEscapeToField } from "./escapeOwner";
 import { containOverlayEvents } from "./overlayEvents";
@@ -66,8 +68,16 @@ export function Popover({
 }: PopoverProps) {
   // Written in English at the call site; shown in the interface language (i18n phrasebook).
   if (typeof label === "string") label = phrase(label);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const isOpen = open ?? ownOpen;
+  const change = (o: boolean) => {
+    setOwnOpen(o);
+    onOpenChange?.(o);
+  };
+  const phone = usePhone();
+  useBackCloses(isOpen && phone, () => change(false));
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <PopoverPrimitive.Root open={isOpen} onOpenChange={change}>
       <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content

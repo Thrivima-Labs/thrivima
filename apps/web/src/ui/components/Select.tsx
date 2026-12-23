@@ -7,8 +7,10 @@
 import { phrase } from "../../i18n";
 import * as RSelect from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
-import { forwardRef } from "react";
+import { forwardRef, useState } from "react";
+import { useBackCloses } from "../../shell/phone/back";
 import type { IconComponent } from "../icons/types";
+import { usePhone } from "../lib/media";
 import { cx, ICON_STROKE } from "./cx";
 import { useFieldControl } from "./Field";
 import type { ControlSize } from "./Input";
@@ -52,9 +54,18 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
   // Written in English at the call site; shown in the interface language (i18n phrasebook, whole text only).
   options = options.map((o) => (typeof o.label === "string" ? { ...o, label: phrase(o.label) } : o));
   const f = useFieldControl({ id, describedBy, invalid, required, disabled });
+  const [ownOpen, setOwnOpen] = useState(false);
+  const isOpen = open ?? ownOpen;
+  const change = (o: boolean) => {
+    setOwnOpen(o);
+    onOpenChange?.(o);
+  };
+  // A phone's Back closes the list, not the dialog it is in.
+  const phone = usePhone();
+  useBackCloses(isOpen && phone, () => change(false));
   return (
     // An empty string shows the placeholder (Radix Select 2 treats "" as no value).
-    <RSelect.Root value={value ?? ""} onValueChange={onValueChange} disabled={f.disabled} name={name} open={open} onOpenChange={onOpenChange}>
+    <RSelect.Root value={value ?? ""} onValueChange={onValueChange} disabled={f.disabled} name={name} open={isOpen} onOpenChange={change}>
       <RSelect.Trigger
         ref={ref}
         id={f.id}

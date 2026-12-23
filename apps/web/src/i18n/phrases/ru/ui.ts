@@ -31,6 +31,8 @@ import w4_15 from "./ui-w4-15";
 import w4_16 from "./ui-w4-16";
 import w4_17 from "./ui-w4-17";
 import lessons from "./ui-lessons";
+import phonePages from "./ui-phone-pages";
+import phoneSimple from "./ui-phone-simple";
 
-const phrases: Record<string, string> = { ...lessons, ...p1, ...p2, ...p3, ...p4, ...p5, ...p6, ...p7, ...p8, ...p9, ...p10, ...p11, ...p12, ...p13, ...r2, ...r3, ...w4_1, ...w4_2, ...w4_3, ...w4_4, ...w4_5, ...w4_6, ...w4_7, ...w4_8, ...w4_9, ...w4_10, ...w4_11, ...w4_12, ...w4_13, ...w4_14, ...w4_15, ...w4_16, ...w4_17 };
+const phrases: Record<string, string> = { ...phonePages, ...phoneSimple, ...lessons, ...p1, ...p2, ...p3, ...p4, ...p5, ...p6, ...p7, ...p8, ...p9, ...p10, ...p11, ...p12, ...p13, ...r2, ...r3, ...w4_1, ...w4_2, ...w4_3, ...w4_4, ...w4_5, ...w4_6, ...w4_7, ...w4_8, ...w4_9, ...w4_10, ...w4_11, ...w4_12, ...w4_13, ...w4_14, ...w4_15, ...w4_16, ...w4_17 };
 export default phrases;

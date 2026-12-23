@@ -52,7 +52,7 @@ const part: Record<string, string> = {
   "Under-defined sketch": "അണ്ടർ-ഡിഫൈൻഡ് സ്കെച്ച്",
   "Undercut": "അണ്ടർകട്ട്",
   "Undercuts, text and small details": "അണ്ടർകട്ടുകൾ, ടെക്സ്റ്റ്, ചെറിയ വിശദാംശങ്ങൾ",
-  "Undo": "പഴയപടിയാക്കുക",
+  "Undo": "അൺഡു",
   "Undo annotation (Ctrl+Z)": "അനോട്ടേഷൻ പഴയപടിയാക്കുക (Ctrl+Z)",
   "Undo at the top": "പഴയപടിയാക്കൽ മുകളിലാണ്",
   "Undo brings it back.": "പഴയപടിയാക്കിയാൽ അത് തിരികെ വരും.",

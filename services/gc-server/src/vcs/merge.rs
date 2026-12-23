@@ -158,6 +158,7 @@ pub fn unflatten(flat: &Flat, meta: &Document) -> Result<Document, String> {
                     "bom",
                     "cam",
                     "sim",
+                    "canvas",
                 ]
                 .contains(&k)
                 {
@@ -508,6 +509,17 @@ mod tests {
     #[test]
     fn flatten_roundtrip() {
         let d = sample();
+        assert_eq!(unflatten(&flatten(&d), &d).unwrap(), d);
+    }
+
+    /// Every kind a tab can have has to survive the trip: one left off the list refuses the whole merge.
+    #[test]
+    fn a_canvas_survives_the_roundtrip() {
+        let mut d = sample();
+        let mut tab = d.tabs.values().next().unwrap().clone();
+        tab.id = "cv".into();
+        tab.kind = TabKind::Canvas(Default::default());
+        d.tabs.insert("cv".into(), tab);
         assert_eq!(unflatten(&flatten(&d), &d).unwrap(), d);
     }
 

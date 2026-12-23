@@ -62,6 +62,7 @@ export {
 } from "./components/AnchoredIsland";
 export { placeIsland, positionIsland, type IslandPosition, type PositionIslandOptions } from "./components/islandPlacement";
 export { Dialog, type DialogProps } from "./components/Dialog";
+export { ActionSheet, type ActionSheetProps, SheetGroup, SheetRow, type SheetRowProps } from "./components/ActionSheet";
 export { ConfirmDialog, type ConfirmDialogProps, confirmDialog, confirmChoice, type ConfirmChoice, type ConfirmOptions } from "./components/ConfirmDialog";
 export { Popover, type PopoverProps, type PopoverOutsideEvent } from "./components/Popover";
 export { toast, dismissToast, lastToast, type ToastOptions, type ToastAction, type ToastRecord, type ToastTone } from "./components/Toast";
@@ -163,5 +164,6 @@ export * from "./dock";
 export { UiProvider } from "./UiProvider";
 export { Logo } from "./Logo";
 export { usePersistentState, readPersisted, writePersisted } from "./lib/persist";
+export { isSimpleView, phoneView, setPhoneView, useSimpleView } from "./layout/simpleView";
 export { COMPACT_QUERY, PHONE_LANDSCAPE_QUERY, PHONE_QUERY, TABLET_QUERY, useCompact, useMediaQuery, usePhone, useTablet } from "./lib/media";
 export { decodeSegment } from "./lib/uri";

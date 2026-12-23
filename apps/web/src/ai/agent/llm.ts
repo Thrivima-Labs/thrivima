@@ -14,8 +14,10 @@
  * endpoint, where Claude rejects a temperature below 1, so none is sent.
  */
 import { ApiError } from "../../api/http";
+import type { JobSize } from "../coins";
 import { defaultPlatformModel, platformModels, refreshPlatform, restoreTurnstileToken, takeTurnstileToken } from "../platform";
-import { isAnthropic, isOpenRouter, isPlatform, keyFields, openRouterHeaders, serverLends, visionOf, workspaceOf, type AiSettings } from "../settings";
+import { isAnthropic, isOpenRouter, isPlatform, keyFields, openRouterHeaders, visionOf, workspaceOf, type AiSettings } from "../settings";
+import { onServerKey } from "../whoPays";
 
 export { isAnthropic };
 
@@ -56,7 +58,23 @@ export interface LlmMessage {
    * with the next request of the same tool loop, or a reasoning model there loses its place or refuses.
    */
   reasoning_details?: unknown[];
+  /**
+   * DeepSeek (and hosts that copy it): what the model thought before this answer. DeepSeek's docs require it back,
+   * unchanged, on every later request of a tool loop; with it the next prompt also begins with all of this one, so
+   * the provider's cache covers the answer too.
+   */
+  reasoning_content?: string;
 }
+
+/** What is known while a model has shown no words and no tool call yet. */
+export interface ModelWait {
+  /** queued: the host took the request and has not begun; thinking: it is reasoning (`chars` so far, never the text). */
+  phase: "queued" | "thinking";
+  chars: number;
+}
+
+/** The id every step of one request goes by. */
+export const newRequestId = (): string => globalThis.crypto?.randomUUID?.() ?? `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
 export interface ChatRequest {
   messages: LlmMessage[];
@@ -66,12 +84,23 @@ export interface ChatRequest {
   onText?: (delta: string) => void;
   /** A tool call while its arguments stream in: its name and how much has arrived (a whole program can take a minute). */
   onToolDraft?: (draft: { name: string; chars: number }) => void;
+  /** Signs of life before the first word or tool call: a reasoning model can think for minutes. */
+  onWait?: (wait: ModelWait) => void;
+  /**
+   * How hard to think, where the host takes it: "low" for an everyday request, whose shape needs no long plan. Left
+   * out, the host's own default stands (DeepSeek: high).
+   */
+  effort?: "low";
   /** The provider's token counts for this step, when it sends them (the console's AI usage page). */
   onUsage?: (usage: ChatUsage) => void;
   /** Why the provider ended this answer ("stop", "length", "content_filter"…), when it says: an empty answer is explained by it. */
   onFinish?: (reason: string) => void;
   /** One id for every step of one Assistant message: Thrivima's keys count a guest's messages by it. */
   requestId?: string;
+  /** How big the request was judged when it was priced (coins.ts); the same for all its steps. */
+  size?: JobSize;
+  /** The coins the person was told it may cost. A server that would take more now asks first ("quote") instead of taking them. */
+  price?: number;
 }
 
 /** One step's tokens as the provider counted them. */
@@ -141,20 +170,35 @@ export function messageOf(data: unknown): LlmMessage {
     content: msg.content ?? null,
     ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}),
     ...(Array.isArray(msg.anthropic_content) && msg.anthropic_content.length ? { anthropic_content: msg.anthropic_content } : {}),
-    ...(Array.isArray(msg.reasoning_details) && msg.reasoning_details.length ? { reasoning_details: msg.reasoning_details } : {}),
+    ...(Array.isArray(msg.reasoning_details) && msg.reasoning_details.length
+      ? { reasoning_details: msg.reasoning_details }
+      : typeof msg.reasoning_content === "string" && msg.reasoning_content
+        ? { reasoning_content: msg.reasoning_content }
+        : {}),
   };
+}
+
+/** DeepSeek's own API, which takes its reasoning back and an effort (docs: guides/thinking_mode). */
+export function isDeepSeek(s: Pick<AiSettings, "baseUrl">): boolean {
+  try {
+    return /(^|\.)deepseek\.com$/i.test(new URL(s.baseUrl.trim()).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Messages as these settings' host takes them: OpenRouter's reasoning blocks go back to OpenRouter only,
  * since other OpenAI-compatible hosts may reject a field they do not know (after a switch of model mid-chat).
+ * DeepSeek's reasoning_content goes back to DeepSeek only, for the same reason.
  */
 export function messagesFor(s: Pick<AiSettings, "baseUrl">, messages: readonly LlmMessage[]): LlmMessage[] {
   if (isOpenRouter(s)) return [...messages];
+  const thoughts = isDeepSeek(s);
   return messages.map((m) => {
-    if (!m.reasoning_details) return m;
-    const { reasoning_details: _reasoning, ...rest } = m;
-    return rest;
+    if (!m.reasoning_details && (thoughts || !m.reasoning_content)) return m;
+    const { reasoning_details: _reasoning, reasoning_content, ...rest } = m;
+    return thoughts && reasoning_content ? { ...rest, reasoning_content } : rest;
   });
 }
 
@@ -176,6 +220,14 @@ function mergeReasoning(into: Record<string, unknown>[], parts: unknown): void {
   }
 }
 
+/** How much reasoning a streamed piece carries, in whichever field its host uses (some send the same text in two). */
+function thoughtLength(d: { reasoning_content?: unknown; reasoning?: unknown; reasoning_details?: unknown }): number {
+  if (typeof d.reasoning_content === "string" && d.reasoning_content) return d.reasoning_content.length;
+  if (typeof d.reasoning === "string" && d.reasoning) return d.reasoning.length;
+  if (!Array.isArray(d.reasoning_details)) return 0;
+  return d.reasoning_details.reduce((n: number, p: { text?: unknown; summary?: unknown } | null) => n + (typeof p?.text === "string" ? p.text.length : typeof p?.summary === "string" ? p.summary.length : 0), 0);
+}
+
 /** Messages as an OpenAI-compatible host takes them: without the proxy's native Claude content. */
 export function plainMessages(messages: readonly LlmMessage[]): LlmMessage[] {
   return messages.map((m) => {
@@ -185,13 +237,21 @@ export function plainMessages(messages: readonly LlmMessage[]): LlmMessage[] {
   });
 }
 
+const CUT_OFF = "The model host ended the answer early.";
+/** The answer broke off before it was done: the server's own words for it (cloud/server api/platform.rs), or ours. */
+export const isCutOff = (e: unknown): boolean => e instanceof ApiError && e.status === 502 && /ended the answer early/i.test(e.message);
+
 /**
  * Parse an OpenAI-style SSE stream into one message, calling onText with
  * each content delta. Tool-call fragments are joined by index. A chunk with
  * `error` (the proxy's way to fail mid-stream) throws; one with
  * `anthropic_content` (the proxy's last chunk for Claude) is kept.
+ *
+ * A whole answer says that it is whole: a finish reason, the token counts or
+ * `[DONE]`. One that just ends was cut off, and half a sentence or half a tool
+ * call must not pass for the work being done.
  */
-export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: string) => void, onToolDraft?: ChatRequest["onToolDraft"], onUsage?: ChatRequest["onUsage"], onFinish?: ChatRequest["onFinish"]): Promise<LlmMessage> {
+export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: string) => void, onToolDraft?: ChatRequest["onToolDraft"], onUsage?: ChatRequest["onUsage"], onFinish?: ChatRequest["onFinish"], onWait?: ChatRequest["onWait"]): Promise<LlmMessage> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
@@ -201,12 +261,18 @@ export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: 
   const reasoning: Record<string, unknown>[] = [];
   let usage: ChatUsage | null = null;
   let finished = "";
+  let whole = false;
+  let thoughts = "";
+  let thought = 0;
   const handle = (line: string) => {
+    // A comment is a keep-alive (": keep-alive", ": OPENROUTER PROCESSING"): the host is there and has not begun.
+    if (line.startsWith(":") && !thought && !content && !calls.length) onWait?.({ phase: "queued", chars: 0 });
     if (!line.startsWith("data:")) return;
     const data = line.slice(5).trim();
+    if (data === "[DONE]") whole = true;
     if (!data || data === "[DONE]") return;
     let chunk: {
-      choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[]; reasoning_details?: unknown }; finish_reason?: unknown }[];
+      choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[]; reasoning_details?: unknown; reasoning_content?: string | null; reasoning?: string | null }; finish_reason?: unknown }[];
       error?: { message?: string } | string;
       anthropic_content?: unknown[];
       usage?: unknown;
@@ -229,6 +295,12 @@ export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: 
     const delta = chunk.choices?.[0]?.delta;
     if (!delta) return;
     mergeReasoning(reasoning, delta.reasoning_details);
+    if (typeof delta.reasoning_content === "string") thoughts += delta.reasoning_content;
+    const grew = thoughtLength(delta);
+    if (grew) {
+      thought += grew;
+      if (!content && !calls.length) onWait?.({ phase: "thinking", chars: thought });
+    }
     if (delta.content) {
       content += delta.content;
       onText?.(delta.content);
@@ -262,9 +334,10 @@ export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: 
   }
   if (buf.trim()) handle(buf.trim());
   if (usage) onUsage?.(usage);
+  if (!whole && !finished && !usage) throw new ApiError(502, CUT_OFF);
   if (finished) onFinish?.(finished);
   const tool_calls = calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${i}`, type: "function" as const, function: { name: c.name, arguments: c.args || "{}" }, ...(c.extra != null ? { extra_content: c.extra } : {}) }));
-  return { role: "assistant", content: content || null, ...(tool_calls.length ? { tool_calls } : {}), ...(native?.length ? { anthropic_content: native } : {}), ...(reasoning.length ? { reasoning_details: reasoning } : {}) };
+  return { role: "assistant", content: content || null, ...(tool_calls.length ? { tool_calls } : {}), ...(native?.length ? { anthropic_content: native } : {}), ...(reasoning.length ? { reasoning_details: reasoning } : thoughts ? { reasoning_content: thoughts } : {}) };
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -336,7 +409,8 @@ export function httpModel(settings: AiSettings, opts: { retries?: number } = {})
 
 async function viaProxy(s: AiSettings, req: ChatRequest): Promise<LlmMessage> {
   const temperature = temperatureFor(s);
-  const effort = effortFor(s);
+  // Claude keeps the effort chosen for its line; elsewhere the request's own, which a server that has no use for it ignores.
+  const effort = effortFor(s) ?? (isAnthropic(s) ? undefined : req.effort);
   return postChat("/api/ai/chat", req, {
     base_url: s.baseUrl.trim(),
     // A key in this browser, or the provider of the one saved to the account (the server fills it in).
@@ -377,15 +451,17 @@ async function viaPlatform(s: AiSettings, req: ChatRequest): Promise<LlmMessage>
       req,
       {
         model: platformModelFor(s),
-        // Preserve anthropic_content and reasoning_details so platform.rs can forward or filter per chosen provider.
+        // Preserve anthropic_content and the reasoning fields so platform.rs can forward or filter per chosen provider.
         messages: req.messages,
         tools: req.tools,
         stream: true,
         ...(temperature != null ? { temperature } : {}),
+        // platform.rs passes it on to providers that take one (a server from before that ignores it).
+        ...(req.effort ? { effort: req.effort } : {}),
         vision: visionOf(s),
         ...(turnstile ? { turnstile } : {}),
       },
-      req.requestId ? { "x-gc-request": req.requestId } : {},
+      { ...(req.requestId ? { "x-gc-request": req.requestId } : {}), ...(req.size ? { "x-gc-size": req.size } : {}), ...(req.price != null ? { "x-gc-price": String(req.price) } : {}) },
     );
   } catch (e) {
     if (turnstile && isTransient(e)) restoreTurnstileToken(turnstile);
@@ -412,7 +488,11 @@ async function postChat(url: string, req: ChatRequest, body: Record<string, unkn
     body: JSON.stringify(body),
   });
   const type = r.headers.get("content-type") ?? "";
-  if (r.ok && r.body && type.includes("event-stream")) return readStream(r.body, req.onText, req.onToolDraft, req.onUsage, req.onFinish);
+  if (r.ok && r.body && type.includes("event-stream")) {
+    // Answered with a stream: the host has the request, though it may think for minutes before its first word.
+    req.onWait?.({ phase: "queued", chars: 0 });
+    return readStream(r.body, req.onText, req.onToolDraft, req.onUsage, req.onFinish, req.onWait);
+  }
   const text = await r.text();
   let json: unknown = undefined;
   try {
@@ -451,6 +531,7 @@ async function viaDirect(s: AiSettings, req: ChatRequest): Promise<LlmMessage> {
     // The token counts in the last chunk (the console's AI usage page).
     stream_options: { include_usage: true },
     ...(temperature != null ? { temperature } : {}),
+    ...(req.effort && isDeepSeek(s) ? { reasoning_effort: req.effort } : {}),
   };
   const post = (b: object) => fetch(completionsUrl(s.baseUrl), { method: "POST", headers, signal: req.signal, body: JSON.stringify(b) });
   let r = await post(body);
@@ -475,7 +556,10 @@ async function viaDirect(s: AiSettings, req: ChatRequest): Promise<LlmMessage> {
     throw new ApiError(r.status, msg || "The model host rejected the request.", undefined);
   }
   const type = r.headers.get("content-type") ?? "";
-  if (r.body && type.includes("event-stream")) return readStream(r.body, req.onText, req.onToolDraft, req.onUsage, req.onFinish);
+  if (r.body && type.includes("event-stream")) {
+    req.onWait?.({ phase: "queued", chars: 0 });
+    return readStream(r.body, req.onText, req.onToolDraft, req.onUsage, req.onFinish, req.onWait);
+  }
   const data = await r.json();
   const counted = usageOf((data as { usage?: unknown })?.usage);
   if (counted) req.onUsage?.(counted);
@@ -485,5 +569,4 @@ async function viaDirect(s: AiSettings, req: ChatRequest): Promise<LlmMessage> {
   return msg;
 }
 
-/** Whether this setup runs on the server's own Gemini key (what httpModel does when the browser has none). */
-export const onServerKey = (s: AiSettings): boolean => serverLends(s) && !s.apiKey.trim() && !s.keyOnServer;
+export { onServerKey };

@@ -35,7 +35,10 @@ export function themed(theme) {
   // Init scripts also run in about:blank (each visit starts there), where storage is off limits.
   return (context) =>
     context.addInitScript((t) => {
-      if (location.protocol.startsWith("http")) localStorage.setItem("graphicad.pref.theme", JSON.stringify(t));
+      if (!location.protocol.startsWith("http")) return;
+      localStorage.setItem("graphicad.pref.theme", JSON.stringify(t));
+      // Without the mark a phone takes "dark" for the old default and shows its own setting (shell/prefs.ts).
+      localStorage.setItem("graphicad.pref.themeChosen", "true");
     }, theme);
 }
 
@@ -125,7 +128,8 @@ export function treeRow(page, name) {
 /** Shows the Component's tree (a sheet on phones) unless `row` is already on screen. */
 export async function showTree(page, row) {
   if (row && (await row.isVisible().catch(() => false))) return;
-  await page.getByRole("button", { name: "Show Features and parts", exact: true }).first().click();
+  // A phone's pill says "Steps"; the folded rail of a wider window has the long name.
+  await page.getByRole("button", { name: /^(Steps|Show Features and parts)$/ }).first().click();
   await page.locator(".tree").first().waitFor({ timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(400);
 }
@@ -138,7 +142,7 @@ export const SURFACES = {
   dashboard: async (page, url) => {
     await load(page, `${url}#/`);
     // A phone's dashboard leads with "What do you want to make?" (mobile-chat §4.8).
-    await page.getByRole("button", { name: "New document" }).or(page.getByText("What do you want to make?")).first().waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: /^New (document|part)$/ }).or(page.getByText("What do you want to make?")).first().waitFor({ timeout: 15000 });
     await page.waitForTimeout(500);
   },
   partstudio: async (page, url, made) => {

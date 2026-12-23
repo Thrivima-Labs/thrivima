@@ -151,7 +151,7 @@ const part: Record<string, string> = {
   "Side": "Сторона",
   "Side by side": "Рядом",
   "Sideways speed": "Боковая скорость",
-  "Sign up free": "Зарегистрироваться бесплатно",
+  "Sign up free": "Бесплатная регистрация",
   "Sign-in": "Вход",
   "Sign-ins, sharing, exports and admin changes appear here as they happen.": "Входы, предоставление доступа, экспорт и административные изменения появляются здесь по мере их возникновения.",
   "Sign-ins, sharing, exports and admin changes, newest first.": "Входы, предоставление доступа, экспорт и административные изменения, сначала новые.",

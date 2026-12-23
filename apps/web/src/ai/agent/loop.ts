@@ -15,14 +15,17 @@ import type { FeaCardSummary } from "../../partstudio/analysis/feaStore";
 import { limitOf, type LimitInfo } from "../platform";
 import type { ChatAttachment } from "./attachments";
 import { summarizeChanges, type ChangeSummary } from "./changes";
+import { gives, isOutline, onlyDraws } from "./delivered";
 import type { AgentHost } from "./host";
-import { textOf, type ChatModel, type ContentPart, type LlmMessage } from "./llm";
+import { everydayJob } from "./everyday";
+import { newRequestId, textOf, type ChatModel, type ContentPart, type LlmMessage } from "./llm";
 import { currentLanguageName } from "../../i18n";
+import { ownWords, PLAIN_REMINDER, plainRules, tidyPlain, usedOwnUnit } from "./plain";
 import { systemPrompt } from "./prompt";
-import { dispatch, SCHEMA_TOOL, tierAgentTools, withSchemaOnMisfit } from "./tiers";
+import { type AgentTiers, dispatch, SCHEMA_TOOL, tierAgentTools, withSchemaOnMisfit } from "./tiers";
 import { buildToolset, type Toolset } from "./toolset";
 import { AgentTransaction } from "./transaction";
-import { CONTEXT_BUDGET_CHARS, messagesSize, trimMessages } from "./trim";
+import { CONTEXT_BUDGET_CHARS, lastExchange, messagesSize, trimMessages } from "./trim";
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -41,6 +44,8 @@ export interface Step {
   /** One line: the tool's summary, or its error. */
   detail?: string;
   mutates: boolean;
+  /** It hands over something besides a change to the design: at once, or with the request's good end (delivered.ts). */
+  gives?: "now" | "end";
 }
 
 export interface AgentLimits {
@@ -59,12 +64,33 @@ export interface AgentLimits {
 
 export const DEFAULT_LIMITS: AgentLimits = { maxTurns: 30, maxFailures: 4, contextChars: CONTEXT_BUDGET_CHARS, maxInputTokens: 2_000_000 };
 
+/**
+ * What is known while the model has shown nothing yet, so a wait of minutes can be told honestly: asking (sent, no
+ * sign yet), queued (the host has it and has not begun), thinking (it is reasoning; `chars` grows as it does).
+ */
+export interface WaitSignal {
+  phase: "asking" | "queued" | "thinking";
+  /** Characters of reasoning so far. The text itself is never passed on: it is not meant for people. */
+  chars: number;
+  /** Which of the request's model answers is awaited: 1 is the first. */
+  answer: number;
+  /** The last answer came back empty (it thought until it ran out of room), so the model was asked again. */
+  again: boolean;
+}
+
+/** Reasoning arrives a few characters at a time; the panel needs to hear of it now and then. */
+const THINKING_STEP = 400;
+
 export interface AgentEvents {
   onStep?(step: Step): void;
+  /** The model is being waited for; null as soon as it writes words, writes a tool call or has answered. */
+  onWait?(wait: WaitSignal | null): void;
   /** The model's words so far in this turn (streamed where the host streams). */
   onText?(text: string): void;
   /** A tool call the model is still writing (its step's title, characters so far); null once it has arrived. */
   onDraft?(draft: { title: string; chars: number } | null): void;
+  /** A rebuild waits for the connection to come back (patient.ts); false once it goes on. */
+  onOffline?(gone: boolean): void;
 }
 
 export interface AgentOutcome {
@@ -72,6 +98,11 @@ export interface AgentOutcome {
   steps: Step[];
   /** What was committed; null when nothing changed. */
   changes: ChangeSummary | null;
+  /**
+   * All that was committed is lines without a shape. They are kept because a limit stopped the request there, and one
+   * that goes on would pay for them again; to the person nothing is made yet, so its coins come back (delivered.ts).
+   */
+  outline?: true;
   /** Set when the request was rolled back: why. */
   rolledBack?: string;
   /** The model asked the user to confirm a deletion. */
@@ -132,16 +163,21 @@ export function diagnoseNoChange(
  */
 const MAX_EMPTY_REPLIES = 2;
 
+/** The provider cut the answer off at its output limit. A reasoning model's thinking counts against it. */
+const OUT_OF_ROOM = /length|max_tokens/i;
+
 /** Why an empty answer was empty, when the provider's finish reason says more than "it ended". */
 function emptyCause(finish: string): string | null {
   if (/malformed|function_call_filter|unexpected_tool/i.test(finish)) return "its tool call was malformed";
-  if (/length|max_tokens/i.test(finish)) return "it ran out of room for its answer";
+  if (OUT_OF_ROOM.test(finish)) return "it ran out of room for its answer";
   if (/content_filter|safety|recitation|refusal/i.test(finish)) return "the provider filtered its answer";
   return null;
 }
 
 /** What the model is told after an empty answer. It may have had nothing to change, so answering in words is as good. */
 function carryOn(finish: string): string {
+  // Told only to continue, a model that thought until the room ran out thinks as long again.
+  if (OUT_OF_ROOM.test(finish)) return "You ran out of room while still planning, so nothing reached the user. Do not plan further: take the simplest sensible design and send its tool calls now, or answer in words if nothing should change.";
   const cause = emptyCause(finish);
   return `Your last reply was empty${cause ? ` (${cause})` : ""}: no text and no tool call reached the user. Continue the request from here: call the next tool with valid arguments, or, if nothing should change or you are missing something, say so in words.`;
 }
@@ -193,7 +229,7 @@ export function stepTitle(tool: string): string {
   return tool.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
-function contextMessage(tx: AgentTransaction, prompt: string): string {
+function contextMessage(tx: AgentTransaction, prompt: string, everyday = false): string {
   const snap = tx.snapshot();
   let context: Record<string, unknown>;
   try {
@@ -211,6 +247,12 @@ function contextMessage(tx: AgentTransaction, prompt: string): string {
   const nk = tx.kernelReason();
   if (ro) context.read_only = ro;
   if (nk) context.no_kernel = nk;
+  if (everyday) {
+    // The everyday rules say how to work, for the tools it declares; these hints name others.
+    delete context.how_to_edit;
+    delete context.world;
+    if (!snap.ps.features || !Object.keys(snap.ps.features).length) return `${prompt}\n\n<model_context>\nThe design is empty.\n</model_context>`;
+  }
   return `${prompt}\n\n<model_context>\n${JSON.stringify(context)}\n</model_context>`;
 }
 
@@ -243,6 +285,8 @@ function resultText(r: ToolResult): string {
  */
 export interface AgentWorkspace {
   system: string;
+  /** An everyday request (everyday.ts): the small tool set, and little thinking asked for. */
+  everyday?: boolean;
   /** The user's message as the model reads it: their words and the context. */
   context(prompt: string): string;
   /** Optional extra multimodal content parts (e.g. an annotated Canvas PNG snapshot) attached to the user turn. */
@@ -261,12 +305,19 @@ export interface AgentWorkspace {
   rollback(): void;
   /** Optional visual FEA preview card captured during this request. */
   latestFeaCard?(): FeaCardSummary | null;
+  /** It began with nothing and there is still nothing with a shape (a sketch, a variable), though shapes can be built here. */
+  shapeless?(): boolean;
+  /** All it did so far is draw lines that no shape uses yet, in a new design or an old one, though shapes can be built here. */
+  onlyDrew?(): boolean;
 }
 
 export type WorkspaceFactory = (o: { signal?: AbortSignal; allowDestructive: () => boolean; attachments?: readonly ChatAttachment[] }) => AgentWorkspace | Promise<AgentWorkspace>;
 
 /** The Component's workspace: the validated feature tools inside an AgentTransaction. Voice (ai/voice) opens one per spoken request. */
-export async function partStudioWorkspace(host: AgentHost, o: { signal?: AbortSignal; allowDestructive: () => boolean; attachments?: readonly ChatAttachment[] }): Promise<AgentWorkspace> {
+export async function partStudioWorkspace(
+  host: AgentHost,
+  o: { signal?: AbortSignal; allowDestructive: () => boolean; attachments?: readonly ChatAttachment[]; plain?: boolean; /** The request, when it may be an everyday one. */ everydayFor?: { prompt: string; attachments: number } },
+): Promise<AgentWorkspace> {
   // Wait for any rebuild already running, so the baseline statuses are current.
   try {
     await host.waitIdle();
@@ -275,13 +326,24 @@ export async function partStudioWorkspace(host: AgentHost, o: { signal?: AbortSi
   }
   const tx = new AgentTransaction(host, { signal: o.signal, allowDestructive: o.allowDestructive });
   const before = tx.doc();
+  const units = lengthUnitOf(before);
+  const fromNothing = !tx.snapshot().features.length;
+  // Work in another Component is work: only what this tab alone has counts as nothing.
+  const shapeless = () =>
+    fromNothing && !tx.kernelReason() && tx.regen()?.bodies.length === 0
+    && tx.snapshot().features.every(isOutline)
+    && tx.changes.every((c) => (c.op as { tab?: unknown }).tab === tx.originTabId());
+  const everyday = !!o.everydayFor && !tx.readOnlyReason() && !tx.kernelReason() && everydayJob({ ...o.everydayFor, features: tx.snapshot().features, units });
   return {
-    system: systemPrompt({ readOnly: !!tx.readOnlyReason(), noKernel: !!tx.kernelReason(), units: lengthUnitOf(before), language: currentLanguageName() }),
-    context: (prompt) => contextMessage(tx, prompt),
+    system: systemPrompt({ readOnly: !!tx.readOnlyReason(), noKernel: !!tx.kernelReason(), units, language: currentLanguageName(), plain: o.plain, everyday }),
+    everyday,
+    context: (prompt) => contextMessage(tx, prompt, everyday),
     toolset: buildToolset(tx, o.attachments),
     syncExternal: () => tx.syncExternal(),
     rollback: () => tx.rollback(),
     latestFeaCard: () => tx.latestFeaCard,
+    shapeless,
+    onlyDrew: () => shapeless() || (!tx.kernelReason() && onlyDraws(tx.changes.map((c) => c.op))),
     commit: () => {
       const staged = tx.changes;
       if (!staged.length) {
@@ -317,32 +379,83 @@ export interface RunOptions {
   chatAttachments?: readonly ChatAttachment[];
   /** Declare every tool in full (comparisons and evals); otherwise the common ones and the rest through tool_schema / use_tool. */
   allTools?: boolean;
+  /**
+   * The reader has never used CAD (a phone's simple view): short replies in everyday words and centimetres, in the
+   * language they wrote in (plain.ts). A new or small Component then also gets the everyday tool set.
+   */
+  plain?: boolean;
+  /** Whether a small Component request may use the everyday tool set (everyday.ts); `plain` decides when left out. For evals. */
+  everyday?: boolean;
+  /** The id its steps go by, when its first one was sent before this run began (early.ts); a new one otherwise. */
+  requestId?: string;
 }
 
-export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
-  const limits = { ...DEFAULT_LIMITS, ...o.limits };
+/** A request ready to be asked: what it works on, the tools it declares and the messages of its first step. */
+export interface OpenedRun {
+  ws: AgentWorkspace;
+  tiers: AgentTiers;
+  messages: LlmMessage[];
+  /** An everyday thing needs no long plan. */
+  light: boolean;
+}
+
+/** Everything before the first question to the model. early.ts asks it ahead of the design's screen, so both say the same. */
+export async function openRun(o: Omit<RunOptions, "model" | "events" | "limits">): Promise<OpenedRun> {
   const allow = allowsDestructive(o.prompt);
   const opts = { signal: o.signal, allowDestructive: () => allow, attachments: o.chatAttachments };
-  const ws = o.workspace ? await o.workspace(opts) : await partStudioWorkspace(o.host!, opts);
+  const mayBeEveryday = (o.everyday ?? o.plain) && !o.allTools;
+  const files = (o.attachments?.length ?? 0) + (o.chatAttachments?.length ?? 0);
+  const ws = o.workspace
+    ? await o.workspace(opts)
+    : await partStudioWorkspace(o.host!, { ...opts, plain: o.plain, ...(mayBeEveryday ? { everydayFor: { prompt: o.prompt, attachments: files } } : {}) });
+  const userText = o.plain ? `${ws.context(o.prompt)}\n\n${PLAIN_REMINDER}` : ws.context(o.prompt);
+  const ctxParts = (await ws.contextParts?.(o.prompt)) ?? [];
+  const allParts = [...ctxParts, ...(o.attachments ?? [])];
+  // The common tools in full and the rest listed by name: every step resends the declared list.
+  const tiers = tierAgentTools(ws.toolset.functions, { full: o.allTools, core: ws.coreTools, everyday: ws.everyday });
+  const messages: LlmMessage[] = [
+    { role: "system", content: [ws.system, tiers.catalogue, o.plain ? plainRules(currentLanguageName()) : ""].filter(Boolean).join("\n\n") },
+    ...o.history.map((m) => ({ role: m.role, content: m.content })),
+    { role: "user", content: allParts.length ? [{ type: "text", text: userText }, ...allParts] : userText },
+  ];
+  return { ws, tiers, messages, light: !!ws.everyday };
+}
+
+/** Lets the page draw, and hear a finger, between two pieces of work. Not by a timer: those wait a second in a tab out of sight. */
+const breathe = (): Promise<void> =>
+  new Promise((go) => {
+    const c = new MessageChannel();
+    c.port1.onmessage = () => {
+      c.port1.close();
+      go();
+    };
+    c.port2.postMessage(0);
+  });
+
+export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
+  const outcome = await run(o);
+  // The design is drawn before the chat says it is there: on a cheap phone each is work enough for one go.
+  if (o.plain) await breathe();
+  return outcome;
+}
+
+async function run(o: RunOptions): Promise<AgentOutcome> {
+  const limits = { ...DEFAULT_LIMITS, ...o.limits };
+  const opened = await openRun(o);
+  if (o.plain) await breathe();
+  const { ws, tiers, messages } = opened;
+  // Someone who gave millimetres or inches, now or earlier in the chat, is answered in them.
+  const keepUnits = !!o.plain && (usedOwnUnit(ownWords(o.prompt)) || o.history.some((m) => m.role === "user" && usedOwnUnit(ownWords(textOf(m.content)))));
+  const words = (s: string) => (o.plain ? tidyPlain(s, keepUnits) : s);
   const toolset = ws.toolset;
   const titleOf = (name: string) => ws.stepTitle?.(name) ?? stepTitle(name);
   const steps: Step[] = [];
-  const userText = ws.context(o.prompt);
-  const ctxParts = (await ws.contextParts?.(o.prompt)) ?? [];
-  const allParts = [...ctxParts, ...(o.attachments ?? [])];
   // Every step of this message carries it: a guest's limit counts messages, not steps.
-  const requestId = globalThis.crypto?.randomUUID?.() ?? `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-  // The common tools in full and the rest listed by name: every step resends the declared list.
-  const tiers = tierAgentTools(toolset.functions, { full: o.allTools, core: ws.coreTools });
+  const requestId = o.requestId ?? newRequestId();
   const toolsChars = JSON.stringify(tiers.tools).length;
   // Tools whose full parameters the model has already been given in this request.
   const shown = new Set<string>();
   let sentTokens = 0;
-  const messages: LlmMessage[] = [
-    { role: "system", content: tiers.catalogue ? `${ws.system}\n\n${tiers.catalogue}` : ws.system },
-    ...o.history.map((m) => ({ role: m.role, content: m.content })),
-    { role: "user", content: allParts.length ? [{ type: "text", text: userText }, ...allParts] : userText },
-  ];
   // This request's own message: trimming never touches it or the system prompt.
   let mine = messages.length - 1;
   let failures = 0;
@@ -350,9 +463,22 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
   let needsConfirmation = false;
   let empties = 0;
   let n = 0;
+  // One that keeps failing does need a plan, so it gets the host's own effort back.
+  let light = opened.light;
 
-  const finish = (reply: string, rollback?: string): AgentOutcome => {
+  const edited = () => steps.some((s) => s.mutates && s.status === "ok");
+  /**
+   * Lines and no shape. To someone who draws in CAD a sketch is work; on the simple view it is a flat outline that
+   * cannot be saved, printed or even named, so there it counts as nothing made and is taken away again.
+   */
+  const onlyLines = () => !!o.plain && edited() && !!ws.shapeless?.();
+  const finish = (reply: string, rollback?: string, keepLines = false): AgentOutcome => {
     const fea = ws.latestFeaCard?.() ?? undefined;
+    if (rollback === undefined && !keepLines && onlyLines()) {
+      ws.rollback();
+      // A question may come first: it is asked, and nothing has failed.
+      return { reply, steps, changes: null, ...(/[?？؟]/.test(reply) ? {} : { rolledBack: "Nothing with a shape was made." }) };
+    }
     if (rollback !== undefined) {
       ws.rollback();
       return { reply, steps, changes: null, rolledBack: rollback, ...(fea ? { fea } : {}) };
@@ -365,7 +491,7 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
   };
 
   // Whether finished work is staged: worth keeping when the request stops early.
-  const worked = () => steps.some((s) => s.mutates && s.status === "ok");
+  const worked = () => edited() && !onlyLines();
   const keep = (why: string): AgentOutcome => {
     const out = finish(why);
     return out.changes ? { ...out, stoppedByLimit: true } : out;
@@ -395,35 +521,71 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
         return { ...finish(`${why} Nothing was changed. Try asking for one part at a time.`, why), noChangeHint: diagnoseNoChange(steps).tip };
       }
       sentTokens += Math.round((messagesSize(messages) + toolsChars) / 4);
-      let cut = "";
-      const msg = await o.model({
+      let ended = "";
+      let waiting = true;
+      let told = 0;
+      const wait = (phase: WaitSignal["phase"], chars: number) => {
+        if (waiting) o.events?.onWait?.({ phase, chars, answer: turn + 1, again: empties > 0 });
+      };
+      const waited = () => {
+        if (waiting) o.events?.onWait?.(null);
+        waiting = false;
+      };
+      let phase = "asking";
+      wait("asking", 0);
+      const ask = () => o.model({
         messages,
         tools: tiers.tools,
         signal: o.signal,
         requestId,
+        ...(light ? { effort: "low" as const } : {}),
         onFinish: (reason) => {
-          cut = reason;
+          ended = reason;
+        },
+        onWait: (w) => {
+          if (w.phase === phase && w.chars < told + THINKING_STEP) return;
+          phase = w.phase;
+          told = w.chars;
+          wait(w.phase, w.chars);
         },
         onText: (d) => {
+          waited();
           text += d;
-          o.events?.onText?.(text);
+          o.events?.onText?.(words(text));
         },
-        onToolDraft: (d) => o.events?.onDraft?.({ title: titleOf(d.name), chars: d.chars }),
+        onToolDraft: (d) => {
+          waited();
+          o.events?.onDraft?.({ title: titleOf(d.name), chars: d.chars });
+        },
       });
+      const msg = await ask().catch((e: unknown) => {
+        // The simple view never speaks of a long chat while there is a way round it: what was said before is left out,
+        // once. The design goes along in this request's own message, so nothing that matters is lost.
+        if (!o.plain || limitOf(e)?.kind !== "too_long") throw e;
+        const before = messages.slice(1, mine);
+        const kept = lastExchange(before);
+        if (messagesSize(kept) >= messagesSize(before)) throw e;
+        messages.splice(1, before.length, ...kept);
+        mine = 1 + kept.length;
+        return ask();
+      });
+      waited();
       o.events?.onDraft?.(null);
       messages.push(msg);
       const calls = msg.tool_calls ?? [];
       const said = textOf(msg.content);
       if (!calls.length) {
-        const finalText = (said || text).trim();
-        const cause = emptyCause(cut);
+        const finalText = words((said || text).trim());
+        const cause = emptyCause(ended);
         // Silence after finished work means "done", unless the provider says the answer was cut off.
         if (!finalText && (!worked() || cause)) {
           if (empties < MAX_EMPTY_REPLIES) {
             empties++;
+            // It thought until the room ran out: the same effort would end the same way.
+            if (OUT_OF_ROOM.test(ended)) light = true;
             // The empty message itself is dropped: some providers refuse one in the history.
             messages.pop();
-            messages.push({ role: "user", content: carryOn(cut) });
+            messages.push({ role: "user", content: carryOn(ended) });
             continue;
           }
           const why = `The model stopped without an answer${cause ? `: ${cause}` : ""}.`;
@@ -435,13 +597,16 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
         }
         if (worked()) return finish(finalText || "Done.");
         const diag = diagnoseNoChange(steps);
-        if (steps.some((s) => s.status === "error")) {
+        // On the simple view an answer is an answer, even if a look at the design missed once on the way to it.
+        if (steps.some((s) => s.status === "error" && (s.mutates || !o.plain))) {
           return { ...finish(finalText), noChangeHint: diag.tip };
         }
         return finish(finalText);
       }
       empties = 0;
-      if (said.trim()) o.events?.onText?.(said.trim());
+      if (said.trim()) o.events?.onText?.(words(said.trim()));
+      // Calls sent together build on each other, so when one fails the rest usually do: that is one failed attempt.
+      let failedHere = false;
       for (const call of calls) {
         if (o.signal?.aborted) throw new DOMException("Aborted", "AbortError");
         const asked = call.function?.name ?? "";
@@ -459,9 +624,10 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
         // Someone else may have edited the document since the last call: carry on top of it, or stop.
         const sync = await ws.syncExternal();
         if (sync.conflict) return finish(sync.conflict, sync.conflict);
-        const step: Step = { id: `s${++n}`, tool: name, title: titleOf(name), status: "running", mutates: toolset.isMutating(name) };
+        const step: Step = { id: `s${++n}`, tool: name, title: titleOf(name), status: "running", mutates: toolset.isMutating(name), gives: gives(name, d.args) };
         steps.push(step);
         o.events?.onStep?.({ ...step });
+        if (o.plain) await breathe();
         const result = withSchemaOnMisfit(tiers, name, await toolset.run(name, d.args), shown);
         if (sync.note) result.document_changed = sync.note;
         if (o.signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -471,12 +637,18 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
         messages.push({ role: "tool", tool_call_id: call.id, content: resultContent(result) });
         if (result.needs_confirmation) needsConfirmation = true;
         if (!result.ok && step.mutates && !result.needs_confirmation) {
-          failures++;
-          lastError = step.detail ?? "";
+          if (!failedHere) {
+            failures++;
+            // The first failure is the cause; the ones after it only say what is missing because of it.
+            lastError = step.detail ?? "";
+          }
+          failedHere = true;
         } else if (result.ok && step.mutates) {
           failures = 0;
+          failedHere = false;
         }
       }
+      if (failures >= 2) light = false;
       if (failures >= limits.maxFailures) {
         // Failed attempts are never staged, so what is staged is the work that succeeded:
         // keep it and let the user carry on, rather than lose everything to one stuck step.
@@ -496,13 +668,16 @@ export async function runAgent(o: RunOptions): Promise<AgentOutcome> {
       for (const s of steps) if (s.status === "running") s.status = "error";
       return { reply: "", steps, changes: null, stopped: true, rolledBack: "Stopped. Nothing was changed." };
     }
+    // A limit is no failure: the request goes on from here once there are coins for it, so all it built is kept, lines
+    // too. Without them each part began again, and a long job used coin after coin and was never there.
+    const limit = edited() ? limitOf(e) : null;
+    if (limit) {
+      const outline = !!o.plain && !!ws.onlyDrew?.();
+      const out = finish("", undefined, true);
+      return { ...out, limit, ...(outline && out.changes ? { outline } : {}) };
+    }
     // The model or the network failed mid-request: keep what was already built.
     if (worked()) {
-      const limit = limitOf(e);
-      if (limit) {
-        const out = finish("");
-        return { ...out, limit };
-      }
       const reason = e instanceof Error && e.message ? e.message : String(e);
       return keep(`The assistant stopped with an error: ${reason}\n\nThe work so far is kept as one step — press Continue to carry on from here.`);
     }

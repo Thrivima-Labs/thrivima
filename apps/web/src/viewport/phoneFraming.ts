@@ -7,7 +7,8 @@
  * - the chat's cover (ai/phoneChat.ts) becomes a bottom or right inset;
  * - the corner furniture (triad, status chip) is lifted clear of the cover;
  * - an Assistant run fits the view at its first body and at its end, unless
- *   the person moved the camera meanwhile.
+ *   the person moved the camera meanwhile;
+ * - the simple view offers "See all of it" only once the design has strayed.
  */
 
 export interface Box {
@@ -93,6 +94,34 @@ export function coverLift(canvas: Box, cover: Box | null, from: number, to: numb
   if (!c || c.right <= canvas.left + from || c.left >= canvas.left + to) return 0;
   if (c.bottom - c.top > 0.8 * (canvas.bottom - canvas.top)) return 0;
   return px(canvas.bottom - c.top);
+}
+
+/** The part of the canvas the chat leaves free. */
+export function freeRoom(canvas: Box, cover: Box | null): Box {
+  const i = coverInsets(canvas, cover, 0) ?? NONE;
+  return { left: canvas.left + i.left, top: canvas.top + i.top, right: canvas.right - i.right, bottom: canvas.bottom - i.bottom };
+}
+
+/**
+ * Whether the design has got away from the person: part of it is out of the free room, or it is smaller than a third
+ * of the room's width. `slack` px over the edge do not count: the box is drawn round the design, and stands wider.
+ */
+export function strayed(design: Box, room: Box, slack = 16): boolean {
+  if (design.left < room.left - slack || design.right > room.right + slack || design.top < room.top - slack || design.bottom > room.bottom + slack) return true;
+  return Math.max(design.right - design.left, design.bottom - design.top) < (room.right - room.left) / 3;
+}
+
+/** The width the three origin planes take from the opening direction (60 mm squares, seen from a corner), with air at the sides. */
+const PLANES_WIDE_MM = 94;
+/** How much of the canvas's height the opening camera shows, mm (navigation.ts EMPTY_VIEW_HEIGHT_MM). */
+const OPENING_TALL_MM = 100;
+
+/**
+ * How many times farther back an empty part opens in a canvas `w` × `h` px. The opening distance is made for a wide
+ * canvas; in a phone's narrow one the planes ran off both sides, and their names stood under the buttons.
+ */
+export function openingRoom(w: number, h: number): number {
+  return w < 1 || h < 1 ? 1 : Math.max(1, (PLANES_WIDE_MM * h) / (OPENING_TALL_MM * w));
 }
 
 /** A camera as Viewport's getCamera() gives it: target x, y, z, radius, theta, phi. */

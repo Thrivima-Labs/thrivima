@@ -173,7 +173,7 @@ const part: Record<string, string> = {
   "Selection quick actions": "തിരഞ്ഞെടുപ്പിനുള്ള ദ്രുത പ്രവർത്തനങ്ങൾ",
   "Selects its parts": "ഇതിന്റെ പാർട്ടുകൾ തിരഞ്ഞെടുക്കുന്നു",
   "Self-tapping screw: 2.5 mm for M3": "സെൽഫ്-ടാപ്പിംഗ് സ്ക്രൂ: M3-ന് 2.5 mm",
-  "Send": "അയയ്ക്കുക",
+  "Send": "അയക്കുക",
   "Send a copy of this document": "ഈ ഡോക്യുമെന്റിന്റെ ഒരു കോപ്പി അയയ്ക്കുക",
   "Send events from this organisation's documents to your own systems: a signed JSON POST when a version is saved, a release or review changes, or someone comments.": "ഈ ഓർഗനൈസേഷന്റെ ഡോക്യുമെന്റുകളിൽ നിന്നുള്ള ഇവന്റുകൾ നിങ്ങളുടെ സ്വന്തം സിസ്റ്റങ്ങളിലേക്ക് അയയ്ക്കുക: ഒരു വേർഷൻ സേവ് ചെയ്യുമ്പോഴോ, ഒരു റിലീസോ റിവ്യൂവോ മാറുമ്പോഴോ, ആരെങ്കിലും കമന്റ് ചെയ്യുമ്പോഴോ സൈൻ ചെയ്ത ഒരു JSON POST.",
   "Send feedback": "ഫീഡ്‌ബാക്ക് അയയ്ക്കുക",

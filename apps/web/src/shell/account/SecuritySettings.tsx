@@ -11,7 +11,7 @@ import { KeyRound, ShieldCheck, ShieldOff } from "lucide-react";
 import { type Ref, useCallback, useEffect, useState } from "react";
 import { api } from "../../api/http";
 import { PageHead } from "../../collab/admin/parts";
-import { Badge, friendlyError, Skeleton } from "../../ui";
+import { Badge, friendlyError, Skeleton, usePhone } from "../../ui";
 import { TwoFactorManage } from "./TotpSetup";
 import { type RecoveryCodesResponse, type TotpEnrollment, type TwoFactorStatus } from "./twoFactor";
 import "./twoFactor.css";
@@ -31,6 +31,7 @@ function formatAccountError(err: unknown): { field: "password" | "code" | null; 
 }
 
 export function SecuritySettings({ headRef, email }: { headRef: Ref<HTMLHeadingElement>; email: string }) {
+  const phone = usePhone();
   const [status, setStatus] = useState<TwoFactorStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -49,7 +50,7 @@ export function SecuritySettings({ headRef, email }: { headRef: Ref<HTMLHeadingE
 
   return (
     <>
-      <PageHead ref={headRef} title={phrase("Sign-in security")} description="Protect your password sign-in with a second step: a code from an authenticator app on your phone. API tokens and single sign-on are not affected." />
+      <PageHead ref={headRef} title={phrase("Sign-in security")} description={phone ? "Ask for a code from an app on your phone too. Then nobody can sign in with your password alone." : "Protect your password sign-in with a second step: a code from an authenticator app on your phone. API tokens and single sign-on are not affected."} />
       {error && (
         <p className="co-error" role="alert">
           {error}

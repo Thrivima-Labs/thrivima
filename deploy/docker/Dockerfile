@@ -15,13 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
  && cargo install wasm-bindgen-cli --version 0.2.130 --locked
 WORKDIR /src
 COPY . .
-RUN pnpm install --frozen-lockfile
-# The workspace pins the x64 binary. Make the matching optional binary explicit on ARM64.
-RUN if [ "$(dpkg --print-architecture)" = arm64 ]; then \
-      pnpm add -Dw --ignore-scripts @wasm-opt/linux-arm64@2.0.1 \
-      && node_modules/.bin/wasm-opt --version; \
-    fi
-RUN node tools/build-wasm.mjs && cd apps/web && npx vite build
+RUN pnpm install --frozen-lockfile && node tools/build-wasm.mjs && cd apps/web && npx vite build
 # The MCP sidecar behind /api/mcp (R7-H, docs/adr/0011): the published @graphicad/mcp package, installed from
 # its own tarball with its one npm dependency, so the image needs no network at run time.
 RUN node packages/mcp/scripts/build.mjs && cd packages/mcp/dist && npm pack --pack-destination /tmp \

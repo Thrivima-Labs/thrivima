@@ -37,7 +37,7 @@ import {
   RIB,
   SHAFT_HEIGHT,
 } from "../bracket";
-import { at, SLOT_KG } from "../story";
+import { at, SLOT_KG } from "../storyData";
 import { Annotations, clamp01, type Cue, Dim, edges, Label, lerp, makeMaterials, moment, resetFrame, setOpacity, smooth, span, inkNow, useBuilt, useLabelPortal, v2, type V3, merge } from "./kit";
 import { sceneColor } from "../palette";
 

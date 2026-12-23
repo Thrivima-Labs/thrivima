@@ -147,6 +147,26 @@
       "use": "Error text and indicators"
     },
     {
+      "fg": "--coin",
+      "bg": [
+        "--bg-app",
+        "--bg-panel",
+        "--bg-raised",
+        "--bg-hover",
+        "--bg-active"
+      ],
+      "kind": "text",
+      "use": "The coin picture beside a number of coins"
+    },
+    {
+      "fg": "--coin-mark",
+      "bg": [
+        "--coin-face"
+      ],
+      "kind": "control",
+      "use": "The ring and star on the coin's face"
+    },
+    {
       "fg": "--merged",
       "bg": [
         "--bg-app",
@@ -392,6 +412,90 @@
       ],
       "kind": "control",
       "use": "The bar on a selected row: selection amber, the colour a selected face wears on the model"
+    },
+    {
+      "fg": "--site-light-text",
+      "bg": [
+        "--site-light-stage",
+        "--site-light-panel",
+        "--site-light-raised",
+        "--site-light-hover",
+        "--site-light-code",
+        "--site-light-active"
+      ],
+      "kind": "text",
+      "use": "Docs and blog, light theme: body text"
+    },
+    {
+      "fg": "--site-light-text-secondary",
+      "bg": [
+        "--site-light-stage",
+        "--site-light-panel",
+        "--site-light-raised",
+        "--site-light-hover",
+        "--site-light-code"
+      ],
+      "kind": "text",
+      "use": "Docs and blog, light theme: labels and meta"
+    },
+    {
+      "fg": "--site-light-text-tertiary",
+      "bg": [
+        "--site-light-stage",
+        "--site-light-panel",
+        "--site-light-raised",
+        "--site-light-hover"
+      ],
+      "kind": "text",
+      "use": "Docs and blog, light theme: hints"
+    },
+    {
+      "fg": "--site-light-accent-text",
+      "bg": [
+        "--site-light-stage",
+        "--site-light-panel",
+        "--site-light-raised",
+        "--site-light-hover",
+        "--site-light-code"
+      ],
+      "kind": "text",
+      "use": "Docs and blog, light theme: links"
+    },
+    {
+      "fg": "--site-light-success",
+      "bg": [
+        "--site-light-success-soft",
+        "--site-light-panel"
+      ],
+      "kind": "text",
+      "use": "Docs and blog, light theme: tip callouts"
+    },
+    {
+      "fg": "--site-light-warning",
+      "bg": [
+        "--site-light-warning-soft",
+        "--site-light-panel"
+      ],
+      "kind": "text",
+      "use": "Docs and blog, light theme: warning callouts"
+    },
+    {
+      "fg": "--site-light-control",
+      "bg": [
+        "--site-light-stage",
+        "--site-light-panel"
+      ],
+      "kind": "control",
+      "use": "Docs and blog, light theme: control outlines"
+    },
+    {
+      "fg": "--auth-accent-solid",
+      "bg": [
+        "--site-light-stage",
+        "--site-light-panel"
+      ],
+      "kind": "focus",
+      "use": "Docs and blog, light theme: focus ring"
     }
   ]
 }

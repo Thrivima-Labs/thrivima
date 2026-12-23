@@ -28,7 +28,7 @@
 @media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
   /* Shift below .sk-chip and the top-corner pills on phones so top-center chrome never overlaps. */
   .sk-tool-options {
-    top: calc(var(--sp-2) * 2 + 44px);
+    top: calc(var(--sp-2) * 3 + 44px + 28px);
     max-width: calc(100% - 2 * var(--sp-2));
     flex-wrap: wrap;
     justify-content: center;

@@ -10,7 +10,7 @@ import { LESSON_INDEX } from "../../learn/lessons/index";
 import type { FirstRunChoice } from "../../learn/firstRun";
 import { attachLesson } from "../../learn/lessonRun";
 import { markOnboardingSeen, Onboarding, onboardingSeen } from "../../learn/Onboarding";
-import { friendlyError, toast } from "../../ui";
+import { friendlyError, toast, usePhone } from "../../ui";
 import { startLesson } from "../lessons";
 import type { AppPrefs } from "../prefs";
 import type { HomeSource } from "./types";
@@ -21,7 +21,9 @@ const SAMPLE_TOUR = "customizer";
 
 /** The welcome dialog and the function that shows it again. */
 export function useFirstRun(source: HomeSource, go: (path: string) => void, prefs: AppPrefs) {
-  const [open, setOpen] = useState(() => !onboardingSeen());
+  const phone = usePhone();
+  // Not by itself on a phone: it asks which CAD program someone comes from and teaches keyboard shortcuts. Help still opens it.
+  const [open, setOpen] = useState(() => !phone && !onboardingSeen());
   const [busy, setBusy] = useState(false);
   const comingFrom = useComingFrom(prefs);
 

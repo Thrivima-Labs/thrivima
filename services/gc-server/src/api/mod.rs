@@ -7,6 +7,7 @@ pub mod ai_anthropic;
 pub mod ai_attach;
 mod ai_chats;
 pub mod ai_keys;
+pub mod ai_thinking;
 // R7-F: analysis and 3D PMI.
 mod analysis;
 mod archive;
@@ -17,7 +18,7 @@ mod comments;
 mod derived;
 // R7-I: design for manufacturing.
 mod dfm;
-mod documents;
+pub mod documents;
 mod dxf;
 mod electronics;
 // Generative design studies (gc-gen).
@@ -31,7 +32,7 @@ mod links;
 mod notifications;
 pub mod orgs;
 mod projects;
-mod public;
+pub mod public;
 mod releases;
 mod reviews;
 // Physics simulation (MuJoCo Live bundle hosting).

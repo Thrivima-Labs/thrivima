@@ -87,10 +87,10 @@ export function ToastView({ record, onDismiss }: { record: ToastRecord; onDismis
 /** A toast region; the gallery renders one inline with `className` and no hotkey. */
 export function ToastRegion({ children, className = "ui-toast-viewport", hotkey }: { children?: ReactNode; className?: string; hotkey?: string[] }) {
   return (
-    <ToastPrimitive.Provider label="Notification" swipeDirection="right" duration={TOAST_DURATION}>
+    <ToastPrimitive.Provider label={phrase("Notification")} swipeDirection="right" duration={TOAST_DURATION}>
       {children}
       {/* "Notifications" is the collaboration inbox's name; this region holds transient messages. */}
-      <ToastPrimitive.Viewport className={className} label="Messages ({hotkey})" hotkey={hotkey} />
+      <ToastPrimitive.Viewport className={className} label={phrase("Messages ({hotkey})")} hotkey={hotkey} />
     </ToastPrimitive.Provider>
   );
 }

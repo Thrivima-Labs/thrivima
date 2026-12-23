@@ -103,6 +103,7 @@ export function renameLocalDoc(session: DocSession, name: string) {
 
 /** Removes a document; the returned function puts it back exactly (the dashboard's Undo). */
 export function deleteLocalDoc(id: string): () => void {
+  onlyNow.delete(id);
   const meta = listLocalDocs().find((d) => d.id === id);
   let stored: string | null = null;
   let thumb = () => {};
@@ -152,12 +153,15 @@ export function newSingleTabDocument(name: string, kind: "part_studio" | "scad")
   return { id: newLocalId(), name, units: "mm", tabs: { [tab.id]: tab } };
 }
 
+/** New documents that did not fit in this browser: they open, but only until the page closes (saveNotices.ts says so). */
+const onlyNow = new Map<string, Document>();
+
 /** Stores a new document and lists it; returns its id. */
 export function saveNewLocalDoc(d: Document): string {
   try {
     localStorage.setItem(docKey(d.id), JSON.stringify({ doc: d, records: [] }));
   } catch {
-    /* storage full: the document opens, but only for this visit */
+    onlyNow.set(d.id, d);
   }
   touchLocalDoc({ id: d.id, name: d.name, updated: Date.now() });
   return d.id;
@@ -166,14 +170,13 @@ export function saveNewLocalDoc(d: Document): string {
 export function loadLocalDocument(id: string): Document | null {
   try {
     const raw = localStorage.getItem(docKey(id));
-    return raw ? (JSON.parse(raw).doc as Document) : null;
+    return raw ? (JSON.parse(raw).doc as Document) : (onlyNow.get(id) ?? null);
   } catch {
     return null;
   }
 }
 
 /** Tab kinds in the document, in tab order, each kind once (the card's kind chip). */
-export function localDocKinds(id: string): string[] {
-  const doc = loadLocalDocument(id);
+export function localDocKinds(id: string, doc = loadLocalDocument(id)): string[] {
   return doc ? [...new Set(orderedTabs(doc).map((t) => t.kind.type))] : [];
 }

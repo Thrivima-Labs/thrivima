@@ -53,7 +53,7 @@ import { assemblyMentions, assemblyRefExists } from "./asmMentions";
 import { useAgentSurfacePanel } from "../../ai/AssistantPanel";
 import { assemblySurface, type AsmSurfaceHost } from "../../ai/agent/assembly/surface";
 import { base64Of } from "../../ai/ads/adStore";
-import { publishVerdictBand, type VerdictCell } from "../../shell/verdictBand";
+import { publishVerdictBand, type VerdictCell } from "../../shell/verdictBandState";
 import { renderShot } from "../../ai/ads/productShot";
 import { VoiceLauncher } from "../../ai/voice/VoiceLauncher";
 import { Part } from "../../ui/icons/cad/core";
@@ -4204,7 +4204,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
       className="dt-assembly"
       toolbar={<Toolbar aria-label={phrase("Assembly tools")} persistKey="assembly" groups={toolbarGroups} />}
       left={
-        <ResizableDock side="left" label="Instances and mates" persistKey="assembly.left" collapsible defaultWidth={288} minWidth={220}>
+        <ResizableDock side="left" label="Instances and mates" phoneLabel="Parts" persistKey="assembly.left" collapsible defaultWidth={288} minWidth={220}>
           <DockSplit persistKey="assembly.split" label="Resize the Instances and Mates sections" top={
             <Panel title={phrase("Instances")} count={instances.length} className="dt-instances" grow
               actions={groups.length ? (

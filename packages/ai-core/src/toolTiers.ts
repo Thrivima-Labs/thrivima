@@ -75,8 +75,9 @@ const kindOf = (n: Node) => {
  * create_sketch as Talk declares it: the everyday shapes and operations, no constraints. A strict subset
  * of the real schema, so every call it allows is a valid call; for anything else the description sends
  * the model to tool_schema, which gives the full declaration, and use_tool, which runs the same tool.
+ * `also`: more shapes a surface wants declared.
  */
-export function everydaySketch<D extends Decl>(d: D): D {
+export function everydaySketch<D extends Decl>(d: D, also: readonly string[] = []): D {
   const parameters = structuredClone(d.parameters) as Node | undefined;
   const props = parameters?.properties;
   if (!parameters || !props) return d;
@@ -84,7 +85,7 @@ export function everydaySketch<D extends Decl>(d: D): D {
     const items = list?.items;
     if (items?.anyOf) items.anyOf = items.anyOf.filter((v) => names.has(kindOf(v) ?? ""));
   };
-  keep(props.entities, SKETCH_SHAPES);
+  keep(props.entities, new Set([...SKETCH_SHAPES, ...also]));
   keep(props.operations, SKETCH_OPERATIONS);
   delete props.constraints;
   if (parameters.required) parameters.required = parameters.required.filter((r) => r !== "constraints");

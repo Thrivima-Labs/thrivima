@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardInsets, coverInsets, coverLift, createRunFit, mergeInsets, sameCamera } from "./phoneFraming";
+import { cardInsets, coverInsets, coverLift, createRunFit, freeRoom, mergeInsets, sameCamera, strayed, openingRoom } from "./phoneFraming";
 
 // A 390 px phone: the canvas runs from under the 52 px header to the chat bar.
 const canvas = { left: 0, top: 52, right: 390, bottom: 608 };
@@ -70,6 +70,31 @@ describe("coverLift", () => {
     expect(coverLift(canvas, { left: 200, top: 560, right: 390, bottom: 608 }, 0, 80)).toBe(0);
     expect(coverLift(canvas, { left: 0, top: 60, right: 390, bottom: 608 }, 0, 80)).toBe(0);
     expect(coverLift(canvas, null, 0, 80)).toBe(0);
+  });
+});
+
+describe("strayed", () => {
+  const canvas = { left: 0, top: 52, right: 390, bottom: 776 };
+  const card = { left: 16, top: 626, right: 390, bottom: 844 };
+  const room = freeRoom(canvas, card);
+  const at = (x: number, y: number, w: number, h: number) => ({ left: x, top: y, right: x + w, bottom: y + h });
+
+  it("knows the room the chat leaves: above its cards, or beside them on a phone on its side", () => {
+    expect(room).toEqual({ left: 0, top: 52, right: 390, bottom: 626 });
+    expect(freeRoom(canvas, null)).toEqual(canvas);
+    expect(freeRoom({ left: 0, top: 44, right: 844, bottom: 390 }, { left: 468, top: 212, right: 844, bottom: 390 }).right).toBe(468);
+  });
+
+  it("is no more than a design out of the room, or too small to see", () => {
+    expect(strayed(at(32, 232, 330, 260), room)).toBe(false);
+    // A few px over the edge: the box round a design stands wider than the design.
+    expect(strayed(at(-10, 232, 400, 260), room)).toBe(false);
+    expect(strayed(at(-60, 232, 330, 260), room)).toBe(true);
+    // Behind the card.
+    expect(strayed(at(32, 420, 330, 260), room)).toBe(true);
+    expect(strayed(at(150, 300, 90, 60), room)).toBe(true);
+    // A pen is thin, and fills the room all the same.
+    expect(strayed(at(170, 100, 50, 480), room)).toBe(false);
   });
 });
 
@@ -162,5 +187,13 @@ describe("createRunFit", () => {
   it("compares cameras with a tolerance for rounding", () => {
     expect(sameCamera(cam, cam.map((v) => v + 1e-9))).toBe(true);
     expect(sameCamera(cam, moved)).toBe(false);
+  });
+});
+
+describe("openingRoom", () => {
+  it("opens an empty part far enough back for its planes to fit a narrow canvas, and leaves a wide one alone", () => {
+    expect(openingRoom(390, 728)).toBeCloseTo(1.755, 2);
+    expect(openingRoom(844, 346)).toBe(1);
+    expect(openingRoom(0, 0)).toBe(1);
   });
 });

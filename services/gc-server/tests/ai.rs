@@ -539,3 +539,116 @@ async fn a_native_stream_cut_short_ends_with_an_error_event() {
         "{text}"
     );
 }
+
+fn plain_answer() -> Value {
+    json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": "Hi." }, "finish_reason": "stop" }] })
+}
+
+#[tokio::test]
+async fn effort_reaches_an_openai_compatible_host_and_an_unknown_word_does_not() {
+    let (base, seen) = mock_host("/v1/chat/completions", |_, _| {
+        json_body(200, plain_answer())
+    })
+    .await;
+    let s = TestServer::start().await;
+    let ada = s.register("Ada", "ada@example.com").await;
+    for effort in ["low", "none", "turbo"] {
+        ada.ok_post(
+            "/api/ai/chat",
+            json!({ "base_url": base, "api_key": "k", "model": "m", "effort": effort,
+                "messages": [{ "role": "user", "content": "hi" }] }),
+        )
+        .await;
+    }
+    let seen = seen.lock().unwrap();
+    let sent: Vec<&Value> = seen.iter().map(|(_, b)| &b["reasoning_effort"]).collect();
+    assert_eq!(sent, [&json!("low"), &json!("none"), &Value::Null]);
+}
+
+#[tokio::test]
+async fn a_host_that_refuses_effort_is_asked_once_more_without_it_and_then_left_alone() {
+    let (base, seen) = mock_host("/v1/chat/completions", |_, body| {
+        if body.get("reasoning_effort").is_some() {
+            return json_body(
+                400,
+                json!({ "error": { "message": "Unrecognized request argument supplied: reasoning_effort" } }),
+            );
+        }
+        // An old host, too: it takes no stream_options either.
+        if body.get("stream_options").is_some() {
+            return json_body(400, json!({ "error": { "message": "unknown field stream_options" } }));
+        }
+        json_body(200, plain_answer())
+    })
+    .await;
+    let s = TestServer::start().await;
+    let ada = s.register("Ada", "ada@example.com").await;
+    let ask = |effort: &str| {
+        json!({ "base_url": base, "api_key": "k", "model": "gpt-4o-mini", "stream": true, "effort": effort,
+            "messages": [{ "role": "user", "content": "hi" }] })
+    };
+    let v = ada.ok_post("/api/ai/chat", ask("low")).await;
+    assert_eq!(v["choices"][0]["message"]["content"], "Hi.");
+    assert_eq!(seen.lock().unwrap().len(), 3, "each refused field once");
+    // Remembered: the next step of the request does not pay for it again.
+    ada.ok_post("/api/ai/chat", ask("low")).await;
+    let after = seen.lock().unwrap();
+    assert_eq!(after.len(), 5);
+    assert!(after[3].1.get("reasoning_effort").is_none());
+}
+
+#[tokio::test]
+async fn an_error_about_something_else_is_not_hidden_by_the_effort() {
+    let (base, seen) = mock_host("/v1/chat/completions", |_, _| {
+        json_body(400, json!({ "error": { "message": "The `reasoning_content` in the thinking mode must be passed back to the API." } }))
+    })
+    .await;
+    let s = TestServer::start().await;
+    let ada = s.register("Ada", "ada@example.com").await;
+    let (st, v) = ada
+        .post(
+            "/api/ai/chat",
+            json!({ "base_url": base, "api_key": "k", "model": "m", "effort": "low",
+                "messages": [{ "role": "user", "content": "hi" }] }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY);
+    assert!(v["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("reasoning_content"));
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_older_claude_goes_without_effort_and_none_is_low_there() {
+    let (base, seen) = mock_host("/v1/messages", |_, body| {
+        if body["model"] == "claude-old" && body.get("output_config").is_some() {
+            return json_body(400, json!({ "type": "error", "error": { "type": "invalid_request_error", "message": "This model does not support the effort parameter." } }));
+        }
+        json_body(200, json!({ "id": "m", "model": "x", "stop_reason": "end_turn",
+            "content": [{ "type": "text", "text": "Hi." }], "usage": {} }))
+    })
+    .await;
+    let s = TestServer::start().await;
+    let ada = s.register("Ada", "ada@example.com").await;
+    let ask = |model: &str, effort: &str| {
+        json!({ "base_url": base, "api_key": "k", "model": model, "dialect": "anthropic", "effort": effort,
+            "messages": [{ "role": "user", "content": "hi" }] })
+    };
+    for _ in 0..2 {
+        let v = ada.ok_post("/api/ai/chat", ask("claude-old", "low")).await;
+        assert_eq!(v["choices"][0]["message"]["content"], "Hi.");
+    }
+    ada.ok_post("/api/ai/chat", ask("claude-new", "none")).await;
+    ada.ok_post("/api/ai/chat", ask("claude-new", "turbo"))
+        .await;
+    let seen = seen.lock().unwrap();
+    let sent: Vec<&Value> = seen
+        .iter()
+        .map(|(_, b)| &b["output_config"]["effort"])
+        .collect();
+    let low = json!("low");
+    // Refused, again without, remembered; then the new one, asked for none; then a word nobody knows.
+    assert_eq!(sent, [&low, &Value::Null, &Value::Null, &low, &Value::Null]);
+}

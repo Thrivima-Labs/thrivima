@@ -4,6 +4,7 @@
  * only models that have one: a key in this browser, the Gemini key from Talk, a key saved to the account
  * (within the org's host allowlist), or this server's Gemini key.
  */
+import { phrase } from "../i18n";
 import type { AiKeyMeta, AiPolicy } from "./keyVault";
 import type { PlatformModel } from "./platform";
 import { AI_PRESETS, isGemini, isPlatform, needsApiKey, PLATFORM_BASE, presetOf, providerOf, serverLends, type AiSettings } from "./settings";
@@ -206,4 +207,24 @@ export function modelChoices(s: AiSettings, inv: KeyInventory): ModelChoice[] {
     if (c.source !== "missing" && c.source !== "local") out.push(c);
   }
   return out;
+}
+
+/** Whose account a model runs on, for a phone: nobody there has asked about keys. */
+const PHONE_SOURCE: Record<KeySource, string> = {
+  browser: "your account",
+  talk: "your account",
+  account: "your account",
+  server: "included",
+  local: "your own computer",
+  missing: "not set up",
+};
+
+/**
+ * The picker on a phone: what can really be chosen, or null when that is nothing, and the row is left out. A setting
+ * from before the plan had models of its own is not a second choice: its messages go to the plan's model.
+ */
+export function phoneChoices(choices: readonly ModelChoice[]): { id: string; label: string }[] | null {
+  const plan = choices.some((c) => c.id.startsWith("platform:"));
+  const real = choices.filter((c) => c.source !== "missing" && !(plan && c.source === "server" && !c.id.startsWith("platform:")));
+  return real.length > 1 ? real.map((c) => ({ id: c.id, label: `${c.name} (${phrase(PHONE_SOURCE[c.source])})` })) : null;
 }

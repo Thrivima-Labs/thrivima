@@ -96,6 +96,18 @@ async function compute(r: DiffRequest, k: KernelClient): Promise<DiffGeometry> {
   return { before: a.bodies, after: b.bodies, diff, offline: !!(a.offline || b.offline) };
 }
 
+/** The material added and removed between two sets of bodies already loaded, in the shared worker. */
+export async function meshDiffOf(before: RegenBody[], after: RegenBody[]): Promise<MeshDiff> {
+  const k = takeKernel();
+  const solids = (bs: RegenBody[]) => bs.filter((x) => x.kind !== "surface").map((x) => ({ positions: x.positions, indices: x.indices }));
+  try {
+    await k.ready;
+    return await k.meshDiff(solids(before), solids(after));
+  } finally {
+    releaseKernel();
+  }
+}
+
 /** Both states and their difference; a recent identical request answers from memory. */
 export function diffGeometry(r: DiffRequest, k: KernelClient): Promise<DiffGeometry> {
   const key = keyOf(r);

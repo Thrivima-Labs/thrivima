@@ -1,5 +1,5 @@
 import { cloud } from "../../cloud/registry";
-import { phrase, useI18n } from "../../i18n";
+import { phrase, tn, useI18n } from "../../i18n";
 import { FolderOpen, GitBranch, RotateCw, Share2, TriangleAlert } from "lucide-react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, wsUrl } from "../../api/http";
@@ -26,7 +26,7 @@ import { ScadTab } from "../../tabs/ScadTab";
 import { SimTab } from "../../tabs/SimTab";
 import { CanvasTab } from "../../tabs/CanvasTab";
 import { storeImage } from "../../media/images";
-import { Badge, Button, EmptyState, friendlyError, runCommand, toast } from "../../ui";
+import { Badge, Button, EmptyState, friendlyError, runCommand, toast, useSimpleView } from "../../ui";
 import { DocumentShell } from "../DocumentShell";
 import { FollowFrame } from "../FollowFrame";
 import { fallbackExports, type ServerExportFormat } from "../ExportMenu";
@@ -181,15 +181,18 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
   const canEdit = roleCanEdit && !protectedLocked && !planLocked;
   // Say so once when such a document opens, with the way out.
   const toldPlan = useRef<string | null>(null);
+  const simple = useSimpleView();
   useEffect(() => {
     if (!planLocked || !plan || toldPlan.current === docId) return;
     toldPlan.current = docId;
+    // The simple view names no plan: its home and a refused design say what a free account can do (cloud/designRoom.ts).
+    if (simple) return void toast({ title: "You can only look at this design", description: tn("full.locked", plan.document_limit) });
     toast({
       title: "This document is read-only on the free plan",
-      description: `After the free trial you can edit your first ${plan.document_limit} documents. You can still open and export this one.`,
+      description: tn("plan.readOnly", plan.document_limit),
       action: { label: "Choose a plan", run: () => cloud.openBilling?.(goRef.current) },
     });
-  }, [planLocked, plan, docId]);
+  }, [planLocked, plan, docId, simple]);
   useEffect(() => {
     if (!session) return;
     session.setAccessHints({
@@ -297,7 +300,7 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
   const base = `d/${docId}/${encodeURIComponent(branch)}`;
   const protectedReason = `Branch "${branch}" is protected — create a branch and open a review to make changes`;
   const planReason = plan
-    ? `On the free plan you can edit your first ${plan.document_limit} documents. This one is read-only: you can still open and export it. Choose a plan to edit it.`
+    ? tn("plan.reason", plan.document_limit)
     : VIEW_ONLY;
   const readOnlyReason = canEdit ? undefined : planLocked ? planReason : protectedLocked ? protectedReason : VIEW_ONLY;
   const accessLabel = canEdit ? undefined : planLocked ? "Read-only: free plan" : protectedLocked ? "Protected" : role === "commenter" ? "Can comment" : "View only";
@@ -329,6 +332,7 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
       name={detail.name}
       onRename={roleCanEdit ? (n) => void rename(n) : undefined}
       renameReadOnlyReason={VIEW_ONLY}
+      canDelete={role === "owner"}
       editNameOnOpen={editName && roleCanEdit}
       projectName={detail.project_name}
       activeTabId={active?.id ?? null}
@@ -351,7 +355,7 @@ export function ServerDocument({ me, docId, branch, tabId, go, prefs, onSignOut 
           )}
           {planLocked && (
             <Button size="sm" variant="primary" onClick={() => cloud.openBilling?.(go)} title={planReason}>
-              Upgrade to edit
+              {phrase("Upgrade to edit")}
             </Button>
           )}
         </>

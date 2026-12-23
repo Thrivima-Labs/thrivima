@@ -5,10 +5,16 @@
  */
 import { api } from "../../api/http";
 import type { DocDetail, DocInfo, Me, Project } from "../../api/types";
-import { deleteLocalDoc, duplicateLocalDoc, listLocalDocs, localDocKinds, type LocalDocMeta, markLocalDoc, newDocument, newLocalId, newSingleTabDocument, renameLocalDocById, saveNewLocalDoc } from "../local/localDocs";
+import type { Document } from "../../doc/types";
+import { deleteLocalDoc, duplicateLocalDoc, listLocalDocs, loadLocalDocument, localDocKinds, type LocalDocMeta, markLocalDoc, newDocument, newLocalId, newSingleTabDocument, renameLocalDocById, saveNewLocalDoc } from "../local/localDocs";
 import { stashImportFile } from "../../import/bus";
+import { guestKernel } from "../guest";
 import { requestNameEdit, requestShare } from "../nameEdit";
-import { createServerDocument, createServerOrganizer, createServerSample } from "../server/docs";
+import { loadThumbnail, saveThumbnail } from "../thumbnails";
+import { createServerDocument, createServerOrganizer, createServerSample, head } from "../server/docs";
+import { exampleTab, isUntouched } from "./examples/data";
+import { exampleName, pictureOf, type SimpleExampleId } from "./make";
+import { nothingMade } from "./missingPicture";
 import { organizerDocument } from "./organizerSample";
 import type { Created, HomeDoc, HomeProject, HomeSource, HomeView, StartKind } from "./types";
 
@@ -17,17 +23,36 @@ import type { Created, HomeDoc, HomeProject, HomeSource, HomeView, StartKind } f
 const LOCAL_ONLY = "Requires a Thrivima server";
 
 function localDoc(m: LocalDocMeta): HomeDoc {
+  const doc = loadLocalDocument(m.id);
   return {
     id: m.id,
     name: m.name,
     updated: m.updated,
     path: `d/${m.id}`,
     thumbKey: `local:${m.id}`,
-    kinds: localDocKinds(m.id),
+    kinds: localDocKinds(m.id, doc),
+    empty: !!doc && nothingMade(doc),
     starred: !!m.starred,
     trashed: !!m.trashed,
+    trashedAt: m.trashed ?? null,
     can: { rename: null, duplicate: null, move: LOCAL_ONLY, trash: null, share: LOCAL_ONLY },
   };
+}
+
+/** A copy looks like what it was copied from until it is opened and changed. */
+async function copyPicture(from: string, to: string): Promise<void> {
+  const blob = await loadThumbnail(from);
+  if (blob) await saveThumbnail(to, blob);
+}
+
+/** Until the design is drawn once, the home shows the picture it was chosen by. */
+async function exampleThumbnail(id: SimpleExampleId, key: string): Promise<void> {
+  try {
+    const r = await fetch(pictureOf(id));
+    if (r.ok) await saveThumbnail(key, await r.blob());
+  } catch {
+    /* it gets its picture when it is drawn */
+  }
 }
 
 export function localSource(): HomeSource {
@@ -61,12 +86,31 @@ export function localSource(): HomeSource {
       const editName = kind !== "sample" && !name && requestNameEdit(id);
       return { path: scad ? `d/${id}/${scad.id}` : `d/${id}`, editName };
     },
+    async example(id) {
+      const tab = await exampleTab(id);
+      const name = exampleName(id);
+      const same = listLocalDocs().find((d) => {
+        const doc = !d.trashed && d.name === name && loadLocalDocument(d.id);
+        return doc && isUntouched(doc, tab);
+      });
+      if (same) return { path: `d/${same.id}`, editName: false };
+      // Its steps are how the document begins and no edits of the person's, so no undo takes them away.
+      const doc: Document = { id: newLocalId(), name, units: "mm", tabs: { [tab.id]: tab } };
+      const made = saveNewLocalDoc(doc);
+      void exampleThumbnail(id, `local:${made}`);
+      // On a slow phone its page is seconds from asking for the solid itself.
+      void guestKernel().then(async (on) => {
+        if (on) (await import("../../partstudio/guestRegen")).regenAhead(doc, tab.id, (d) => d.id === made && isUntouched(d, tab));
+      });
+      return { path: `d/${made}`, editName: false };
+    },
     async rename(d, name) {
       renameLocalDocById(d.id, name);
     },
-    async duplicate(d) {
-      const id = duplicateLocalDoc(d.id, `${d.name} copy`);
+    async duplicate(d, name = `${d.name} copy`) {
+      const id = duplicateLocalDoc(d.id, name);
       if (!id) throw new Error("That document is no longer in this browser.");
+      await copyPicture(d.thumbKey, `local:${id}`);
       return `d/${id}`;
     },
     async move() {
@@ -111,6 +155,7 @@ function serverDoc(d: ServerDoc, me: Me): HomeDoc {
     thumbUpdatedAt: d.thumbnail_updated_at ?? null,
     starred: d.starred,
     trashed: d.trashed_at != null,
+    trashedAt: d.trashed_at ?? null,
     project: { id: d.project_id, name: d.project_name },
     owner: by,
     access: d.role && !owner ? ACCESS[d.role] : undefined,
@@ -143,6 +188,13 @@ export function serverSource(me: Me): HomeSource {
           return docs(`/documents?${new URLSearchParams({ project_id: view.id, limit: "200" })}`);
       }
     },
+    // Recent holds what was opened here before: a copy just made, or the designs a guest brought along (guestCarry.ts),
+    // would be missing from "Your designs" until they are. So: all the person made, and what they opened of others'.
+    async mine() {
+      const [made, opened] = await Promise.all([docs("/documents?limit=200"), docs("/documents/recent?limit=60")]);
+      const all = new Map([...opened, ...made.filter((d) => d.owner == null)].map((d) => [d.id, d]));
+      return [...all.values()].sort((a, b) => b.updated - a.updated);
+    },
     async projects() {
       const list = await api<Project[]>("GET", "/projects");
       return list.map((p) => ({
@@ -168,6 +220,17 @@ export function serverSource(me: Me): HomeSource {
       const made = await createServerDocument(me, { name, template, projectId });
       return { path: `d/${made.id}/main`, editName: !named && requestNameEdit(made.id) };
     },
+    async example(id, mine) {
+      const tab = await exampleTab(id);
+      const name = exampleName(id);
+      const could = mine.filter((d) => d.name === name && !d.trashed && !d.owner && !d.can.rename).slice(0, 3);
+      const heads = await Promise.all(could.map((d) => head(d.id).catch(() => null)));
+      const same = could.find((_, i) => heads[i] && isUntouched(heads[i], tab));
+      if (same) return { path: same.path, editName: false };
+      const made = await createServerDocument(me, { name, template: "blank", sample: true, tab });
+      void exampleThumbnail(id, made.id);
+      return { path: `d/${made.id}/main`, editName: false };
+    },
     async importFile(file, projectId) {
       const name = file.name.replace(/\.(step|stp|p21|iges|igs)$/i, "").trim() || "Imported model";
       const made = await createServerDocument(me, { name, template: "blank", projectId });
@@ -177,8 +240,9 @@ export function serverSource(me: Me): HomeSource {
     async rename(d, name) {
       await api<DocDetail>("PATCH", `/documents/${d.id}`, { name });
     },
-    async duplicate(d) {
-      const copy = await api<DocDetail>("POST", `/documents/${d.id}/duplicate`, { name: `${d.name} copy` });
+    async duplicate(d, name = `${d.name} copy`) {
+      const copy = await api<DocDetail>("POST", `/documents/${d.id}/duplicate`, { name });
+      await copyPicture(d.thumbKey, copy.id);
       return `d/${copy.id}/main`;
     },
     async move(d, projectId) {

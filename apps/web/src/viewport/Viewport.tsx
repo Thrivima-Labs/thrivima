@@ -25,7 +25,7 @@ import {
 } from "./picking";
 import { depthAlong, type PickableSource, type PickQuery } from "./pickables";
 import {
-  acquireRenderer, backgroundTexture, environmentFor, isLowTierGpu, resetEnvironment, transmissionScale, transmissionTargetOf, type RendererLease,
+  acquireRenderer, backgroundTexture, environmentFor, gpuDone, isLowTierGpu, prepareEnvironment, resetEnvironment, transmissionScale, transmissionTargetOf, type RendererLease,
 } from "./renderer";
 import { SketchLayer, sketchEditedIn, sketchGridShown } from "./sketch/SketchLayer";
 import { viewportPalette, type ThemeName, type ViewportPalette } from "./theme";
@@ -36,7 +36,7 @@ import { ViewControls, type OrientationSink } from "./ViewControls";
 import { isPen, isTouchOrPen, PalmGuard, safeReleaseCapture, safeSetCapture } from "../ui/lib/stylus";
 import { SectionBadge } from "./SectionBadge";
 import { aimOfAxes, nearestOrientation, OrientationGyro, type AxisTriple } from "./orientationGyro";
-import { installViewKeyboard, PivotDot, pivotScreen, suggestTrackpad } from "./viewInput";
+import { installViewKeyboard, nameView, PivotDot, pivotScreen, suggestTrackpad } from "./viewInput";
 import { DOUBLE_TAP_MS, DOUBLE_TAP_PX } from "./navigation";
 import { FrameGuard, isPhoneScreen, targetDpr } from "./quality";
 import { AmbientOcclusion, AO_FADE, AO_IDLE_MS, AO_MAX_TRIANGLES } from "./ambientOcclusion";
@@ -54,7 +54,7 @@ import { srgb } from "./theme";
 import { planBodies } from "./bodyReuse";
 import { usePhone } from "../ui/lib/media";
 import { phoneChatCover, subscribePhoneChatCover } from "../ai/phoneChat";
-import { coverInsets, coverLift, mergeInsets } from "./phoneFraming";
+import { coverInsets, coverLift, mergeInsets, openingRoom } from "./phoneFraming";
 
 // Names this module exported before contract C1, so existing callers compile
 // unchanged. New code imports from "./types"; note that `PickHit` here is the
@@ -303,6 +303,16 @@ interface Ctx {
   triadMeasured: number;
   /** A phone's view: a View button, no block, and the triad stands on bottom-docked dialogs. Follows PHONE_QUERY. */
   phone: boolean;
+  /** No axes and no corner triad: a phone's simple view, where X, Y and Z mean nothing to the person. */
+  plain: boolean;
+  /** Nothing is drawn, and the canvas is not seen (types.ts `blank`). */
+  blank: boolean;
+  /** The studio light is not baked yet: a view that began blank has nothing to light. */
+  lightOwed: boolean;
+  /** Lets go of what a rehearsed first design keeps ready (`rehearse`). */
+  rehearsed?: () => void;
+  /** Until when a finished model's first look turns (ViewportHandle.present, performance.now()): a press before then stops it. */
+  presentingUntil: number;
 }
 
 export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(function Viewport(props, ref) {
@@ -354,6 +364,34 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
         if (!x) return;
         const s = boundsOfVisible(x);
         x.nav.animateTo(null, s && framed(x, s, x.nav.theta, x.nav.phi, clearOfChrome(x, insets(x))));
+        propsRef.current.onFit?.();
+      },
+      present: ({ turn, ms }) => {
+        const x = c();
+        const s = x && boundsOfVisible(x);
+        if (!x || !s) return;
+        const { theta, phi } = x.nav;
+        const at = (t: number) => framed(x, s, t, phi, clearOfChrome(x, insets(x)));
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) x.nav.animateToAngles(theta - turn, phi, at(theta - turn), 0);
+        x.nav.animateToAngles(theta, phi, at(theta), ms);
+        x.presentingUntil = performance.now() + ms;
+      },
+      screenBox: () => {
+        const x = ctx.current;
+        return x ? modelOnPage(x) : null;
+      },
+      snapshot: () => {
+        const x = ctx.current;
+        if (!x) return null;
+        // Drawn and copied in the same task: the drawing buffer is not kept after the frame is shown.
+        drawFrame(x, propsRef.current.insets);
+        const src = x.renderer.domElement;
+        if (src.width < 1 || src.height < 1) return null;
+        const out = document.createElement("canvas");
+        out.width = src.width;
+        out.height = src.height;
+        out.getContext("2d")?.drawImage(src, 0, 0);
+        return out;
       },
       zoomToSelection: () => {
         const x = c();
@@ -425,8 +463,21 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       captureThumbnail: (w, h) => {
         const x = ctx.current;
         if (!x) return Promise.reject(new Error("The view is not ready."));
+        // The card shows the design, not the floor: without this an empty document's lines counted as a picture.
+        const floor = { grid: x.grid.visible, planes: x.planes.group.visible };
+        x.grid.visible = false;
+        x.planes.group.visible = false;
+        const back = () => {
+          x.grid.visible = floor.grid;
+          x.planes.group.visible = floor.planes;
+        };
         // The capture redraws the frame itself before returning: nothing is left for the loop to draw.
-        return captureThumbnail(x.renderer, x.scene, x.camera, w, h, () => drawFrame(x, propsRef.current.insets));
+        const shot = captureThumbnail(x.renderer, x.scene, x.camera, w, h, () => {
+          back();
+          drawFrame(x, propsRef.current.insets);
+        });
+        back();
+        return shot;
       },
       cameraPose: () => {
         const x = ctx.current;
@@ -473,6 +524,11 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
         const scale = clampScale(o.scale, W, H, Math.min(8192, r.capabilities.maxTextureSize || 8192));
         const prevRatio = r.getPixelRatio();
         const furniture = { grid: x.grid.visible, planes: x.planes.group.visible };
+        // The whole model: framed for this one picture in the same task, so the person's own view never moves.
+        const whole = o.whole ? boundsOfVisible(x) : undefined;
+        const view = [x.nav.target.clone(), x.nav.radius, x.nav.theta, x.nav.phi, x.nav.roll] as const;
+        const cutH = whole ? Math.min(H, Math.round(W * 1.25)) : H;
+        const cutTop = Math.round((H - cutH) / 2);
         const frames: ImageData[] = [];
         const buf = new THREE.Vector2();
         try {
@@ -482,6 +538,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
           x.ao.setSize(buf.x, buf.y, scale);
           x.grid.visible = false;
           x.planes.group.visible = false;
+          if (whole) x.nav.animateToAngles(x.nav.theta, x.nav.phi, framed(x, whole, x.nav.theta, x.nav.phi, { top: cutTop, bottom: cutTop, left: 0, right: 0 }), 0, x.nav.roll);
           // The AO at full strength at once, not faded in over the next idle frames.
           for (const bg of o.transparent ? [new THREE.Color(0, 0, 0), new THREE.Color(1, 1, 1)] : [null]) {
             if (bg) x.scene.background = bg;
@@ -491,13 +548,14 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
             // Copied in the same task: the drawing buffer is not kept after the frame is shown.
             const cv = document.createElement("canvas");
             cv.width = buf.x;
-            cv.height = buf.y;
+            cv.height = Math.round((buf.y * cutH) / H);
             const g = cv.getContext("2d", { willReadFrequently: true });
             if (!g) throw new Error("This browser cannot copy the view.");
-            g.drawImage(r.domElement, 0, 0);
-            frames.push(g.getImageData(0, 0, buf.x, buf.y));
+            g.drawImage(r.domElement, 0, -Math.round((buf.y * cutTop) / H));
+            frames.push(g.getImageData(0, 0, cv.width, cv.height));
           }
         } finally {
+          if (whole) x.nav.animateToState(view[0], view[1], view[2], view[3], 0, true, view[4]);
           x.scene.background = x.background;
           x.grid.visible = furniture.grid;
           x.planes.group.visible = furniture.planes;
@@ -541,7 +599,8 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
     const pivotDot = new PivotDot(el);
 
     const scene = new THREE.Scene();
-    scene.environment = environmentFor(renderer);
+    const blankAtFirst = !!propsRef.current.blank;
+    if (!blankAtFirst) scene.environment = environmentFor(renderer);
     // The Component is Y-up and the lookup applies the inverse rotation: this puts its ceiling at +Z.
     scene.environmentRotation.set(Math.PI / 2, 0, 0);
     const persp = new THREE.PerspectiveCamera(FOV_DEG, 1, 0.1, 1e5);
@@ -608,6 +667,10 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       triadAt: { left: TRIAD_MARGIN_PX, bottom: TRIAD_MARGIN_PX },
       triadMeasured: -Infinity,
       phone: phoneView,
+      plain: !!propsRef.current.plain,
+      blank: blankAtFirst,
+      lightOwed: blankAtFirst,
+      presentingUntil: 0,
       contextLost: false,
       sharedGeometry: new Map(),
       ao: new AmbientOcclusion(scene),
@@ -639,6 +702,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       c.cameraMoved = true;
     });
     c.nav.ground = true;
+    if (phoneView && !propsRef.current.plain) c.nav.radius *= openingRoom(el.clientWidth, el.clientHeight);
     c.nav.onTrackpadLikely = suggestTrackpad;
     c.nav.inertia = orbitInertia();
     const offInertia = onOrbitInertia((on) => {
@@ -650,6 +714,23 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       c.cameraSet = true;
       c.dirty = true;
     });
+    nameView(dom, c.plain);
+    dom.style.opacity = c.blank ? "0" : "";
+    // Tasks of their own, once the page has settled: together they are a quarter of a second on a cheap phone.
+    let cancelLight = c.lightOwed
+      ? whenIdle(() => {
+          cancelLight = null;
+          void prepareEnvironment(renderer).then(() => {
+            if (lost) return;
+            cancelLight = whenIdle(() => {
+              lightScene(c);
+              // Where it fails, the first frame does it all, as it would have.
+              cancelLight = whenIdle(() => void rehearse(c, () => lost || !c.blank || c.contextLost || c.objects.size > 0).catch(() => undefined));
+            });
+          });
+        })
+      : null;
+    let lost = false;
     const pruneLayers = () => c.sketchLayers.forEach((l) => l.disposed && c.sketchLayers.delete(l));
     const projected = new THREE.Vector3();
     const posed = { cam: null as THREE.Camera | null, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
@@ -808,7 +889,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       // The occlusion belongs to one camera: any move waits for stillness to draw it again.
       if (c.cameraMoved) invalidateAo(c);
       if ((draw || c.dirty) && !c.contextLost) {
-        drawFrame(c, propsRef.current.insets);
+        if (!c.blank) drawFrame(c, propsRef.current.insets);
         c.dirty = false;
         if (c.bodiesDrawnPending) {
           c.bodiesDrawnPending = false;
@@ -816,7 +897,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
         }
       } else if (
         // IDLE path (plan §3.12): still for a moment, add AO and fade it in over three frames, then draw nothing.
-        c.aoOn && c.aoLevel < AO_FADE.length - 1 && !c.contextLost && !c.nav.isDragging && !c.cubeDragging && !c.sectionDragging
+        c.aoOn && !c.blank && c.aoLevel < AO_FADE.length - 1 && !c.contextLost && !c.nav.isDragging && !c.cubeDragging && !c.sectionDragging
         && now - c.aoChangedAt >= AO_IDLE_MS && now - c.nav.inputAt >= AO_IDLE_MS
       ) {
         c.aoLevel++;
@@ -1177,6 +1258,11 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
 
     // Zoom and orbit centre on the drawn surface under the cursor (plan §3.9).
     const surfaceRay = new THREE.Raycaster();
+    // A phone's simple view: a turn begun beside the design still turns the design, which kept drifting off a wide screen.
+    c.nav.centreOf = () => {
+      const box = c.plain ? visibleBox(c) : null;
+      return box && !box.isEmpty() ? box.getCenter(new THREE.Vector3()) : null;
+    };
     c.nav.surfaceAt = (ndc) => {
       surfaceRay.setFromCamera(ndc, c.camera);
       const hit = surfaceRay.intersectObjects(meshTargets(false, true), false).find(drawn);
@@ -1379,6 +1465,10 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
     // A click on the cube is an explicit view command: it frames, and the camera is the user's from then on.
     const lookAlong = (theta: number, phi: number) => lookAlongView(c, propsRef.current.insets, theta, phi, true);
     const onDown = (e: PointerEvent) => {
+      if (performance.now() < c.presentingUntil) {
+        c.presentingUntil = 0;
+        c.nav.animateToState(c.nav.target.clone(), c.nav.radius, c.nav.theta, c.nav.phi, 0, true, c.nav.roll);
+      }
       palm.notePen(e, "down");
       if (isPen(e)) e.preventDefault();
       if (palm.isPalmTouch(e, c.nav.multiTouch ? 2 : 1)) return;
@@ -1756,6 +1846,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       // Pixels in render targets did not survive: the studio light and the contact shadow are drawn again.
       resetEnvironment(renderer);
       scene.environment = environmentFor(renderer);
+      c.lightOwed = false;
       c.shadow.invalidate();
       c.ao.dispose();
       picker.dispose();
@@ -1801,12 +1892,15 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       offCover();
       setViewDebug(handle, null);
       offKeys();
+      lost = true;
+      cancelLight?.();
       offAo();
       offInertia();
       c.ao.destroy();
       picker.dispose();
       pivotDot.dispose();
       c.nav.surfaceAt = null;
+      c.nav.centreOf = null;
       cancelAnimationFrame(raf);
       cancelAnimationFrame(hoverRaf);
       cancelLongPress();
@@ -1831,6 +1925,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       c.sectionGizmo.dispose();
       bothSides.dispose();
       c.materials.clear();
+      c.rehearsed?.();
       for (const m of edgeCaches(c)) m.clear();
       c.highlightMats.clear();
       c.highlightMatsClip.clear();
@@ -1852,6 +1947,20 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
 
   // A window can cross PHONE_QUERY while open (Split View, Slide Over, a resized desktop window): the GL cube
   // comes and goes with the block, in the same renderer.
+  useEffect(() => {
+    const c = ctx.current;
+    if (!c || c.plain === !!props.plain) return;
+    c.plain = !!props.plain;
+    nameView(c.renderer.domElement, c.plain);
+    c.dirty = true;
+  }, [props.plain]);
+  useEffect(() => {
+    const c = ctx.current;
+    if (!c || c.blank === !!props.blank) return;
+    c.blank = !!props.blank;
+    c.renderer.domElement.style.opacity = c.blank ? "0" : "";
+    c.dirty = true;
+  }, [props.blank]);
   useEffect(() => {
     const c = ctx.current;
     if (!c || c.phone === phoneView) return;
@@ -2210,7 +2319,85 @@ function writeHomePin(pin: HomePin | null): HomePin | null {
 
 /** One frame: the contact shadow if stale, the scene, then the corner triad and view cube over it, then DOM labels. */
 /** One frame; without `furniture`, no triad, view cube or labels (Render PNG). */
+/** Bakes the studio light a blank view put off. */
+function lightScene(c: Ctx) {
+  if (!c.lightOwed || c.contextLost) return;
+  c.lightOwed = false;
+  c.scene.environment = environmentFor(c.renderer);
+}
+
+/**
+ * Has the graphics side draw once what a first design needs, while there is none and nothing is seen: a triangle with a
+ * design's materials, its shadow and its shading. All of it in the first frame that shows the design kept that frame
+ * from the screen for seconds on a slow phone. A piece at a time, each finished before the next, so that what the page
+ * shows meanwhile keeps moving; none after `over` says there is something real to draw.
+ */
+async function rehearse(c: Ctx, over: () => boolean): Promise<void> {
+  if (over()) return;
+  const r = c.renderer;
+  // Its own materials, kept as long as the view: a shader nothing uses any more is dropped, and would be made again.
+  const materials = new MaterialCache(() => c.palette), lines = new EdgeMaterials();
+  c.rehearsed = () => {
+    materials.clear();
+    lines.clear();
+  };
+  const look = bodyLook({} as ViewBody, { transmission: false });
+  const at = c.nav.target, size = c.nav.radius / 50;
+  const face = new THREE.BufferGeometry().setFromPoints([at, at.clone().setX(at.x + size), at.clone().setY(at.y + size)]);
+  face.computeVertexNormals();
+  const edges = edgeObject(brepEdgeGeometry([{ ref: "", points: new Float32Array([...at.toArray(), at.x + size, at.y, at.z]) }]).geometry, lines.get(edgeLook(c, look, "brep", "shaded-edges")));
+  const mesh = new THREE.Mesh(face, materials.face(look, "shaded", null));
+  mesh.layers.enable(SHADOW_CASTER_LAYER);
+  const body = new THREE.Group().add(mesh, edges);
+  const box = new THREE.Box3().setFromObject(mesh);
+  // Never in the scene between two pieces: the view may be shown there.
+  const withBody = <T,>(f: () => T): T => {
+    c.scene.add(body);
+    try {
+      return f();
+    } finally {
+      body.removeFromParent();
+    }
+  };
+  const render = () => r.render(c.scene, c.camera);
+  try {
+    await withBody(() => r.compileAsync(c.scene, c.camera));
+    for (const piece of [
+      render,
+      () => withBody(render),
+      () =>
+        withBody(() => {
+          c.shadow.invalidate();
+          c.shadow.update(r, c.scene, () => box, c.camera.position, true);
+          render();
+          c.shadow.plane.visible = false;
+          c.shadow.invalidate();
+        }),
+      () => c.aoOn && withBody(() => c.ao.render(r, c.camera, box, 0)),
+    ]) {
+      if (over()) return;
+      piece();
+      await gpuDone(r.getContext() as WebGL2RenderingContext);
+    }
+  } finally {
+    face.dispose();
+    edges.geometry.dispose();
+    invalidateAo(c);
+  }
+}
+
+/** Runs `f` once the browser has nothing better to do, a while after now; returns the cancel. */
+function whenIdle(f: () => void): () => void {
+  if (!window.requestIdleCallback) {
+    const t = setTimeout(f, 1500);
+    return () => clearTimeout(t);
+  }
+  const t = requestIdleCallback(f, { timeout: 4000 });
+  return () => cancelIdleCallback(t);
+}
+
 function drawFrame(c: Ctx, insets: Insets | undefined, furniture = true) {
+  lightScene(c);
   if (c.boundsDirty) {
     c.boundsDirty = false;
     c.nav.setClipSphere(contentSphere(c));
@@ -2231,9 +2418,10 @@ function drawFrame(c: Ctx, insets: Insets | undefined, furniture = true) {
     c.sectionGizmo.place(null, null, 1, false);
   }
   // The sketch-plane grid replaces the world grid while a sketch shows one (plan §3.11).
-  const gridAside = c.grid.visible && sketchGridShown(c.scene);
+  // The simple view's empty screen has words in the middle: no floor behind them.
+  const gridAside = c.grid.visible && (sketchGridShown(c.scene) || (c.plain && visibleBox(c).isEmpty()));
   if (gridAside) c.grid.visible = false;
-  else if (c.grid.visible) setGridAxes(c.grid, !sketchEditedIn(c.scene));
+  else if (c.grid.visible) setGridAxes(c.grid, !c.plain && !sketchEditedIn(c.scene));
   const aside = furniture && c.moving ? edgesAside(c) : null;
   c.edgesOwed = !!aside;
   r.render(c.scene, c.camera);
@@ -2264,7 +2452,7 @@ function drawFrame(c: Ctx, insets: Insets | undefined, furniture = true) {
     c.triadMeasured = now;
     c.triadAt = triadCorner(c.el, c.phone);
   }
-  c.triad.render(r, c.camera, c.nav.target, c.triadAt, w, h);
+  if (!c.plain) c.triad.render(r, c.camera, c.nav.target, c.triadAt, w, h);
   c.cube?.render(r, c.camera, c.nav.target, insets, w, h);
   c.labels.render(c.scene, c.camera);
 }
@@ -2785,6 +2973,25 @@ function visibleBox(c: Ctx): THREE.Box3 {
     if (b) box.union(b);
   }
   return box;
+}
+
+/** The box the visible model fills on the page (CSS px), from its bounds' corners. */
+function modelOnPage(c: Ctx): { left: number; top: number; right: number; bottom: number } | null {
+  const box = visibleBox(c);
+  if (box.isEmpty()) return null;
+  const r = c.el.getBoundingClientRect();
+  c.camera.updateMatrixWorld();
+  const out = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  const v = new THREE.Vector3();
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+    v.set(x, y, z).project(c.camera);
+    const px = r.left + ((v.x + 1) / 2) * r.width, py = r.top + ((1 - v.y) / 2) * r.height;
+    out.left = Math.min(out.left, px);
+    out.right = Math.max(out.right, px);
+    out.top = Math.min(out.top, py);
+    out.bottom = Math.max(out.bottom, py);
+  }
+  return out;
 }
 
 function boundsOfVisible(c: Ctx): THREE.Sphere | undefined {

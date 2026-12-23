@@ -156,5 +156,14 @@ const part: Record<string, string> = {
   // Top-down design: Remove parts.
   "Remove parts": "移除零件",
   "Drop parts from this point in the tree, such as scaffold geometry you derived and used.": "从特征树的这一位置起移除零件，例如已派生并用过的骨架几何。",
+  // GraphiScript: where the script's origin sits.
+  "Flip normal": "翻转法向",
+  "Offset X": "偏移 X",
+  "Offset Y": "偏移 Y",
+  "Offset Z": "偏移 Z",
+  "Optional axis or sketch point setting the origin on the placement plane.": "可选的轴或草图点，用于确定放置平面上的原点。",
+  "Optional planar face or plane for the script's XY plane.": "可选的平面或基准面，作为脚本的 XY 平面。",
+  "Origin axis / point": "原点轴 / 点",
+  "Placement plane": "放置平面",
 };
 export default part;

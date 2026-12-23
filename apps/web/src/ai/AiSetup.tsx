@@ -12,6 +12,7 @@ import { Collapsible } from "../ui/components/Panel";
 import { ICON_STROKE } from "../ui/components/cx";
 import { KeyField } from "./SavedKeyField";
 import { OPENROUTER_KEYS_URL, openRouterModels, type OpenRouterModel } from "./openrouter";
+import { platformModelFor } from "./agent/llm";
 import { defaultPlatformModel, platformState, subscribePlatform } from "./platform";
 import { AI_PRESETS, isAnthropic, isGemini, isOpenRouter, isPlatform, loadGatewayModels, needsApiKey, PLATFORM_BASE, presetOf, serverLends, visionOf, type AiSettings } from "./settings";
 import { ElevenSettings } from "./voice/ElevenSettings";
@@ -146,12 +147,21 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
   };
   // The server's key runs Gemini 4 only (api/gemini.rs): Gemma on Google's API needs the user's own.
   const lent = serverGemini && serverLends(settings);
-  const typingSource = platform
-    ? platHit?.source === "team"
-      ? `${platHit.org_name ? `${platHit.org_name}'s` : "your team's"} key`
-      : platHit || typingReady
-        ? "Thrivima's keys"
-        : "not available on this plan"
+  // Nothing of the person's own is in use, and messages are answered: by the plan's model, whatever these settings still
+  // name from before the plan had models (llm.ts platformModelFor). "Needs the Gemini key" was untrue then.
+  const ownTyping = !!settings.apiKey.trim() || !!settings.keyOnServer || (family === "gemini" && ownGemini);
+  const planModel = platHit ?? (!platform && !ownTyping && serverLends(settings) ? platModels.find((m) => m.id === platformModelFor(settings) || m.model === platformModelFor(settings)) : undefined);
+  const included = typingReady && !!planModel;
+  const typingSource = included && !platform
+    ? planModel?.source === "team"
+      ? `${planModel.org_name ? `${planModel.org_name}'s` : "your team's"} key`
+      : "Thrivima's keys"
+    : platform
+      ? platHit?.source === "team"
+        ? `${platHit.org_name ? `${platHit.org_name}'s` : "your team's"} key`
+        : platHit || typingReady
+          ? "Thrivima's keys"
+          : "not available on this plan"
     : family === "gemini"
       ? settings.apiKey.trim() || settings.keyOnServer
         ? "its own key"
@@ -166,7 +176,9 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
           ? "your key"
           : "needs a key";
   const presetHit = AI_PRESETS.find((p) => p.id === preset && p.id !== "custom");
-  const typingName = platform
+  const typingName = included
+    ? planModel.label
+    : platform
     ? platHit?.label ?? "Thrivima AI"
     : presetHit?.anyModel
       ? `${settings.model.trim() || "a model"} via ${presetHit.short}`
@@ -174,14 +186,8 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
   const custom = !platform && preset === "custom";
   const openRouter = !platform && isOpenRouter(settings);
 
-  return (
-    <form
-      className="ai-setup"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onDone();
-      }}
-    >
+  const details = (
+    <>
       {byokBlocked && (
         <p className="ai-hint" role="status">
           {`AI models and API keys are managed by ${tp?.byok_disabled_by || "your team"}. Contact a team admin to add or change models.`}
@@ -354,6 +360,35 @@ export function AiSetup({ settings, onSettings, canTalk, serverGemini, typingRea
           </Field>
         </Collapsible>
       </Section>
+    </>
+  );
+
+  return (
+    <form
+      className="ai-setup"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onDone();
+      }}
+    >
+      {phone && included ? (
+        // Most people on a phone have nothing to set up: that is said first, and their own account is a door below it.
+        <>
+          <ul className="ai-setup-status" aria-label={phrase("What is set up")}>
+            <Status ready label={phrase("Ready")} detail={phrase("Thrivima's AI is included. There is nothing to set up.")} />
+          </ul>
+          {platModels.length > 1 && (
+            <Field label="AI model">
+              <Select value={planModel.id} onValueChange={(id) => onSettings({ baseUrl: PLATFORM_BASE, model: id, apiKey: "" })} options={platModels.map((m) => ({ value: m.id, label: m.label }))} />
+            </Field>
+          )}
+          <Collapsible title={phrase("Use my own AI account")} id="ai.setup.own" defaultOpen={false} className="ai-setup-advanced">
+            {details}
+          </Collapsible>
+        </>
+      ) : (
+        details
+      )}
 
       <div className="ai-settings-actions">
         <Button type="submit" variant="primary" size="sm" disabled={!settings.baseUrl.trim() || !settings.model.trim()} disabledReason="Typing needs a base URL and a model name (under Advanced).">

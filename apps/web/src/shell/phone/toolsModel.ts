@@ -4,7 +4,8 @@
  * (partstudio/strip.ts): the seven named tools, one section per cluster with
  * its headings and lists, then Check, then More tools: every other `feature`
  * command it registers, which the desktop's Find tool reaches. Other elements
- * list their own `feature` commands. Then this element's panels and the document's.
+ * list their own `feature` commands. Then this element's panels, the
+ * document's and, on a phone, what can be added to it.
  */
 import { matchTools, STRIP_CHECK, STRIP_CLUSTERS, STRIP_PRIMARY, stripCommands, type StripEntry } from "../../partstudio/strip";
 import type { IconComponent } from "../../ui/icons/types";
@@ -63,12 +64,14 @@ export interface ToolsInput {
   readOnly?: string;
   /** Feature kinds to leave out: those the kernel does not build. */
   hidden?: (kind: string) => boolean;
+  /** A phone, not a tablet: its header has a switcher only with several elements, so what can be added stands here. */
+  phone?: boolean;
 }
 
 // A caption with nothing under it before the next one is dropped (a cluster whose tools this tab lacks).
 const trim = (items: ToolItem[]) => items.filter((it, i) => !it.heading || (items[i + 1] && !items[i + 1].heading));
 
-export function toolSections({ kind, commands, panels, readOnly, hidden = () => false }: ToolsInput): ToolSection[] {
+export function toolSections({ kind, commands, panels, readOnly, hidden = () => false, phone }: ToolsInput): ToolSection[] {
   const byId = new Map(commands.map((c) => [c.id, c]));
   const cmd = (id: string, label?: string): ToolItem[] => {
     const c = byId.get(id);
@@ -112,10 +115,11 @@ export function toolSections({ kind, commands, panels, readOnly, hidden = () => 
     add("more", "More tools", tabTools.filter((c) => !curated.has(c.id)).flatMap((c) => cmd(c.id)));
   }
   add("panels", "Panels", panels.filter((p) => p.group === "tab" && p.id !== "assistant" && !checked.has(p.id)).map(panel));
-  add("document", "Document", [
+  add("document", phone ? "This design" : "Document", [
     ...panels.filter((p) => p.group === "document").map(panel),
     ...commands.filter((c) => c.group === "feature" && c.scope === "document" && !c.reason).flatMap((c) => cmd(c.id)),
   ]);
+  if (phone && !readOnly) add("add", "Add to this design", commands.filter((c) => c.id.startsWith("tab.new.")).flatMap((c) => cmd(c.id, c.keywords?.at(-1)))); // Its last keyword is the kind alone: "Drawing", under a heading that says the rest.
   return out;
 }
 

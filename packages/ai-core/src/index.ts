@@ -5,6 +5,7 @@ export * from "./toolTiers";
 export * from "./expr";
 export * from "./refs";
 export * from "./regionMatch";
+export { outlineRegions } from "./namedRefs";
 export * from "./catalog";
 export * from "./sketch";
 export * from "./geometry";

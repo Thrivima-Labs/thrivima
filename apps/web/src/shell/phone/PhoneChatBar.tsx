@@ -51,9 +51,11 @@ export interface PhoneChatBarProps {
   /** The open element registers its Assistant once it has loaded: until then a quiet row, not "Ask the assistant in …". */
   pending: boolean;
   readOnlyReason?: string;
+  /** The phone's simple view: the message box alone, without Tools. */
+  simple?: boolean;
 }
 
-export function PhoneChatBar({ kind, ask, onAsk, pending, readOnlyReason }: PhoneChatBarProps) {
+export function PhoneChatBar({ kind, ask, onAsk, pending, readOnlyReason, simple = false }: PhoneChatBarProps) {
   const store = useDockStore();
   const dock = useDock();
   const def = store?.get("assistant") ?? null;
@@ -90,8 +92,11 @@ export function PhoneChatBar({ kind, ask, onAsk, pending, readOnlyReason }: Phon
   const collapse = useCallback(() => {
     if (store?.active === "assistant") store.close();
   }, [store]);
-  const lead = useMemo(() => <ToolsButton ref={toolsButton} open={tools} onClick={() => setTools((o) => !o)} />, [tools]);
-  const ctx = useMemo<PhoneChatLayout>(() => ({ expanded, expand, collapse, suppressed, lead }), [expanded, expand, collapse, suppressed, lead]);
+  const lead = useMemo(() => (simple ? null : <ToolsButton ref={toolsButton} open={tools} onClick={() => setTools((o) => !o)} />), [tools, simple]);
+  const ctx = useMemo<PhoneChatLayout>(() => ({ expanded, expand, collapse, suppressed, simple, lead }), [expanded, expand, collapse, suppressed, simple, lead]);
+  useEffect(() => {
+    if (simple) setTools(false);
+  }, [simple]);
   const closeTools = useCallback((back: boolean) => {
     setTools(false);
     if (back) requestAnimationFrame(() => toolsButton.current?.focus({ preventScroll: true }));
@@ -157,7 +162,13 @@ export function PhoneChatBar({ kind, ask, onAsk, pending, readOnlyReason }: Phon
       // Expanded, the chat is a sheet, which they stay under like any other; when floating they sit beside the pill.
       document.documentElement.style.setProperty("--ui-chat-cover-h", `${expanded || floating ? 0 : reachAbove(boxes, top)}px`);
       // Expanded (and the floating pill on landscape phones / tablets) the layer is out of flow, over the canvas.
-      if (!suppressed && (expanded || floating)) boxes.push(el.getBoundingClientRect());
+      // Where it will stand, not where it is on its way up or under a finger: the design is framed above it once.
+      if (!suppressed && (expanded || floating)) {
+        const r = el.getBoundingClientRect();
+        const moved = getComputedStyle(el).transform;
+        const dy = moved && moved !== "none" ? new DOMMatrixReadOnly(moved).m42 : 0;
+        boxes.push(new DOMRect(r.left, r.top - dy, r.width, r.height));
+      }
       setPhoneChatCover(unionRect(boxes));
     };
     const schedule = () => {
@@ -317,7 +328,8 @@ export function PhoneChatBar({ kind, ask, onAsk, pending, readOnlyReason }: Phon
     const el = layer.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const maxH = parseFloat(getComputedStyle(el).maxHeight);
+    // The simple view's half sheet is only as tall as its messages, so its max-height is not the room a drag has.
+    const maxH = simple ? rect.bottom - (document.querySelector(".sh-doc > .sh-header")?.getBoundingClientRect().bottom ?? 0) : parseFloat(getComputedStyle(el).maxHeight);
     drag.current = {
       kind,
       pointerId,
@@ -548,8 +560,8 @@ export function PhoneChatBar({ kind, ask, onAsk, pending, readOnlyReason }: Phon
           <button
             type="button"
             className="phone-chat-handle"
-            aria-label={phrase("Resize Assistant")}
-            aria-description={`${snap === "full" ? "Full" : "Half"} height. Drag down to close, or tap to change the height.`}
+            aria-label={phrase(simple ? "Resize chat" : "Resize Assistant")}
+            aria-description={phrase(snap === "full" ? "Full height. Drag down to close, or tap to change the height." : "Half height. Drag down to close, or tap to change the height.")}
             hidden={!expanded}
             onPointerDown={onHandlePointerDown}
             onPointerMove={onHandlePointerMove}

@@ -56,6 +56,8 @@ pre.code {
 /* ---------- focus (AX-15) ---------- */
 /* One ring for every focusable element, textarea and [tabindex] included. Never remove it without a 3:1 replacement. */
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* A heading that code focuses, so a screen reader starts there: Tab never stops on it and it does nothing, so a ring would only look like a choice. */
+:is(h1, h2, h3, h4, h5, h6)[tabindex="-1"]:focus-visible { outline: none; }
 /* Inside clipping containers (segmented controls, tabs, list rows) the ring is drawn inset so it is not cut off. */
 .ui-focus-inset:focus-visible, .ui-focus-inset :focus-visible { outline-offset: -2px; }
 /* CodeMirror focuses its contenteditable; ring the editor box instead (beats its own outline rule). */

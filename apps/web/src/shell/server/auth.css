@@ -10,6 +10,8 @@
  * and it is usable from the first frame: only the card's frame slides in.
  * The page scrolls on its own element (the app's body never does); the 3D
  * stage stays fixed behind it.
+ *
+ * On a phone none of that: .is-app, at the end, wears what the app's home wears.
  */
 @import "../stage.css";
 
@@ -24,6 +26,9 @@
   background: radial-gradient(ellipse 70% 60% at 45% 45%, var(--auth-stage-glow) 0%, var(--stage) 70%);
   color: var(--text);
   color-scheme: dark;
+  /* The kit writes a primary button in --accent-ink, the app theme's dark ink; on the logo's blue only white reads (4.5:1). */
+  --accent-ink: var(--auth-text-on-solid);
+  --auth-submit-foot: color-mix(in srgb, var(--auth-accent-solid) 86%, black);
 }
 
 /* The scene sits behind everything and fills the window; the page floats over it. */
@@ -176,13 +181,13 @@
   height: 46px;
   margin-top: 6px;
   border-radius: 10px;
-  background: linear-gradient(180deg, var(--auth-accent-solid-hover), var(--auth-accent-solid));
+  background: linear-gradient(180deg, var(--auth-accent-solid), var(--auth-submit-foot));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 24px rgba(31, 111, 230, 0.32);
   font-size: 15px;
   font-weight: 600;
   transition: box-shadow var(--dur-3) var(--ease-out), filter var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
 }
-.sh-auth-submit.ui-btn:not(:disabled, [aria-disabled="true"]):hover { background: linear-gradient(180deg, var(--auth-submit-hover-a), var(--auth-submit-hover-b)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 0 0 1px rgba(79, 214, 255, 0.35), 0 10px 30px rgba(31, 111, 230, 0.45); }
+.sh-auth-submit.ui-btn:not(:disabled, [aria-disabled="true"]):hover { background: linear-gradient(180deg, var(--auth-accent-solid), var(--auth-accent-solid)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 0 0 1px rgba(79, 214, 255, 0.35), 0 10px 30px rgba(31, 111, 230, 0.45); }
 .sh-auth-submit.ui-btn:not(:disabled, [aria-disabled="true"]):active { transform: translateY(1px); }
 .sh-auth-sso { width: 100%; }
 /* Feature flag (shell/guest): the guest way in, a secondary button the size of Sign in. */
@@ -349,8 +354,8 @@
   .sh-story-frame { grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
   .sh-cta { grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr); }
 }
-/* Phone: the form first, the drawing a quiet backdrop above it; the story stacks its drawing over its words. */
-@media (max-width: 719px) {
+/* Phone, on its side too, and a narrow window: the form first; the story stacks its drawing over its words. */
+@media (max-width: 719px), (pointer: coarse) and (max-height: 499px) {
   .sh-auth { --gutter: 16px; }
   .sh-auth-layout { display: block; padding: 24px 16px 32px; }
   .sh-auth-brand { display: none; }
@@ -358,11 +363,33 @@
   .sh-auth-slot { flex: none; }
   .sh-auth-drawing { width: min(420px, 110vw); opacity: 0.22; }
   .sh-auth-drawing .gd-dim { display: none; }
-  .sh-auth-main { justify-content: center; padding-top: max(40px, 6vh); }
-  .sh-auth-nav { top: 16px; right: 16px; gap: 16px; font-size: 13.5px; }
-  .sh-auth-nav .sh-site-github-label,
-  .sh-auth-nav .sh-site-social-label { display: none; }
+  .sh-auth-main { justify-content: center; padding-top: calc(36px + env(safe-area-inset-top, 0px)); }
+  /* The site links did not fit a phone (they ran off its left edge); the footer has them all. */
+  .sh-auth-nav { display: none; }
   .sh-auth-card { padding: 28px 22px 24px; }
+  /* Links under a finger: 44 px tall, without moving the form apart. */
+  .sh-auth-card .sh-auth-link { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
+  .sh-auth-card .sh-auth-switch .sh-auth-link { margin-block: -12px; }
+  /* Read at arm's length: nothing under 14 px, and the words people type at 16 (which also stops iOS zooming in). */
+  .sh-auth .ui-field-label,
+  .sh-auth .ui-field-hint,
+  .sh-auth .ui-field-error,
+  .sh-auth-card .sh-auth-link,
+  .sh-auth-sso-line,
+  .sh-auth-notice,
+  .sh-auth-error { font-size: 14px; line-height: 20px; }
+  .sh-auth-lead,
+  .sh-auth-switch,
+  .sh-auth-card .sh-auth-switch .sh-auth-link { font-size: 16px; line-height: 24px; }
+  .sh-auth .ui-input--32 { --ui-input-h: 48px; font-size: 16px; }
+  .sh-auth-submit.ui-btn,
+  .sh-auth-guest.ui-btn { height: 48px; border-radius: var(--r-full); font-size: 16px; }
+  .sh-auth-mark--compact { margin-bottom: 20px; }
+  /* The code few people have: last, in the middle like the line above it. */
+  .sh-auth-switch + .sh-auth-referral { margin: -8px 0 0; text-align: center; }
+  /* Someone who asked to sign in sees the form at once, not after a second of fading in. */
+  .sh-auth-card,
+  .sh-auth-card::before { animation: none; }
   .sh-auth-pricing--card { display: block; }
   .sh-auth-mark--compact { display: flex; }
   .sh-auth-title { font-size: 24px; line-height: 30px; }
@@ -382,6 +409,37 @@
   .sh-cta::before { display: none; }
   .sh-cta-slot { display: none; }
 }
+/*
+ * A phone comes here from the app (shell/home/SimpleHome.tsx), so this is one more page of it: the same header, ground,
+ * fields and buttons, in the person's own theme. In a look of its own it was taken for another company's, and people
+ * would not type a password. The tokens are the app's because ../stage.css leaves .is-app out.
+ */
+.sh-auth.is-app { --stage-line: var(--border-subtle); --site-footer-bg: transparent; --accent-ink: inherit; background: var(--bg-app); color-scheme: inherit; }
+.sh-auth.is-app > .sh-header { position: sticky; top: 0; background: var(--bg-app); }
+.sh-auth.is-app .sh-brand:hover { background: none; }
+.sh-auth.is-app .sh-simple-back { margin: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.sh-auth.is-app .sh-simple-back:active { background: var(--bg-active); }
+.sh-auth.is-app .sh-simple-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sh-auth.is-app .sh-simple-back + .sh-brand { margin-left: 0; }
+.sh-auth.is-app .sh-auth-layout { min-height: calc(100% - var(--header-h) - env(safe-area-inset-top, 0px)); padding: 0 calc(16px + env(safe-area-inset-right, 0px)) 32px calc(16px + env(safe-area-inset-left, 0px)); }
+.sh-auth.is-app .sh-auth-layout::before, .sh-auth.is-app .sh-auth-card::before { content: none; }
+.sh-auth.is-app .sh-auth-main { padding-top: clamp(12px, 4dvh, 40px); }
+.sh-auth.is-app .sh-auth-card { width: min(440px, 100%); padding: 0; }
+.sh-auth.is-app .sh-auth-title { font-size: 28px; line-height: 34px; font-weight: var(--weight-semibold); letter-spacing: -0.025em; }
+.sh-auth.is-app .sh-auth-lead { margin: -12px 0 4px; }
+.sh-auth.is-app .ui-input--32 { --ui-input-px: 15px; border-color: var(--border-control); border-radius: 16px; background: var(--bg-raised); }
+/* As the message box: its own edge says it is listening, and lime stays for the button. */
+.sh-auth.is-app .ui-input--32:has(.ui-input-field:focus-visible) { border-color: var(--text); outline: 1px solid var(--text); outline-offset: 0; box-shadow: none; background: var(--bg-raised); }
+.sh-auth.is-app .ui-input--32.is-invalid { border-color: var(--danger); }
+.sh-auth.is-app .sh-auth-submit.ui-btn, .sh-auth.is-app .sh-auth-submit.ui-btn:hover { background: var(--accent-solid); box-shadow: inset 0 0 0 1px var(--accent-border); font-weight: var(--weight-semibold); }
+.sh-auth.is-app .sh-auth-submit.ui-btn:active { background: var(--accent-solid-hover); }
+.sh-auth.is-app .sh-auth-guest.ui-btn, .sh-auth.is-app .sh-auth-guest.ui-btn:hover { border-color: transparent; background: var(--bg-active); box-shadow: none; font-weight: var(--weight-semibold); }
+.sh-auth.is-app .sh-auth-sso.ui-btn { height: 48px; border-radius: var(--r-full); font-size: 16px; font-weight: var(--weight-semibold); }
+.sh-auth.is-app .sh-auth-link, .sh-auth.is-app .sh-auth-link:hover { color: var(--text); text-decoration: underline; }
+@media (max-width: 389px) {
+  .sh-auth.is-app .sh-auth-title { font-size: 24px; line-height: 30px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sh-auth-stage,
   .sh-auth-card,

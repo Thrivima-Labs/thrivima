@@ -24,9 +24,10 @@
 //! bounds), which the catalogue's schemas use.
 
 use super::ai::{
-    is_event_stream, next_chunk, sse_error, sse_response, upstream_message, ChatReq, Egress,
+    is_event_stream, next_chunk, sse_error, sse_response, upstream_message, ChatReq, Egress, Sent,
     ANSWER_LIMIT,
 };
+use super::ai_thinking as thinking;
 use crate::error::{ApiError, ApiResult};
 use axum::body::Bytes;
 use axum::response::{IntoResponse, Response};
@@ -68,16 +69,6 @@ fn supports_fallbacks(model: &str) -> bool {
         model,
         "claude-fable-5-1" | "claude-opus-5-5" | "claude-opus-5" | "claude-sonnet-5-5"
     )
-}
-
-fn check_effort(e: &str) -> ApiResult<()> {
-    if matches!(e, "low" | "medium" | "high" | "xhigh" | "max") {
-        Ok(())
-    } else {
-        Err(ApiError::bad(
-            "effort must be low, medium, high, xhigh or max",
-        ))
-    }
 }
 
 fn text_of(content: &Value) -> String {
@@ -609,7 +600,12 @@ fn translate(mut resp: reqwest::Response) -> mpsc::Receiver<Bytes> {
         let mut buf = String::new();
         let mut pending: Vec<u8> = Vec::new();
         loop {
-            let bytes = match next_chunk(&mut resp, deadline).await {
+            let chunk = tokio::select! {
+                // Hung up on, even while it is silent: it stops writing then.
+                () = tx.closed() => return,
+                c = next_chunk(&mut resp, deadline) => c,
+            };
+            let bytes = match chunk {
                 Ok(Some(b)) => b,
                 Ok(None) => break,
                 Err(msg) => {
@@ -650,10 +646,16 @@ fn translate(mut resp: reqwest::Response) -> mpsc::Receiver<Bytes> {
     rx
 }
 
-pub async fn chat(req: ChatReq, base: reqwest::Url, egress: Egress) -> ApiResult<Response> {
+pub async fn chat(
+    mut req: ChatReq,
+    base: reqwest::Url,
+    egress: Egress,
+    sent: &Sent,
+) -> ApiResult<Response> {
     let url = messages_url(&base);
     let model = req.model.trim().to_string();
     let (system, messages) = to_anthropic(&req.messages)?;
+    req.messages = Vec::new();
     if messages.is_empty() {
         return Err(ApiError::bad("messages need at least one user turn"));
     }
@@ -666,9 +668,10 @@ pub async fn chat(req: ChatReq, base: reqwest::Url, egress: Egress) -> ApiResult
     let mut body = json!({
         "model": model,
         "max_tokens": max_tokens,
-        "messages": messages,
         "cache_control": { "type": "ephemeral" },
     });
+    // Moved: the macro would copy them, and they can be megabytes of pictures.
+    body["messages"] = Value::Array(messages);
     if let Some(s) = system {
         body["system"] = json!(s);
     }
@@ -678,26 +681,26 @@ pub async fn chat(req: ChatReq, base: reqwest::Url, egress: Egress) -> ApiResult
     if req.stream {
         body["stream"] = json!(true);
     }
-    if let Some(e) = req
-        .effort
-        .as_deref()
-        .map(str::trim)
-        .filter(|e| !e.is_empty())
-    {
-        check_effort(e)?;
-        body["output_config"] = json!({ "effort": e });
+    let mut effort = thinking::wanted(&url, &model, req.effort.as_deref());
+    if let Some(e) = effort {
+        body["output_config"] = json!({ "effort": thinking::anthropic_effort(e) });
     }
+    let mut refused_effort = None;
     let key = zeroize::Zeroizing::new(req.api_key.trim().to_string());
     let workspace = super::ai::workspace_header(req.workspace_id.as_deref())?;
     let http = super::ai::vetted_client(&base, req.stream, egress).await?;
     let mut fallbacks = supports_fallbacks(&model);
     let mut stripped = false;
     let resp = loop {
-        let mut b = body.clone();
-        let mut builder = http.post(&url).header("anthropic-version", API_VERSION);
+        let mut builder = http
+            .post(&url)
+            .header("anthropic-version", API_VERSION)
+            .header("content-type", "application/json");
         if fallbacks {
-            b["fallbacks"] = json!("default");
+            body["fallbacks"] = json!("default");
             builder = builder.header("anthropic-beta", FALLBACK_BETA);
+        } else if let Some(o) = body.as_object_mut() {
+            o.remove("fallbacks");
         }
         if !key.is_empty() {
             builder = builder.header("x-api-key", key.as_str());
@@ -706,16 +709,23 @@ pub async fn chat(req: ChatReq, base: reqwest::Url, egress: Egress) -> ApiResult
             builder = builder.header("anthropic-workspace-id", ws);
         }
         let resp = builder
-            .json(&b)
+            .body(sent.wire(body)?)
             .send()
             .await
-            .map_err(|_| ApiError::upstream("the model host did not respond"))?;
+            .map_err(|_| ApiError::upstream(super::ai::NO_RESPONSE))?;
         if resp.status().is_success() {
+            if let Some(e) = refused_effort {
+                thinking::remember_refusal(&url, &model, e);
+            }
             break resp;
         }
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         let msg = upstream_message(&text);
+        body = match sent.again() {
+            Some(b) => b,
+            None => return Err(ApiError::upstream(msg)),
+        };
         if status == reqwest::StatusCode::BAD_REQUEST {
             // A gateway or account without refusal fallbacks: go without.
             if fallbacks && msg.to_ascii_lowercase().contains("fallback") {
@@ -730,16 +740,26 @@ pub async fn chat(req: ChatReq, base: reqwest::Url, egress: Egress) -> ApiResult
                     }
                 }
             }
+            // An older Claude, or a gateway, that takes no effort: its own default.
+            let lower = msg.to_ascii_lowercase();
+            if effort.is_some() && (lower.contains("effort") || lower.contains("output_config")) {
+                refused_effort = effort.take();
+                if let Some(o) = body.as_object_mut() {
+                    o.remove("output_config");
+                }
+                continue;
+            }
         }
         return Err(ApiError::upstream(msg));
     };
+    sent.forget();
     if req.stream && is_event_stream(&resp) {
         return Ok(sse_response(translate(resp)));
     }
     let msg: Value = resp
         .json()
         .await
-        .map_err(|_| ApiError::upstream("the model host returned an unreadable body"))?;
+        .map_err(|_| ApiError::upstream(super::ai::UNREADABLE))?;
     Ok(Json(to_openai_completion(&msg)?).into_response())
 }
 

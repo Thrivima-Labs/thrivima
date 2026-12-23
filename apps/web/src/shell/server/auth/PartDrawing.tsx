@@ -6,7 +6,7 @@
  */
 import { phrase } from "../../../i18n";
 import { BASE, BORE, HOLES, HOUSING_RADIUS, massProperties, POCKET, RIB, roundedRect, SHAFT_HEIGHT, type Point } from "./bracket";
-import { SLOT_KG } from "./story";
+import { SLOT_KG } from "./storyData";
 
 const T = BASE.thickness;
 const L = BASE.length / 2;

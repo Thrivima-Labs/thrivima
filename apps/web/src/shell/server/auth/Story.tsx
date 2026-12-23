@@ -13,7 +13,7 @@ import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../../ui";
 import { PartDrawing } from "./PartDrawing";
 import { notify, type StageBus } from "./stage";
-import { CHAPTERS, LANES, PROMPT, stepAt } from "./story";
+import { CHAPTERS, LANES, PROMPT, stepAt } from "./storyData";
 
 const EASE = [0.2, 0.8, 0.2, 1] as const;
 const rise: Variants = { hidden: { y: "110%" }, shown: { y: "0%", transition: { duration: 0.8, ease: EASE } } };

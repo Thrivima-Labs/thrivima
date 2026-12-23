@@ -28,6 +28,8 @@ import { NumberInput } from "../../ui/components/NumberInput";
 import { Segmented } from "../../ui/components/Segmented";
 import { Toggle } from "../../ui/components/Toggle";
 import { formatLength, plural } from "../../ui/format";
+import { usePhone } from "../../ui/lib/media";
+import { useBackCloses } from "../../shell/phone/back";
 import { coalescedEvents, isPen, isTouch, PalmGuard, safeReleaseCapture, safeSetCapture } from "../../ui/lib/stylus";
 import { getActiveViewport } from "../../viewport/active";
 import type { SketchLayerHandle } from "../../viewport/sketch/types";
@@ -1079,6 +1081,9 @@ export default function SketchSession(props: SessionProps) {
     }
     doCancel();
   };
+
+  // A phone's Back leaves the sketch, not the design. What was drawn is asked about; while the question stands, Back is its own.
+  useBackCloses(usePhone() && !exitOpen, () => (isChanged() ? setExitOpen(true) : doCancel()));
 
   /** Esc: back out exactly one level, ending with "Exit sketch?" (plan section 2.6). */
   const backOut = () => {

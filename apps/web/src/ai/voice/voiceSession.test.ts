@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeStudio, loadWasm } from "../agent/fakeStudio";
 import { partStudioWorkspace } from "../agent/loop";
-import { asksThrough, THROUGH_ALL_REFUSED, throughAllUnasked, VoiceSession, type LiveSocket, type VoiceStatus, type VoiceTurn } from "./voiceSession";
+import { asksThrough, PHOTO_ONLY_TEXT, THROUGH_ALL_REFUSED, throughAllUnasked, VoiceSession, type LiveSocket, type VoiceStatus, type VoiceTurn } from "./voiceSession";
 import { markSketchArgs, pointedResult, wantOf } from "./mark";
 import { currentWorkspace } from "./currentWorkspace";
 
@@ -544,6 +544,46 @@ describe("VoiceSession", () => {
     t.socket.server({ setupComplete: {} });
     await vi.waitFor(() => expect(t.session.current).toBe("muted"));
     expect(t.socket.sent.some((m) => JSON.stringify(m).includes("activity"))).toBe(false);
+  });
+
+  it("shows Gemini a photo before the words that go with it, in order, even while it connects", async () => {
+    const t = setup();
+    await t.session.start({ apiKey: "test-key", model: "gemini-3.8-live", microphone: false });
+    // The setup tells Gemini how to read a photo: sizes come from the user's words.
+    t.socket.onopen?.({});
+    const system = JSON.stringify((t.socket.sent[0].setup as { systemInstruction: unknown }).systemInstruction);
+    expect(system).toMatch(/## Photos/);
+    expect(system).toMatch(/never invent an absolute size/);
+    t.session.sendText("My knife handle broke. Make me a new one, eleven centimetres long, with a slot for the blade.", { data: "UEhPVE8=", thumb: "data:image/jpeg;base64,VEhVTUI=" });
+    expect(t.socket.sent.some((m) => "realtimeInput" in m)).toBe(false);
+    t.socket.server({ setupComplete: {} });
+    await vi.waitFor(() => expect(t.session.current).toBe("muted"));
+    const sent = t.socket.sent.filter((m) => "realtimeInput" in m);
+    expect(sent).toEqual([
+      { realtimeInput: { video: { data: "UEhPVE8=", mimeType: "image/jpeg" } } },
+      { realtimeInput: { text: "My knife handle broke. Make me a new one, eleven centimetres long, with a slot for the blade." } },
+    ]);
+    t.socket.server({ serverContent: { outputTranscription: { text: "A kitchen knife with a cracked handle." }, turnComplete: true } });
+    await vi.waitFor(() => expect(t.turns).toHaveLength(1));
+    // The chat keeps the thumbnail, never the photo itself.
+    expect(t.turns[0]).toMatchObject({ typed: true, photo: "data:image/jpeg;base64,VEhVTUI=", reply: "A kitchen knife with a cracked handle." });
+    expect(JSON.stringify(t.turns[0])).not.toContain("UEhPVE8=");
+  });
+
+  it("answers a photo sent without words, and keeps it in the chat", async () => {
+    const t = setup();
+    await connect(t);
+    t.session.sendText("  ", { data: "UEhPVE8=", thumb: "data:image/jpeg;base64,VEhVTUI=" });
+    expect(t.socket.sent.slice(-2)).toEqual([
+      { realtimeInput: { video: { data: "UEhPVE8=", mimeType: "image/jpeg" } } },
+      { realtimeInput: { text: PHOTO_ONLY_TEXT } },
+    ]);
+    t.socket.server({ serverContent: { turnComplete: true } });
+    await vi.waitFor(() => expect(t.turns).toHaveLength(1));
+    expect(t.turns[0]).toMatchObject({ user: "", photo: "data:image/jpeg;base64,VEhVTUI=" });
+    // Nothing at all is nothing to send.
+    t.session.sendText("   ");
+    expect(t.socket.sent.slice(-1)).toEqual([{ realtimeInput: { text: PHOTO_ONLY_TEXT } }]);
   });
 
   it("needs a key", async () => {

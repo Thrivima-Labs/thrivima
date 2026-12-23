@@ -4,8 +4,9 @@
  *
  * - A stage behind it: the brand column, a 3D showcase of four mechanisms
  *   that build and run in turn on their own, with no controls
- *   (auth/AuthStage, lazy), and the form on a glass card. Phones get the
- *   form and drawings.
+ *   (auth/AuthStage, lazy), and the form on a glass card. A phone gets the
+ *   form alone, in the app's own header, background and buttons (.is-app):
+ *   it comes here from the app, and must not seem to have left it.
  * - Below the fold, sign-in only: a scrolled story of what the product does,
  *   built on one part (auth/Story), and a closing call to action that brings
  *   the reader back to the form.
@@ -13,7 +14,8 @@
  *   never the server's raw text.
  * - The form sits at a fixed distance from the top, so an error or a hint
  *   never moves it.
- * - Single sign-on is a quiet link under an "or" divider.
+ * - Single sign-on is a quiet link under an "or" divider. It asks for the email first when there is none, and says so here
+ *   when nothing is set up for it: the server's answer is never opened as a page.
  * - An invitation's link (`/?signup=<email>`) opens "Create your account"
  *   with the invited address filled in; a bare `/?signup` (the site pages'
  *   "Start designing") opens it empty.
@@ -21,23 +23,24 @@
  *   footer under the story, with the company's registered details.
  */
 import { cloud } from "../../cloud/registry";
-import { phrase } from "../../i18n";
+import { phrase, phraseWith } from "../../i18n";
 import { domAnimation, LazyMotion, m, MotionConfig, useMotionValueEvent, useScroll, useTransform } from "framer-motion";
-import { Box, Eye, EyeOff, Gauge, GitBranch } from "lucide-react";
+import { Box, ChevronLeft, Eye, EyeOff, Gauge, GitBranch } from "lucide-react";
 import { Fragment, type FormEvent, type KeyboardEvent, lazy, type ReactNode, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/http";
 import type { Me } from "../../api/types";
-import type { AuthReferralState } from "../../cloud/types";
-import { Button, Field, friendlyError, Icon, IconButton, Input } from "../../ui";
+import type { AuthReferralState, SsoRefusal } from "../../cloud/types";
+import { Button, Field, friendlyError, Icon, IconButton, Input, usePhone } from "../../ui";
 import { errorInfo } from "../../ui/format/errors";
 import { Logo } from "../../ui/Logo";
 import { isMfaRequired, type LoginResponse, type MfaRequiredResponse } from "../account/twoFactor";
 import { DiscordMark, DISCORD_URL, GitHubMark, GITHUB_URL } from "../community";
-import { endGuest, GUEST_MODE, isGuest, startGuest } from "../guest";
+import { endGuest, forgetSignInAsk, GUEST_MODE, guestLeftAt, isGuest, noteAccount, signedIn, signInAsked, startGuest } from "../guest";
 import { clearPrefetchedMe } from "./prefetch";
 import { offerTour } from "../tour/tour";
 import { AuthStage, STILL, useSlideshow, useStageMode } from "./auth/AuthStage";
 import { GearboxDrawing } from "./auth/GearboxDrawing";
+import { signUpOffer, useSignupCoins } from "./auth/signupCoins";
 import { createStageBus, notify, scrollToChapter } from "./auth/stage";
 import { Story } from "./auth/Story";
 import "./auth.css";
@@ -45,14 +48,16 @@ import "./auth.css";
 // After the password, for accounts with two-step verification: loaded only then.
 const SecondStep = lazy(() => import("./auth/SecondStep"));
 
-type Mode = "login" | "register" | "forgot";
+type Mode = "login" | "register" | "forgot" | "sso";
 type FieldName = "name" | "email" | "password" | "referral";
 interface Problem {
   field: FieldName | null;
   text: string;
 }
 
+const EMAIL = /^\S+@\S+\.\S+$/;
 const MIN_PASSWORD = 8;
+const tooShort = () => phraseWith("Use at least {n} characters.", { n: MIN_PASSWORD });
 
 /** A 403 for an account a platform administrator disabled (not an SSO domain). */
 const isDisabled = (e: unknown) => /\bdisabled\b/i.test(errorInfo(e).message);
@@ -66,7 +71,7 @@ function problemFor(mode: Mode, e: unknown): Problem {
     401: "That email and password don't match. Try again, or reset your password.",
     403: isDisabled(e)
       ? cloud.supportEmail
-        ? `This account has been disabled. Contact ${cloud.supportEmail} if you think this is a mistake.`
+        ? phraseWith("This account has been disabled. Contact {email} if you think this is a mistake.", { email: cloud.supportEmail })
         : "This account has been disabled. Contact your server administrator if you think this is a mistake."
       : "Your organisation signs in with single sign-on. Use “Sign in with SSO” below.",
     conflict: "There's already an account with this email. Sign in instead, or reset your password.",
@@ -78,20 +83,24 @@ function problemFor(mode: Mode, e: unknown): Problem {
   return { field: null, text };
 }
 
+/** Why the school's or company's sign-in page did not open, and what to do instead. */
+const SSO_REFUSED: Record<SsoRefusal, Problem> = {
+  unknown: { field: "email", text: "Thrivima isn't set up for this school or company. Check the email, or go back and sign in another way." },
+  unavailable: { field: null, text: "The sign-in page of your school or company didn't open. Try again in a minute, or go back and sign in another way." },
+};
+
+/** What a single sign-on that ended here said (`?sso_error=`): one of `SsoRefusal` when it never started, the server's own words when it did not finish. */
+const ssoEnd = () => new URLSearchParams(location.search).get("sso_error");
+const isRefusal = (why: string | null): why is SsoRefusal => why === "unknown" || why === "unavailable";
+
 /** The address an invitation link was sent to, if this page was opened from one. */
 function invitedEmail(): string | null {
   const e = new URLSearchParams(location.search).get("signup")?.trim();
-  return e && /^\S+@\S+\.\S+$/.test(e) ? e : null;
+  return e && EMAIL.test(e) ? e : null;
 }
 
-/** Drop `?signup=` once it has done its job, so a reload doesn't reopen sign-up. */
-function forgetInvite(): void {
-  const q = new URLSearchParams(location.search);
-  if (!q.has("signup")) return;
-  q.delete("signup");
-  const rest = q.toString();
-  history.replaceState(history.state, "", `${location.pathname}${rest ? `?${rest}` : ""}${location.hash}`);
-}
+/** Where a dead reset link sends the reader: the sign-in page, open on asking for a new link. */
+const ASK_RESET = "/?forgot#/signin";
 
 const NOOP_REFERRAL: AuthReferralState = {
   validate: () => null,
@@ -99,10 +108,24 @@ const NOOP_REFERRAL: AuthReferralState = {
 };
 const useNoopReferral = () => NOOP_REFERRAL;
 
-/** `reason`: why sign-in is asked for here, said in place of the usual lead (a view-only link's copy). */
-export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reason?: string }) {
+/** What the page opens on: an address asks for one form, an invitation or "Sign up free" for another. */
+function startMode(invited: boolean): Mode {
+  const q = new URLSearchParams(location.search);
+  if (invited || q.has("signup") || signInAsked() === "register") return "register";
+  if (cloud.startSso && isRefusal(ssoEnd())) return "sso";
+  return q.has("forgot") ? "forgot" : "login";
+}
+
+/**
+ * `reason`: why sign-in is asked for here, said in place of the usual lead (a view-only link's copy).
+ * `onBack`: a phone's way back to the page that asked; without it Back returns to what the guest was making.
+ * `onGuest`: what "Continue as guest" does on a phone, where that page is one a guest can go on with.
+ */
+export function AuthPage({ onAuthed, reason, onBack, onGuest }: { onAuthed: (m: Me) => void; reason?: string; onBack?: () => void; onGuest?: () => void }) {
+  const phone = usePhone();
   const [invited] = useState(invitedEmail);
-  const [mode, setMode] = useState<Mode>(invited || new URLSearchParams(location.search).has("signup") ? "register" : "login");
+  const [first] = useState(() => startMode(invited !== null));
+  const [mode, setMode] = useState<Mode>(first);
   const [name, setName] = useState("");
   const [email, setEmail] = useState(invited ?? "");
   const [password, setPassword] = useState("");
@@ -113,6 +136,10 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState<MfaRequiredResponse | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  // Asked for once: a reload after going back to signing in opens on signing in.
+  useEffect(() => {
+    if (first === "forgot") forgetSignInAsk();
+  }, [first]);
   // The closing section's buttons bring the reader to the form, in the mode they chose, ready to type.
   const [focusAsk, setFocusAsk] = useState(0);
   useEffect(() => {
@@ -121,22 +148,69 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
   // The SSO callback returns here with `?sso_error=` when the IdP login failed.
   useEffect(() => {
     if (!cloud.SsoLoginButton) return;
-    const q = new URLSearchParams(location.search).get("sso_error");
-    if (q) setProblem({ field: null, text: "Single sign-on didn't finish. Try again, or sign in with your email and password." });
+    const why = ssoEnd();
+    if (why) setProblem(isRefusal(why) ? SSO_REFUSED[why] : { field: null, text: "Single sign-on didn't finish. Try again, or sign in with your email and password." });
+  }, []);
+  // The school's page is asked for first and opened then: going back meanwhile must not still end there.
+  const leaving = useRef<AbortController | null>(null);
+  useEffect(() => {
+    // Back from the school's page can show this one as it was left, still busy.
+    const again = (e: PageTransitionEvent) => e.persisted && setBusy(false);
+    window.addEventListener("pageshow", again);
+    return () => {
+      window.removeEventListener("pageshow", again);
+      leaving.current?.abort();
+    };
   }, []);
   const switchTo = (m: Mode) => {
+    if (leaving.current) {
+      leaving.current.abort();
+      leaving.current = null;
+      setBusy(false);
+    }
     setMode(m);
     setProblem(null);
     setNotice(null);
     setSsoHint(false);
+  };
+  /** Every way in through this form ends here. A guest session is over before the page that asked goes on. */
+  const authed = (r: Me) => {
+    forgetSignInAsk();
+    clearPrefetchedMe();
+    signedIn();
+    onAuthed({ user: r.user, orgs: r.orgs });
+  };
+  /** To the sign-in page of the email's school or company; without an email the form asks for it first. */
+  const startSso = async () => {
+    const at = email.trim();
+    if (mode !== "sso") {
+      switchTo("sso");
+      if (!EMAIL.test(at)) return setFocusAsk((n) => n + 1);
+    }
+    const going = (leaving.current = new AbortController());
+    setBusy(true);
+    setProblem(null);
+    let why: Problem | null = null;
+    try {
+      const refused = await cloud.startSso!(at, going.signal);
+      why = refused && SSO_REFUSED[refused];
+      // The browser is on its way: the button stays busy until the other page is there.
+      if (!why) return;
+    } catch (err) {
+      why = { field: null, text: friendlyError(err) };
+    }
+    if (going.signal.aborted) return;
+    setBusy(false);
+    setProblem(why);
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setNotice(null);
     // The form checks itself (noValidate), so nothing shows a browser bubble.
     if (mode === "register" && !name.trim()) return setProblem({ field: "name", text: "Enter your name." });
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setProblem({ field: "email", text: "Enter your email address, like ada@example.com." });
-    if (mode === "register" && password.length < MIN_PASSWORD) return setProblem({ field: "password", text: `Use at least ${MIN_PASSWORD} characters.` });
+    if (!EMAIL.test(email.trim())) return setProblem({ field: "email", text: "Enter your email address, like ada@example.com." });
+    if (mode === "sso") return void startSso();
+    if (mode === "register" && password.length < MIN_PASSWORD) return setProblem({ field: "password", text: tooShort() });
     if (mode === "login" && !password) return setProblem({ field: "password", text: "Enter your password." });
     if (mode === "register") {
       const refErr = referral.validate();
@@ -147,7 +221,7 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
     try {
       if (mode === "forgot") {
         await api("POST", "/auth/password-reset", { email: email.trim() });
-        setNotice(`We've emailed a reset link to ${email.trim()}. It works for one hour. Not in your inbox? Check spam.`);
+        setNotice(phraseWith("We've emailed a reset link to {email}. It works for one hour. Not in your inbox? Check spam.", { email: email.trim() }));
         return;
       }
       // Checked before the account exists, so a mistyped code can be fixed instead of silently lost.
@@ -160,9 +234,7 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
         setChallenge(r);
         return;
       }
-      forgetInvite();
-      clearPrefetchedMe();
-      onAuthed({ user: r.user, orgs: r.orgs });
+      authed(r);
     } catch (err) {
       setProblem(problemFor(mode, err));
       // 403 on sign-in or registration means the email's domain must use SSO.
@@ -171,45 +243,58 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
       setBusy(false);
     }
   };
-  const title = mode === "login" ? "Welcome to the future of design" : mode === "register" ? "Create your account" : "Reset your password";
-  const lead = reason && mode !== "forgot" ? reason :
-    mode === "login" ? "Your engineering workspace, reimagined." : mode === "register" ? (invited && email.trim().toLowerCase() === invited.toLowerCase() ? "You've been invited. Create your account with this address to join your team." : "It takes a minute. You can invite your team later.") : "We'll email you a link to choose a new password.";
+  // A phone has no brand column beside the form, so the form's own words say what it is and what it is for.
+  const title = mode === "sso" ? "Sign in with your school or company" : mode === "login" ? (phone ? "Sign in" : "Welcome to the future of design") : mode === "register" ? (phone ? "Sign up free" : "Create your account") : "Reset your password";
+  const joining = !!invited && email.trim().toLowerCase() === invited.toLowerCase();
+  const lead =
+    mode === "sso" ? "Type your school or work email. Your school or company then asks you to sign in."
+    : reason && mode !== "forgot" ? reason
+    : mode === "login" ? (phone ? "See your designs on any phone or computer." : "Your engineering workspace, reimagined.")
+    : mode === "forgot" ? "We'll email you a link to choose a new password."
+    : joining ? "You've been invited. Create your account with this address to join your team."
+    : phone ? "Keep your designs on every phone and computer."
+    : "It takes a minute. You can invite your team later.";
+  // On a phone people come here from "Sign up free": it says what they get, and no price, plan or team (DECISIONS 14).
+  const coins = useSignupCoins(phone && mode === "register" && !reason && !joining);
   const errorOf = (f: FieldName) => (problem?.field === f ? problem.text : undefined);
   const start = (to: "register" | "login") => {
     if (mode !== to) switchTo(to);
     setFocusAsk((n) => n + 1);
   };
+  const restart = () => {
+    setChallenge(null);
+    setPassword("");
+  };
+  // Back undoes the last step first: another form, then the page itself. A build without guests has nowhere to go back to.
+  const leave = onBack ?? (GUEST_MODE ? () => startGuest(guestLeftAt()) : undefined);
+  const opened = first === "register" ? "register" : "login";
+  const back = mode === "sso" ? () => switchTo("login") : mode !== opened ? () => switchTo(opened) : leave;
   if (challenge) {
     return (
-      <AuthLayout>
+      <AuthLayout onBack={restart}>
         <Suspense fallback={null}>
           <SecondStep
             challenge={challenge}
             email={email.trim()}
-            onAuthed={(r) => {
-              forgetInvite();
-              clearPrefetchedMe();
-              onAuthed({ user: r.user, orgs: r.orgs });
-            }}
-            onRestart={() => {
-              setChallenge(null);
-              setPassword("");
-            }}
+            onAuthed={authed}
+            onRestart={restart}
           />
         </Suspense>
       </AuthLayout>
     );
   }
   return (
-    <AuthLayout onStart={start}>
+    <AuthLayout onStart={start} onBack={back}>
       <form ref={form} className="sh-auth-form" onSubmit={submit} noValidate aria-labelledby="sh-auth-title">
         <h1 id="sh-auth-title" className="sh-auth-title">
-          {title}
+          {phrase(title)}
         </h1>
-        <p className="sh-auth-lead">{lead}</p>
+        <p className="sh-auth-lead">
+          {signUpOffer(coins) ?? phrase(lead)}
+        </p>
         {mode === "register" && (
           <Field label="Name" error={errorOf("name")}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" size={32} autoFocus />
+            <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" size={32} autoFocus={!phone} />
           </Field>
         )}
         <Field label="Email" error={errorOf("email")}>
@@ -219,16 +304,17 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
             size={32}
-            autoFocus={mode !== "register"}
+            // Not on a phone: the keyboard would cover the other ways in before they are read.
+            autoFocus={!phone && mode !== "register"}
           />
         </Field>
-        {mode !== "forgot" && (
+        {mode !== "forgot" && mode !== "sso" && (
           <PasswordField
             label="Password"
             value={password}
             onChange={setPassword}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
-            hint={mode === "register" ? `At least ${MIN_PASSWORD} characters.` : undefined}
+            hint={mode === "register" ? phraseWith("At least {n} characters.", { n: MIN_PASSWORD }) : undefined}
             error={errorOf("password")}
             aside={
               mode === "login" ? (
@@ -239,10 +325,10 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
             }
           />
         )}
-        {mode === "register" && referral.renderField?.(errorOf("referral"))}
+        {mode === "register" && !phone && referral.renderField?.(errorOf("referral"))}
         {problem && problem.field == null && (
           <p className="sh-auth-error" role="alert">
-            {problem.text}
+            {phrase(problem.text)}
           </p>
         )}
         {notice && (
@@ -250,18 +336,26 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
             {notice}
           </p>
         )}
-        <Button type="submit" variant="primary" size="xl" loading={busy} className="sh-auth-submit">
-          {mode === "login" ? "Sign in" : mode === "register" ? "Create account" : "Email me a reset link"}
-        </Button>
-        {GUEST_MODE && mode === "login" && (
+        {mode === "forgot" && notice ? (
+          // The link is on its way: sending it again is not the next step.
+          <Button variant="primary" size="xl" onClick={() => switchTo("login")} className="sh-auth-submit">
+            {phrase("Back to sign in")}
+          </Button>
+        ) : (
+          <Button type="submit" variant="primary" size="xl" loading={busy} className="sh-auth-submit">
+            {phrase(mode === "login" ? "Sign in" : mode === "register" ? "Create account" : mode === "sso" ? "Continue" : "Email me a reset link")}
+          </Button>
+        )}
+        {GUEST_MODE && (mode === "login" || (phone && mode === "register")) && (
           // Feature flag (shell/guest): use the app without an account, documents kept in this browser.
-          <Button variant="secondary" size="xl" onClick={() => { startGuest(); offerTour(); }} className="sh-auth-guest">
+          // A phone goes straight back to making things: the tour is built around the full workspace.
+          <Button variant="secondary" size="xl" onClick={() => { if (phone && onGuest) return onGuest(); startGuest(phone ? guestLeftAt() : "#/"); if (!phone) offerTour(); }} className="sh-auth-guest">
             {phrase("Continue as guest")}
           </Button>
         )}
         {mode === "login" && cloud.SsoLoginButton && (
           <Suspense fallback={null}>
-            <cloud.SsoLoginButton email={email} emphasized={ssoHint} />
+            <cloud.SsoLoginButton onStart={() => void startSso()} emphasized={ssoHint} />
           </Suspense>
         )}
         <p className="sh-auth-switch">
@@ -269,7 +363,18 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
             <>
               {phrase("New here?")}{" "}
               <button type="button" className="sh-auth-link" onClick={() => switchTo("register")}>
-                {phrase("Create an account")}
+                {phrase(phone ? "Sign up free" : "Create an account")}
+              </button>
+            </>
+          ) : mode === "forgot" && notice ? (
+            <button type="submit" className="sh-auth-link" disabled={busy}>
+              {phrase("Send the link again")}
+            </button>
+          ) : phone && mode === "register" ? (
+            <>
+              {phrase("Have an account?")}{" "}
+              <button type="button" className="sh-auth-link" onClick={() => switchTo("login")}>
+                {phrase("Sign in")}
               </button>
             </>
           ) : (
@@ -278,7 +383,9 @@ export function AuthPage({ onAuthed, reason }: { onAuthed: (m: Me) => void; reas
             </button>
           )}
         </p>
-        {cloud.AuthPricingLine && (
+        {/* Few have one: on a phone it waits at the end, folded, instead of standing before the button. */}
+        {mode === "register" && phone && referral.renderField?.(errorOf("referral"))}
+        {cloud.AuthPricingLine && !phone && (
           <Suspense fallback={null}>
             <cloud.AuthPricingLine variant="card" />
           </Suspense>
@@ -311,7 +418,7 @@ function PasswordField({
   const id = useId();
   // Caps Lock is the usual reason a right password is refused: say so while typing.
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => setCaps(e.getModifierState?.("CapsLock") ?? false);
-  const capsNote = caps ? "Caps Lock is on." : undefined;
+  const capsNote = caps ? phrase("Caps Lock is on.") : undefined;
   return (
     <Field label={label} hint={[hint, capsNote].filter(Boolean).join(" ") || undefined} error={error} htmlFor={id} aside={aside}>
       <Input
@@ -344,9 +451,10 @@ const EASE = [0.2, 0.8, 0.2, 1] as const;
  * `onStart`, the story and the closing section below. The card keeps a fixed
  * top, so an error or a hint never moves the form; its glass frame slides in
  * while the form itself only fades, for the same reason. Scrolling moves the
- * words and the stage, never the card.
+ * words and the stage, never the card. A phone has Back at the top left and no story: the form is what they came for.
  */
-function AuthLayout({ children, onStart }: { children: ReactNode; onStart?: (to: "register" | "login") => void }) {
+function AuthLayout({ children, onStart, onBack }: { children: ReactNode; onStart?: (to: "register" | "login") => void; onBack?: () => void }) {
+  const phone = usePhone();
   const root = useRef<HTMLDivElement>(null);
   const slot = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -395,7 +503,23 @@ function AuthLayout({ children, onStart }: { children: ReactNode; onStart?: (to:
   return (
     <LazyMotion features={domAnimation} strict>
       <MotionConfig reducedMotion="user">
-        <div className="auth sh-auth" ref={root}>
+        <div className={phone ? "auth sh-auth is-app" : "auth sh-auth"} ref={root}>
+          {phone && (
+            // The app's own header (AppHeader.tsx), which is not loaded here: the way back, and whose page this is.
+            <header className="sh-header is-compact is-simple">
+              <div className="sh-header-start">
+                {onBack && (
+                  <button type="button" className="sh-simple-back" aria-label={phrase("Back")} onClick={onBack}>
+                    <ChevronLeft size={24} aria-hidden="true" />
+                  </button>
+                )}
+                <span className="sh-brand">
+                  <Logo />
+                  <span className="sh-brand-word">{phrase("Thrivima")}</span>
+                </span>
+              </div>
+            </header>
+          )}
           {mode.live && <AuthStage root={root} bus={bus} show={show} mode={mode} />}
           <div className="sh-auth-layout">
             <nav className="sh-auth-nav" aria-label={phrase("Site")}>
@@ -471,25 +595,27 @@ function AuthLayout({ children, onStart }: { children: ReactNode; onStart?: (to:
             </aside>
             <div className="sh-auth-show">
               <div className="sh-auth-slot" ref={slot} aria-hidden="true">
-                {!mode.live && <GearboxDrawing className="sh-auth-drawing" />}
+                {!mode.live && !phone && <GearboxDrawing className="sh-auth-drawing" />}
               </div>
             </div>
             <main className="sh-auth-main">
               <div className="sh-auth-card">
-                <div className="sh-auth-mark sh-auth-mark--compact">
-                  <Logo />
-                  <span>{phrase("Thrivima")}</span>
-                </div>
+                {!phone && (
+                  <div className="sh-auth-mark sh-auth-mark--compact">
+                    <Logo />
+                    <span>{phrase("Thrivima")}</span>
+                  </div>
+                )}
                 {children}
               </div>
-              {onStart && cloud.AuthTourVideo && (
+              {onStart && !phone && cloud.AuthTourVideo && (
                 <Suspense fallback={null}>
                   <cloud.AuthTourVideo variant="line" />
                 </Suspense>
               )}
             </main>
           </div>
-          {onStart && <Story root={root} bus={bus} live={mode.live} onStart={toForm} track={track} />}
+          {onStart && !phone && <Story root={root} bus={bus} live={mode.live} onStart={toForm} track={track} />}
           {onStart && cloud.AuthFooter && (
             <Suspense fallback={null}>
               <cloud.AuthFooter />
@@ -509,9 +635,11 @@ export function ResetPassword() {
   const [problem, setProblem] = useState<{ field: "password" | "confirm" | null; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  // Without its token, used before or older than an hour: no password typed here can work, so ask for a new link instead.
+  const [dead, setDead] = useState(!token);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < MIN_PASSWORD) return setProblem({ field: "password", text: `Use at least ${MIN_PASSWORD} characters.` });
+    if (password.length < MIN_PASSWORD) return setProblem({ field: "password", text: tooShort() });
     if (password !== confirm) return setProblem({ field: "confirm", text: "The two passwords don't match." });
     setBusy(true);
     setProblem(null);
@@ -519,24 +647,40 @@ export function ResetPassword() {
       await api("POST", "/auth/password-reset/confirm", { token, password });
       setDone(true);
     } catch (err) {
-      const expired = "This link has expired or was already used. Ask for a new one from the sign-in page.";
-      setProblem({ field: null, text: friendlyError(err, { 400: expired, 404: expired }) });
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 400 || status === 404) setDead(true);
+      else setProblem({ field: null, text: friendlyError(err) });
     } finally {
       setBusy(false);
     }
   };
   const home = () => {
     if (isGuest()) endGuest();
+    // They have an account and came to use it: a phone must not open as a guest instead of asking for the password.
+    noteAccount();
     history.replaceState(null, "", "/#/");
     location.reload();
   };
+  const askAgain = () => {
+    if (isGuest()) endGuest();
+    location.assign(ASK_RESET);
+  };
   return (
-    <AuthLayout>
+    <AuthLayout onBack={done ? undefined : home}>
       <form className="sh-auth-form" onSubmit={submit} noValidate aria-labelledby="sh-auth-title">
         <h1 id="sh-auth-title" className="sh-auth-title">
-          {phrase("Choose a new password")}
+          {phrase(dead ? "This link has stopped working" : "Choose a new password")}
         </h1>
-        {done ? (
+        {dead ? (
+          <>
+            <p className="sh-auth-lead" role="alert">
+              {phrase("A reset link works once, for one hour. Ask for a new one.")}
+            </p>
+            <Button variant="primary" size="xl" onClick={askAgain} className="sh-auth-submit">
+              {phrase("Get a new link")}
+            </Button>
+          </>
+        ) : done ? (
           <>
             <p className="sh-auth-lead" role="status">
               {phrase("Your password was changed and every other session was signed out.")}
@@ -547,20 +691,15 @@ export function ResetPassword() {
           </>
         ) : (
           <>
-            <p className="sh-auth-lead">{phrase("Use at least")} {MIN_PASSWORD} characters. Other sessions are signed out when it changes.</p>
+            <p className="sh-auth-lead">{phraseWith("Use at least {n} characters. Other sessions are signed out when it changes.", { n: MIN_PASSWORD })}</p>
             <PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" error={problem?.field === "password" ? problem.text : undefined} />
             <PasswordField label="Repeat it" value={confirm} onChange={setConfirm} autoComplete="new-password" error={problem?.field === "confirm" ? problem.text : undefined} />
             {problem && problem.field == null && (
               <p className="sh-auth-error" role="alert">
-                {problem.text}
+                {phrase(problem.text)}
               </p>
             )}
-            {!token && (
-              <p className="sh-auth-error" role="alert">
-                {phrase("This link is missing its token. Ask for a new one from the sign-in page.")}
-              </p>
-            )}
-            <Button type="submit" variant="primary" size="xl" loading={busy} disabled={!token} disabledReason="This link is missing its token" className="sh-auth-submit">
+            <Button type="submit" variant="primary" size="xl" loading={busy} className="sh-auth-submit">
               {phrase("Set password")}
             </Button>
           </>

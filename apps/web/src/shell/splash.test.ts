@@ -2,8 +2,10 @@
  * index.html paints the splash before any stylesheet exists, so it carries
  * its own copy of four tokens. This keeps that copy equal to tokens.css.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import html from "../../index.html?raw";
+import { PHONE_QUERY } from "../ui/lib/media";
+import { chosenTheme, prefKey } from "./prefs";
 
 // Vitest empties CSS imports, `?raw` included, so the token file is read from
 // disk. The app's tsconfig has DOM types only, hence the untyped specifier.
@@ -48,5 +50,40 @@ describe("the inline splash in index.html", () => {
     const script = html.indexOf('localStorage.getItem("graphicad.pref.theme")');
     expect(script).toBeGreaterThan(0);
     expect(script).toBeLessThan(html.indexOf("/src/main.tsx"));
+  });
+
+  describe("picks the theme", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const boot = /<script>([\s\S]*?)<\/script>/.exec(html)![1];
+
+    /** What index.html paints, with these things stored, on this device. */
+    function painted(stored: Record<string, unknown>, { phone, light }: { phone: boolean; light: boolean }) {
+      const localStorage = { getItem: (k: string) => (k in stored ? JSON.stringify(stored[k]) : null) };
+      const matchMedia = (q: string) => ({ matches: q === PHONE_QUERY ? phone : q === "(prefers-color-scheme: light)" && light });
+      const dataset: Record<string, string> = {};
+      new Function("window", "document", "localStorage", "location", boot)({ matchMedia }, { documentElement: { dataset } }, localStorage, { pathname: "/", hash: "" });
+      vi.stubGlobal("localStorage", localStorage);
+      return { painted: dataset.theme, chosen: chosenTheme() };
+    }
+    const theme = prefKey("theme");
+    const mark = prefKey("themeChosen");
+
+    it("a phone's own while none was chosen, and Graphite on a computer", () => {
+      // The second is how the app stored its default for everyone before.
+      for (const stored of [{}, { [theme]: "dark" }]) {
+        expect(painted(stored, { phone: true, light: true })).toEqual({ painted: "light", chosen: null });
+        expect(painted(stored, { phone: true, light: false })).toEqual({ painted: "dark", chosen: null });
+        expect(painted(stored, { phone: false, light: true })).toEqual({ painted: "dark", chosen: null });
+      }
+    });
+
+    it("the chosen one everywhere", () => {
+      for (const phone of [true, false]) {
+        expect(painted({ [theme]: "dark", [mark]: true }, { phone, light: true })).toEqual({ painted: "dark", chosen: "dark" });
+        expect(painted({ [theme]: "light" }, { phone, light: false })).toEqual({ painted: "light", chosen: "light" });
+        expect(painted({ [theme]: "pink" }, { phone, light: false })).toEqual({ painted: "light", chosen: "pink" });
+        expect(painted({ [theme]: "system" }, { phone, light: true })).toEqual({ painted: "light", chosen: "system" });
+      }
+    });
   });
 });

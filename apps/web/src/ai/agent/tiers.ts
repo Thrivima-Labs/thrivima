@@ -22,12 +22,16 @@
  * request and between requests: providers cache a repeated prefix (Gemini
  * implicitly, Claude through the proxy's cache_control), so a stable prefix
  * is billed at the cached rate after the first step.
+ *
+ * An everyday request (everyday.ts: a phone's new or small design) declares
+ * a smaller set still, with every other tool listed by name alone.
  */
 import type { JsonSchema, ToolResult } from "@graphicad/ai-core";
 import { compactDeclaration, everydayCreateSketch, everydayEditSketch, gist, schemaResult, SCHEMA_TOOL, signature, unwrapUse, USE_TOOL, type Decl } from "@graphicad/ai-core";
 
 // The sketch tools' everyday forms and the one-line signature are shared with the MCP server (ai-core's toolTiers.ts).
 export { everydayEditSketch, SCHEMA_TOOL, signature, USE_TOOL };
+import { everydayCatalogue, everydayTool, EVERYDAY_TOOLS } from "./everyday";
 
 export interface FunctionTool {
   type: "function";
@@ -100,9 +104,20 @@ export interface AgentTiers {
 }
 
 /** Splits a request's tools into those declared in full and those reached through tool_schema / use_tool. */
-export function tierAgentTools(all: readonly FunctionTool[], o: { full?: boolean; core?: ReadonlySet<string> } = {}): AgentTiers {
+export function tierAgentTools(all: readonly FunctionTool[], o: { full?: boolean; core?: ReadonlySet<string>; everyday?: boolean } = {}): AgentTiers {
   const declaredAll = (): AgentTiers => ({ tools: [...all], catalogue: "", more: new Map(), declared: new Set(all.map((t) => t.function.name)) });
   if (o.full || JSON.stringify(all).length <= SPLIT_ABOVE_CHARS) return declaredAll();
+  if (o.everyday) {
+    const mine = all.filter((t) => EVERYDAY_TOOLS.has(t.function.name));
+    const others = all.filter((t) => !EVERYDAY_TOOLS.has(t.function.name)).map((t) => t.function.name);
+    return {
+      tools: [...mine.map(everydayTool), SCHEMA_FN, USE_FN],
+      catalogue: everydayCatalogue(others),
+      // A declared tool shows its everyday fields; tool_schema gives the rest of it.
+      more: new Map(all.map((t) => [t.function.name, t.function as Decl])),
+      declared: new Set(mine.map((t) => t.function.name)),
+    };
+  }
   const core = o.core ?? ASSISTANT_CORE;
   const inCore = all.filter((t) => core.has(t.function.name));
   const rest = all.filter((t) => !core.has(t.function.name));

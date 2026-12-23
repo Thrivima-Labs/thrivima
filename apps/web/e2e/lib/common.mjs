@@ -75,8 +75,13 @@ export async function launch({ viewport = { width: 1440, height: 900 }, label = 
  * A watched page in a fresh browser context: a second user gets their own
  * cookies. `url` is the app this page tests (default: the script's URL).
  */
-export async function newPage(browser, { viewport = { width: 1440, height: 900 }, label, url, alsoHosts, allowConsole, ...contextOptions } = {}) {
+export async function newPage(browser, { viewport = { width: 1440, height: 900 }, label, url, alsoHosts, allowConsole, phoneView = "full", ...contextOptions } = {}) {
   const context = await browser.newContext({ viewport, acceptDownloads: true, ...contextOptions });
+  // Phones open in the simple view (docs/design/mobile-chat.md §7); these scripts drive the full layout unless they
+  // ask for the simple one. Set once, so a script that switches views keeps its choice over a reload.
+  await context.addInitScript((v) => {
+    if (location.protocol.startsWith("http") && !localStorage.getItem("graphicad.pref.phoneView")) localStorage.setItem("graphicad.pref.phoneView", v);
+  }, phoneView);
   const page = await context.newPage();
   watch(page, { label, url, alsoHosts, allowConsole });
   if (process.env.E2E_CSS_COVERAGE) await trackCssRules(page);

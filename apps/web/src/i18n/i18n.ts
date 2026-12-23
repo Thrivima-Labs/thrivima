@@ -183,6 +183,12 @@ export function tn(key: PluralKey, count: number, vars?: Vars): string {
   return fill(s, { ...vars, count: nf.format(count) });
 }
 
+/** Whole sentences one after another; empty ones are left out. Chinese and Japanese put no space between them. */
+export const sentences = (...said: readonly (string | false | null | undefined)[]): string => said.filter(Boolean).join(language === "ja" || language === "zh-CN" ? "" : " ");
+
+/** A number inside a phrase, with the digits grouped as the language does. English groups the Indian way, as prices here do. */
+export const numText = (n: number): string => n.toLocaleString(language === "en" ? "en-IN" : language);
+
 /**
  * English text that came as data (a feature's name, a field's help, a
  * command's label) in the current language; itself when there is no
@@ -193,6 +199,9 @@ export function phrase(english: string | undefined): string | undefined;
 export function phrase(english: string | undefined): string | undefined {
   return english === undefined ? undefined : (phrases.ui[english] ?? phrases.catalog[english] ?? (learnFor === language ? learn[english] : undefined) ?? english);
 }
+
+/** phrase() for a sentence with a name or a number in it: `phraseWith("Pay {price}", { price })`. Counted words need tn(). */
+export const phraseWith = (english: string, vars: Vars): string => fill(phrase(english), vars);
 
 /**
  * phrase() for the feature catalogue's own words (a field, a choice, a

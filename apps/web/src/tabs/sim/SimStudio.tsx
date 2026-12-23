@@ -2392,7 +2392,7 @@ export function SimStudio({
 
   // ------------------------------------------------------------------ 17. Render
   const leftDock = (
-    <ResizableDock side="left" label="Simulation" persistKey="sim.left" defaultWidth={296} minWidth={250} maxWidth={440} collapsible>
+    <ResizableDock side="left" label="Simulation" phoneLabel="Setup" persistKey="sim.left" defaultWidth={296} minWidth={250} maxWidth={440} collapsible>
       <div className="sim-dock">
         <Tabs value={dockTab} onValueChange={(v) => setDockTab(v as typeof dockTab)} className="sim-dock-tabs">
           <TabsList size="sm" fill>

@@ -9,6 +9,11 @@
  * than a multiple of what the last one cost, and a costly scene is drawn at
  * half size. A document whose capture is very slow is pictured rarely: the
  * card can be a few minutes stale, the user is never kept waiting.
+ *
+ * On a phone's simple view a design is made in one go and left right after,
+ * and its card with no picture reads as a design that was lost. There the
+ * finished design is owed a picture at once, and one that is still being made
+ * gets none (`owed` and `held`).
  */
 
 /** Full and reduced picture sizes (CSS px of the card are about 240 wide; 480 keeps it sharp at DPR 2). */
@@ -19,6 +24,10 @@ export const SMALL = { w: 240, h: 150 } as const;
 export const QUIET_MS = 4000;
 /** An edit settles for this long first (ms). */
 export const SETTLE_MS = 2000;
+/** A finished design that is owed its picture waits only this long: the view is still moving to fit it (ms). */
+export const OWED_MS = 900;
+/** After a try that found nothing to picture, the next one comes this much later, and each further one twice that (ms). */
+export const BLANK_RETRY_MS = 2500;
 /** Never more often than this (ms). */
 export const MIN_INTERVAL_MS = 20_000;
 /** A capture this slow (ms) is taken at half size from then on. */
@@ -39,6 +48,10 @@ export interface ThumbnailState {
   lastChangeAt: number;
   /** A change (or the opening) not yet pictured. */
   dirty: boolean;
+  /** Finished and not pictured, and whoever made it may go at any moment: neither input nor the last capture's cost holds this one up. */
+  owed?: boolean;
+  /** A request is still changing it, and what it has done may yet be taken back: no picture until it ends. */
+  held?: boolean;
 }
 
 /** How long to wait between captures after one that cost `cost` ms. */
@@ -49,7 +62,11 @@ export function minInterval(cost: number | null): number {
 
 /** Whether a capture may run now; otherwise how long until it is worth asking again (ms). */
 export function captureDue(s: ThumbnailState, now: number): { due: true } | { due: false; retryIn: number } {
-  if (!s.dirty) return { due: false, retryIn: Infinity };
+  if (!s.dirty || s.held) return { due: false, retryIn: Infinity };
+  if (s.owed) {
+    const wait = s.lastChangeAt + OWED_MS - now;
+    return wait <= 0 ? { due: true } : { due: false, retryIn: wait };
+  }
   const waits = [
     s.lastChangeAt + SETTLE_MS - now,
     s.lastInputAt + QUIET_MS - now,

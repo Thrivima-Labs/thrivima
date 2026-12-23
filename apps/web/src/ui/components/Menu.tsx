@@ -1,5 +1,7 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useBackCloses } from "../../shell/phone/back";
+import { usePhone } from "../lib/media";
 import { noteOverlayClosed, setMenuReturnTarget } from "./focusReturn";
 import { MenuEntries, type MenuKit } from "./MenuEntries";
 import { resolveMenuItems, type MenuItem, type MenuItemsSource } from "./menuModel";
@@ -68,13 +70,16 @@ export function Menu({ trigger, items, align = "start", side = "bottom", classNa
   useEffect(() => {
     if (isOpen) setMenuReturnTarget(triggerRef.current);
   }, [isOpen]);
+  const change = (o: boolean) => {
+    setOwnOpen(o);
+    onOpenChange?.(o);
+  };
+  const phone = usePhone();
+  useBackCloses(isOpen && phone, () => change(false));
   return (
     <DropdownMenu.Root
       open={isOpen}
-      onOpenChange={(o) => {
-        setOwnOpen(o);
-        onOpenChange?.(o);
-      }}
+      onOpenChange={change}
       modal={modal}
     >
       <DropdownMenu.Trigger asChild className={className} ref={triggerRef}>

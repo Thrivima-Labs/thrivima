@@ -1,5 +1,5 @@
-//! Login rate limiting, password reset, mention email, branch deletion and
-//! trash purge.
+//! Login rate limiting, password reset, mention email, branch deletion, trash
+//! purge and how the web app's files are served.
 
 mod common;
 
@@ -28,6 +28,75 @@ async fn sign_in_says_whether_the_account_or_the_password_is_wrong() {
     assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
     let v: Value = r.json().await.unwrap();
     assert_eq!(v["error"]["code"], "wrong_password");
+}
+
+/// The server with a built web app: a start page and one part of it.
+async fn with_the_app() -> (TestServer, tempfile::TempDir) {
+    let web = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir(web.path().join("assets")).unwrap();
+    std::fs::write(web.path().join("index.html"), "<!doctype html>start").unwrap();
+    std::fs::write(web.path().join("assets/part-1a2b.js"), "export {}").unwrap();
+    let dir = web.path().to_path_buf();
+    let s = TestServer::start_with(|c| c.static_dir = Some(dir)).await;
+    (s, web)
+}
+
+/// Its status, how long it may be kept, and what it says.
+async fn file(
+    s: &TestServer,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> (StatusCode, String, String) {
+    let mut rb = Client::anonymous(&s.url).get(format!("{}{path}", s.url));
+    for (name, value) in headers {
+        rb = rb.header(*name, *value);
+    }
+    let r = rb.send().await.unwrap();
+    let kept = r.headers().get("cache-control");
+    let kept = kept.map_or("", |v| v.to_str().unwrap()).to_string();
+    (r.status(), kept, r.text().await.unwrap())
+}
+
+#[tokio::test]
+async fn a_missing_part_of_the_app_is_not_the_start_page() {
+    let (s, _web) = with_the_app().await;
+    let (status, kept, body) = file(&s, "/assets/part-1a2b.js", &[]).await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "export {}"));
+    assert_eq!(kept, "public, max-age=31536000, immutable");
+    for path in [
+        "/assets/missing-3c4d.js",
+        "/assets/missing/deeper.css",
+        "/assets/missing",
+    ] {
+        // Asked for the first time, and by a browser that kept the start page as this.
+        let kept_it = [("if-modified-since", "Fri, 01 Jan 2100 00:00:00 GMT")];
+        for headers in [&[][..], &kept_it] {
+            let (status, kept, body) = file(&s, path, headers).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+            assert_eq!(kept, "no-store", "{path}");
+            assert!(!body.contains("start"), "{path}: {body}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn any_other_unknown_path_is_the_start_page() {
+    let (s, _web) = with_the_app().await;
+    for path in [
+        "/",
+        "/d/1234",
+        "/pricing",
+        "/part-1a2b.js",
+        "/assetsandmore",
+    ] {
+        let (status, kept, body) = file(&s, path, &[]).await;
+        assert_eq!(
+            (status, kept.as_str()),
+            (StatusCode::OK, "no-cache"),
+            "{path}"
+        );
+        assert_eq!(body, "<!doctype html>start", "{path}");
+    }
 }
 
 #[tokio::test]

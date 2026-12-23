@@ -75,6 +75,26 @@ describe("chats of a document item", () => {
     expect(chats.openChat(item)).toBe("far");
   });
 
+  it("goes on with the newest chat where this browser had none, but not over words typed meanwhile", async () => {
+    const list = [{ id: "far", title: "A plate", count: 1, updated_at: Date.now() }];
+    server["GET /ai/chats"] = list;
+    server["GET /ai/chats/far"] = { entries: [{ id: "a", role: "user", content: "a plate" }] };
+    const opened = async (docId: string, before: (key: string) => void = () => undefined) => {
+      const item = `doc:${docId}`;
+      chats.bindItem(item, docId);
+      before(chats.chatKeyOf(item, chats.openChat(item)));
+      await chats.refreshChats(item);
+      await chats.takeUpChat(item);
+      return chats.openChat(item);
+    };
+    expect(await opened("e1")).toBe("far");
+    expect(await opened("e2", (key) => sessionStorage.setItem(`graphicad.phone.draft.${key}`, "thicker"))).not.toBe("far");
+    expect(await opened("e3", (key) => conv.saveConversation(key, [{ id: "m", role: "user", content: "x" }]))).not.toBe("far");
+    // A new chat asked for stays new.
+    expect(await opened("e4", () => chats.startNewChat("doc:e4"))).not.toBe("far");
+    await flush();
+  });
+
   it("fetches all document chats without a tab key filter for doc:<id> items", async () => {
     const item = "doc:d7";
     chats.bindItem(item, "d7");

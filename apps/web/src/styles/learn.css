@@ -244,6 +244,27 @@ a.sh-learn-navrow { text-decoration: none; }
   .learn-nav { max-height: 35vh; border-right: 0; border-bottom: 1px solid var(--border); }
   .learn-main { padding: var(--sp-5) var(--sp-4) var(--sp-10); }
 }
+/* Phones: one page with one scroll. Search first, then every topic behind one button, then the page. */
+@media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
+  .learn { display: block; overflow-y: auto; font-size: 16px; line-height: 24px; }
+  .learn .list-row, .learn .doc { font-size: 16px; }
+  .sh-learn-all > :not(summary) { margin-inline: 8px; }
+  .learn-nav { max-height: none; overflow: visible; padding: 12px 16px 0; border: 0; background: none; }
+  .learn-main { overflow: visible; padding: 16px 16px 40px; }
+  .learn-main h1 { font-size: 26px; line-height: 32px; }
+  .learn-main .lead { font-size: 16px; line-height: 24px; }
+  .learn { --r-sm: 12px; --r-md: 12px; --r-lg: 16px; }
+  .sh-learn-all { border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-panel); }
+  .sh-learn-all > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 16px; font-size: 16px; list-style: none; cursor: pointer; }
+  .sh-learn-all > summary::-webkit-details-marker { display: none; }
+  .sh-learn-all > summary:focus-visible { border-radius: 16px; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  .sh-learn-all[open] > summary > svg { transform: rotate(180deg); }
+  .sh-learn-all[open] { padding-bottom: 8px; }
+  .sh-learn-navrow { justify-self: start; min-height: 44px; font-size: 16px; }
+  .sh-learn-navrow[aria-current="page"] { box-shadow: none; }
+  /* Links in a line of text: a finger's height without spreading the lines. */
+  .learn-main p a.link, .learn-main li a.link, .learn-main .sh-card-link, .learn-main .sh-cmd-link { display: inline-block; padding-block: 10px; margin-block: -10px; }
+}
 
 /*
  * Phones: the width of the screen, on the chat bar and what grows up from it (--ui-chat-clear, styles/mobile.css),
@@ -257,6 +278,6 @@ a.sh-learn-navrow { text-decoration: none; }
     overflow: auto;
   }
 }
-@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
   .lesson, .lesson[data-side] { right: calc(min(50vw, 400px) + var(--sp-4)); }
 }

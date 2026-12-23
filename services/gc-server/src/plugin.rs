@@ -21,7 +21,12 @@ pub struct TabCounts {
     pub assemblies: i64,
     /// True when the client is creating a built-in sample copy.
     pub is_sample: bool,
+    /// True when the document is a fork: a copy of a project another account published.
+    pub is_fork: bool,
 }
+
+/// New accounts one address may make in 15 minutes, unless a plugin says otherwise.
+pub const SIGNUPS_PER_IP: u32 = 20;
 
 /// Extension hooks implemented by cloud/enterprise distributions of `gc-server`.
 ///
@@ -94,6 +99,12 @@ pub trait CloudPlugin: Send + Sync + 'static {
     /// and password reset.
     fn check_sso_enforcement(&self, _conn: &Connection, _email: &str) -> ApiResult<()> {
         Ok(())
+    }
+
+    /// New accounts one address may make in 15 minutes. A school class shares
+    /// one address, so a distribution may let its administrators raise this.
+    fn signups_per_ip(&self, _conn: &Connection) -> ApiResult<u32> {
+        Ok(SIGNUPS_PER_IP)
     }
 
     /// Enforce document creation / tab-count quotas when creating or importing

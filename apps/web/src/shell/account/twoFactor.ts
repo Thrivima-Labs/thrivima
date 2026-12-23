@@ -4,6 +4,7 @@
  * recovery codes are shown, what a typed code is, and the QR code's path.
  */
 import type { Me } from "../../api/types";
+import { phrase, phraseWith, sentences, tn } from "../../i18n";
 
 // ---------------------------------------------------------------- types (subset of @graphicad/protocol)
 
@@ -97,9 +98,9 @@ export function qrPath(matrix: readonly (readonly boolean[])[]): string {
 
 /** The one-line state for the settings card. */
 export function statusLine(s: TwoFactorStatus): string {
-  if (!s.available) return "You sign in with single sign-on, so your identity provider asks for any second step.";
-  if (!s.enabled) return s.required_by ? `${s.required_by} requires it: you'll set it up the next time you sign in with your password.` : "Off. Signing in needs only your password.";
+  if (!s.available) return phrase("You sign in with single sign-on, so your identity provider asks for any second step.");
+  if (!s.enabled) return s.required_by ? phraseWith("{org} requires it: you'll set it up the next time you sign in with your password.", { org: s.required_by }) : phrase("Off. Signing in needs only your password.");
   const left = s.recovery_codes_left;
-  const codes = left === 0 ? "No recovery codes left: make new ones." : left === 1 ? "1 recovery code left." : `${left} recovery codes left.`;
-  return `On. Signing in with your password also asks for a code from your authenticator app. ${codes}`;
+  const codes = left === 0 ? phrase("No recovery codes left: make new ones.") : tn("account.codesLeft", left);
+  return sentences(phrase("On. Signing in with your password also asks for a code from your authenticator app."), codes);
 }

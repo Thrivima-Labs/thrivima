@@ -93,7 +93,7 @@ const part: Record<string, string> = {
   "Couldn't start the lesson": "无法开始课程",
   "Create": "创建",
   "Create account": "创建账户",
-  "Create your account": "创建您的账户",
+  "Create your account": "创建你的账户",
   "Creo": "Creo",
   "Critical layer band": "关键层带",
   "Crossing selection: takes what the box touches": "交叉选择：选取框接触到的对象",

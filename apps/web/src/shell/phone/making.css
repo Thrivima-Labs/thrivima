@@ -1,0 +1,23 @@
+/*
+ * The card of a design on its way (MakingStage.tsx): the design's page, drawn over whatever is under it. Everything in
+ * it has that page's own classes; here is only where it lies.
+ */
+.sh-making {
+  /* The box's height and nothing over the canvas: the page under it may still say how tall its own is. */
+  --ui-chat-h: calc(68px + env(safe-area-inset-bottom, 0px));
+  --ui-chat-cover-h: 0px;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dock-overlay);
+}
+.sh-making[data-over] { pointer-events: none; }
+.sh-making .sh-header-start[aria-busy] { opacity: 0.55; }
+.sh-making-view { flex: 1 1 auto; min-height: 0; background: linear-gradient(180deg, var(--viewport-top), var(--viewport-bottom)); }
+/* The chat's text size, which the stage has from the chat on the design's own page. */
+.sh-making-view > div { font-size: 16px; line-height: 24px; outline: none; }
+/* ⋯ comes with the design; its place is kept, so the coins stay where they are. */
+.sh-making-more { flex: none; width: 44px; height: 44px; }
+.sh-making-words > .ai-phone-ph { display: block; }
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
+  .sh-making { --ui-chat-h: 0px; }
+}

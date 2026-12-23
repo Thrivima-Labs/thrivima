@@ -605,26 +605,31 @@ export function DocumentNavigator(props: DocumentNavigatorProps) {
             </span>
           )}
         </button>
-        <IconButton
-          size={24}
-          icon={Search}
-          label="Search the document"
-          shortcut="Mod+Shift+F"
-          description="Element names and what is inside them: features, instances, sheets, modules"
-          pressed={showSearch && !collapsed}
-          className="sh-docnav-search-btn"
-          onClick={() => (searchOpen && !q ? closeSearch() : openSearch())}
-        />
-        <IconButton
-          size={24}
-          icon={Network}
-          label="Relationships"
-          shortcut="Mod+Shift+G"
-          description="Every link between the elements, the version each reads, and the variables they share, as a graph"
-          className="sh-docnav-rel-btn"
-          onClick={() => openRelations({ focus: active?.id })}
-        />
-        <AddTabMenu options={addOptions} onAdd={onAdd} disabledReason={readOnlyReason} side="bottom" label="Add element" className="sh-docnav-add" />
+        {/* A phone has these with their words: in the header's switcher and under Document in Tools. */}
+        {!phone && (
+          <>
+            <IconButton
+              size={24}
+              icon={Search}
+              label="Search the document"
+              shortcut="Mod+Shift+F"
+              description="Element names and what is inside them: features, instances, sheets, modules"
+              pressed={showSearch && !collapsed}
+              className="sh-docnav-search-btn"
+              onClick={() => (searchOpen && !q ? closeSearch() : openSearch())}
+            />
+            <IconButton
+              size={24}
+              icon={Network}
+              label="Relationships"
+              shortcut="Mod+Shift+G"
+              description="Every link between the elements, the version each reads, and the variables they share, as a graph"
+              className="sh-docnav-rel-btn"
+              onClick={() => openRelations({ focus: active?.id })}
+            />
+            <AddTabMenu options={addOptions} onAdd={onAdd} disabledReason={readOnlyReason} side="bottom" label="Add element" className="sh-docnav-add" />
+          </>
+        )}
       </div>
       {!collapsed && (
         <>

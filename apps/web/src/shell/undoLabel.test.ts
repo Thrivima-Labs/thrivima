@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentUndoLabel, imperative, nextUndoSummary } from "./undoLabel";
+import { documentUndoLabel, hasUndone, imperative, nextUndoSummary } from "./undoLabel";
 
 const h = (summary: string, user = "you", seq = 0) => ({ seq, user, time: 0, summary });
 
@@ -13,6 +13,13 @@ describe("document undo label", () => {
     const history = [h("Added Extrude 1"), h("Deleted Fillet 1"), h("Undo: Deleted Fillet 1")];
     expect(nextUndoSummary(history)).toBe("Added Extrude 1");
     expect(nextUndoSummary([...history, h("Redo: Deleted Fillet 1")])).toBe("Deleted Fillet 1");
+  });
+
+  it("knows whether there is anything to put back", () => {
+    const [made, undone, redone] = [h("Added Extrude 1"), h("Undo: Added Extrude 1"), h("Redo: Added Extrude 1")];
+    expect([[], [made], [made, undone], [made, undone, redone], [made, undone, undone, redone], [made, undone, made]].map((l) => hasUndone(l))).toEqual([false, false, true, false, true, false]);
+    // Someone else's undo is theirs to take back.
+    expect(hasUndone([h("Added Extrude 1", "u1"), h("Undo: Added Fillet 1", "u2")], "u1")).toBe(false);
   });
 
   it("counts only this user's edits in a shared document", () => {

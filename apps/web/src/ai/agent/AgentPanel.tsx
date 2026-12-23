@@ -5,7 +5,7 @@
  * step with a change card (Undo, Show in tree). Stop discards everything.
  * Loaded lazily: none of this is in the Component's first load.
  */
-import { phrase } from "../../i18n";
+import { numText, phrase, phraseWith, sentences, tn } from "../../i18n";
 import {
   ArrowRight,
   ArrowUp,
@@ -13,22 +13,24 @@ import {
   AudioLines,
   Camera,
   Check,
-  ChevronDown,
-  ChevronUp,
   CircleAlert,
   CircleHelp,
   Copy,
   History,
+  Image,
   Info,
   ListTree,
+  MessageCircle,
   Mic,
   Paperclip,
   Pencil,
   PhoneOff,
   Plus,
+  Redo2,
   RotateCcw,
   ScanEye,
   Send,
+  SendHorizontal,
   Upload,
   Settings2,
   Sparkles,
@@ -38,9 +40,10 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, lazy, type ReactElement, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, lazy, type ReactElement, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
+  ActionSheet,
   Badge,
   Button,
   Collapsible,
@@ -52,10 +55,12 @@ import {
   Menu,
   Popover,
   Select,
+  SheetRow,
   Spinner,
   Textarea,
   toast,
   useDock,
+  usePhone,
   type BadgeTone,
   type MenuItem,
 } from "../../ui";
@@ -73,9 +78,10 @@ import { setAnalysisState } from "../../partstudio/analysis/state";
 import { Markdown } from "../Markdown";
 
 const CaptureAnnotator = lazy(() => import("./CaptureAnnotator"));
-import { isGemini, isPlatform, loadAiSettings, loadBrowserKeys, loadGatewayModels, PLATFORM_BASE, presetOf, ready, saveAiSettings, saveBrowserKeys, serverLends, visionOf, type AiSettings } from "../settings";
+import { isPlatform, loadAiSettings, loadBrowserKeys, loadGatewayModels, PLATFORM_BASE, presetOf, ready, saveAiSettings, saveBrowserKeys, serverLends, visionOf, type AiSettings } from "../settings";
+import { paysCoins as paysCoinsFor, withGeminiKey } from "../whoPays";
 import { loadServerKeys, type ServerKeys } from "../keyVault";
-import { modelChoices, pickModel, platformChoiceId, type KeyInventory } from "../modelChoices";
+import { modelChoices, phoneChoices, pickModel, platformChoiceId, type KeyInventory } from "../modelChoices";
 import { importDocument } from "../../import/bus";
 import { ATTACH_ACCEPT, ATTACH_LOCAL_REASON, attachFile, kindOfName, nextAttachmentId, partsOf, photoFile, type ChatAttachment } from "./attachments";
 import { AttachmentChips, tokensText } from "./AttachmentChips";
@@ -83,19 +89,38 @@ import { admit, duplicateOf, fingerprintOf, limiter, MAX_FILES_PER_MESSAGE, MAX_
 import type { StudioApi } from "../tools";
 import { fingerprint, undoFingerprintMatches, type ChangeItem, type ChangeSummary } from "./changes";
 import { runCommand } from "../../ui/commands";
-import { attachmentsOf, entryId, historyOf, loadConversation, updateConversation, watchConversation, withContext, type ChatEntry } from "./conversation";
-import { bindItem, chatKeyOf, chatList, clearLocalOnlyChats, deleteChat, openChat, refreshChats, resumeChat, startNewChat, watchChats, type ChatMeta } from "./chats";
-import { endRun, liveRun, noticeIfAway, showingConversation, startRun, stopRun, subscribeRuns, updateRun, type LiveRun } from "./runs";
-import { useActiveBranch } from "./previewStore";
+import { attachmentsOf, entryId, historyOf, loadConversation, rereadConversation, updateConversation, watchConversation, withContext, type ChatEntry } from "./conversation";
+import { bindItem, chatKeyOf, chatList, clearLocalOnlyChats, deleteChat, openChat, refreshChats, resumeChat, startNewChat, takeUpChat, watchChats, type ChatMeta } from "./chats";
+import { endRun, isShowing, liveRun, noticeIfAway, showingConversation, startRun, stopRun, subscribeRuns, updateRun, wasCut, type LiveRun } from "./runs";
+import { aiPreviewKey, peekAiPreview, useActiveBranch } from "./previewStore";
+import { patientHost, patientModel } from "./patient";
+import { LEFT, tellAway } from "./awayNews";
+import { keepRequest, watchElsewhere, workingElsewhere, workingSince } from "./unfinished";
+import { isSimpleView } from "../../ui/layout/simpleView";
+import { endMaking, handOver, makingStopped, takeEarly } from "../../shell/phone/making";
+import type { Early } from "./early";
 import { asAgentHost } from "./host";
 import { atMenuKey, deleteMentionBefore, filterMentions, insertMention, mentionQuery, mentionsIn, sentMentions, withoutMention, type AtMenu, type Mention, type SentMention } from "./mentions";
 import { documentMentions, isDocRef } from "./docMentions";
 import { selectStudioMention, studioMentions, studioRefExists } from "./studioMentions";
 import { featureClassName } from "../../ui/icons/featureClass";
 import { httpModel, onServerKey, platformModelFor, type ChatModel } from "./llm";
-import { limitOf, platformState, refreshPlatform, setTurnstileToken, subscribePlatform } from "../platform";
-import { AllowanceMeter, LimitCard, takeKeptDraft } from "./PlatformLimit";
+import { aboutCoins, coinsNow, coinsUsed, limitOf, type LimitInfo, platformState, refreshPlatform, refusalNow, setTurnstileToken, subscribePlatform, tookRefusal, triesText } from "../platform";
+import { refusalText } from "../limitWords";
+import { checkCoins, costInText, jobSize, type JobSize, priceOf, usedText } from "../coins";
+import { CoinCost, useCoinCheck } from "../../shell/phone/CoinCost";
+import { CoinIcon } from "../../shell/phone/CoinIcon";
+import { openCoins } from "../../shell/phone/coinsBus";
+import { noteCoinName } from "../../shell/phone/coinsPage";
+import { SaveSheet } from "../../shell/phone/SaveSheet";
+import { asName, nameChange, nameTagOf } from "../../shell/home/examples/nameTag";
+import { madeReady } from "../../shell/home/examples/opening";
+import { AllowanceMeter, HumanCheck, keepDraftForLater, LimitCard, RefusalNote, takeKeptDraft } from "./PlatformLimit";
+import { endGuest } from "../../shell/guest";
+import { NextSteps, SimpleCard, SimpleStage, type StageMode, useFresh, useLingering } from "./SimpleStage";
+import { ACTION_WORDS, asksSomething, buttonWords, CONTINUE_LEAD, doneSteps, goesOn, isCarryOn, keepSizes, madeFromNothing, opensSimpleChat, ownWords, SAY_NO, SAY_YES, sendWord, simpleCard, simplePlaceholder, troubleOf, UNDO_KEEPS, undoTargets, workingWords, type SimpleAction, type SimpleCard as Card } from "./simpleTalk";
 import { aiUsageSession, type AiUsageHandle } from "../../cloud/usage";
+import { delivered, isOutline, madeSomething } from "./delivered";
 import { partStudioWorkspace, runAgent, type AgentOutcome, type ChatTurn, type RunOptions, type Step, type WorkspaceFactory } from "./loop";
 import { scriptedModel, type ScriptTurn } from "./scripted";
 import { VoiceBar } from "../voice/VoiceBar";
@@ -103,6 +128,7 @@ import { partOfRef, type StudioSnapshot } from "../context";
 import { RELAY_TOOL, type RelayAnswer } from "../voice/voiceSession";
 import { clearMark, getMarks, subscribeMark } from "../voice/mark";
 import { AiSetup } from "../AiSetup";
+import { ChatToggle } from "./ChatToggle";
 import { AdCard } from "../ads/AdCard";
 import { onAdRequest } from "../ads/adRequest";
 import { base64Of, blobOf, getAdReference, markAdLive, putAdImage, putAdReference } from "../ads/adStore";
@@ -112,13 +138,15 @@ import { renderProductShot } from "../ads/productShot";
 import { failAll, geminiGenerate, makeAdImages, newAdEntry, pickPart, serverGenerate, stylesOf, withTile, type AdEntry, type Generate } from "../ads/runAd";
 import { hasServerEleven, hasServerGemini, probeServerGemini, subscribeServerGemini } from "../voice/voiceSettings";
 import { displayPartName, partsMap } from "../../partstudio/partProps";
+import type { RegenResult } from "../../partstudio/regen";
 import { maybeAutoNameDocument } from "./autoName";
 import { onVoiceWish, requestVoice, requestVoiceStop, subscribeVoiceStatus, voiceIsOn, voiceStatus } from "../voice/launch";
-import { usePhoneChat } from "../phoneChat";
+import { onPhoneDesignTurned, usePhoneChat, usePhoneDesign } from "../phoneChat";
 import { describeRef } from "../../partstudio/references";
-import { clearIfSent, editChatDraft, imeEnter, isWriting, opensChat, phoneDrafts, phoneStatus, restoreIfEmpty, seenIn, watchDraftEdits, type DraftEdit, type ModelState } from "./phoneStatus";
+import { clearIfSent, editChatDraft, imeEnter, isWriting, opensChat, phoneDrafts, phoneStatus, restoreIfEmpty, seenIn, storedDraft, storeDraft, tellUndoOnce, watchDraftEdits, type DraftEdit, type ModelState } from "./phoneStatus";
 import { loadVoiceSettings, voiceReady } from "../voice/voiceSettings";
 import type { VoiceStatus, VoiceTurn } from "../voice/voiceSession";
+import { isPhotoFile, preparePhoto, type Photo } from "../voice/photo";
 import "./agent.css";
 import "./phone.css";
 
@@ -146,11 +174,6 @@ declare global {
   }
 }
 
-/**
- * The text model's settings as sent: a Gemini model without a key of its own takes the Gemini key from the voice
- * settings (one key for talking, typing and images); with none, the request goes on the server's (llm.ts).
- */
-const withGeminiKey = (s: AiSettings): AiSettings => (isGemini(s) && !s.apiKey.trim() ? { ...s, apiKey: loadVoiceSettings().apiKey.trim() } : s);
 /** A text model is set up: as the settings say, or a Gemini model the server's key runs (Gemma is not one). */
 const textReady = (s: AiSettings): boolean =>
   isPlatform(s) ? (platformState().models ?? []).length > 0 : ready(withGeminiKey(s)) || (serverLends(s) && (hasServerGemini() || (platformState().models ?? []).length > 0));
@@ -212,16 +235,22 @@ function watchPicks(onChange: () => void): () => void {
   };
 }
 const noWatch = () => () => undefined;
+/** Changes taken back since this page opened. Only these can be put back: the way back does not outlast the page. */
+const undoneHere = new Set<string>();
 /** A send whose run has started: what the run takes from it. */
 interface Begun {
   ac: AbortController;
   scripted: ChatModel | null;
   history: ChatTurn[];
   words: string;
+  /** The person's message in the chat, by its id. */
+  user: string;
   context: ChatEntry["context"] | null;
   mentioned: SentMention[];
   attached: ChatAttachment[];
   chatAttachments: ChatAttachment[];
+  /** The same request, sent from the home before this design was open (early.ts). */
+  early: Early | null;
 }
 /** Talk's one-time explanation on a phone was accepted in this browser. */
 const TALK_OK = "graphicad.phone.talkConfirmed";
@@ -238,7 +267,16 @@ function ModelPicker({ settings, inventory, onPick, disabled }: { settings: AiSe
   let current = choices.find((c) => c.id === currentId) ?? choices.find((c) => c.id === "current");
   // A legacy Gemini setting lent Thrivima's key goes to whichever model the plan offers: name that one.
   if (current?.source === "server" && !isPlatform(settings)) current = choices.find((c) => c.id === platformChoiceId(platformModelFor(settings))) ?? current;
+  const few = phoneChoices(choices);
   const options = [...choices.map((c) => ({ value: c.id, label: c.label })), { value: SETUP_MODEL, label: "Set up another model…", icon: Settings2 }];
+  // A phone asks only where there is something to choose, and names the model, not whose key it runs on.
+  if (usePhone())
+    return few ? (
+      <div className="ai-model-row">
+        <span className="ai-model-row-label" aria-hidden="true">{phrase("AI model")}</span>
+        <Select size={24} className="ai-model-pick" value={current?.id} onValueChange={onPick} options={few.map((c) => ({ value: c.id, label: c.label }))} aria-label={phrase("AI model")} disabled={disabled} />
+      </div>
+    ) : null;
   return (
     <div className="ai-model-row" title={current ? `Messages go to ${current.model}, ${current.sourceSentence}.` : undefined}>
       <span className="ai-model-row-label" aria-hidden="true">{phrase("Send to")}</span>
@@ -371,7 +409,7 @@ function partStudioSurface(api: StudioApi, phone = false): AgentSurface {
     emptyHint: "Describe a part or a change: \"a 60 × 40 × 10 mm plate with four M5 holes 6 mm from the corners\". It sketches, builds and checks each step, and you can undo it all at once.",
     showLabel: "Show in tree",
     placeholder: noKernel ? "Sketch a 30 mm hexagon on Top, fully defined…" : "Add four M5 holes 6 mm from the corners of the top face…",
-    run: (o) => runAgent({ ...o, host }),
+    run: (o) => runAgent({ ...o, host: phone && o.plain ? patientHost(host, { signal: o.signal, onOffline: o.events?.onOffline }) : host }),
     mentions: () => studioMentions(api.snapshot(), host.doc?.()),
     mentionExists: (ref) => studioRefExists(api.snapshot(), host.doc?.(), ref),
     selectMention: (m) => void selectStudioMention(host, m.ref),
@@ -431,7 +469,7 @@ export default function AgentPanel(props: { api?: StudioApi; surface?: AgentSurf
   // opening another chat or starting a new one gives a fresh panel on that conversation.
   bindItem(item, docId);
   const chat = useSyncExternalStore(useCallback((f: () => void) => watchChats(item, f), [item]), () => openChat(item));
-  useEffect(() => void refreshChats(item), [item]);
+  useEffect(() => void refreshChats(item).then(() => (isSimpleView() ? takeUpChat(item) : undefined)), [item]);
   const chatKey = chatKeyOf(item, chat);
   return <TabAgentPanel key={`${chatKey}@${branch ?? ""}`} chatKey={chatKey} item={item} branch={branch} {...props} />;
 }
@@ -443,6 +481,8 @@ function conversationKeyOf(api: StudioApi): string {
 function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: StudioApi; surface?: AgentSurface; chatKey: string; item: string; branch: string | null }) {
   // On a phone the shell hosts this panel as the chat bar (ai/phoneChat.ts); null on desktops and tablets.
   const phone = usePhoneChat();
+  // `phone` is the chat bar's layout, which tablets have too; this is a phone's screen.
+  const phoneScreen = usePhone();
   const surface = given ?? partStudioSurface(api!, !!phone);
   // The open chat's conversation (chats.ts): its entries, its running request (scoped by branch).
   const key = chatKey;
@@ -458,6 +498,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     mounted.current = true;
     return () => void (mounted.current = false);
   }, []);
+  const opened = useRef(performance.now());
   /** An open asked for while a sketch or a dialog has the bottom of the screen: done when it gives it back (§4.1). */
   const openLater = useRef(false);
   /** Opens the phone's chat; never over a sketch or a dialog, and never from a panel whose element was left. */
@@ -478,23 +519,49 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
    * does nothing when it already says "settings" from an earlier visit. "user": a press; "auto": the panel's own doing.
    */
   const openSettings = (how: "user" | "auto") => {
+    // The simple view never asks anyone to set a model up: its line says designs can't be made now.
+    if (phoneRef.current?.simple) return;
     setScreen("settings");
     openSheet(how);
   };
   // The chat lives in conversation.ts, not here: a request still running after this tab was left writes its reply there.
   const entries = useSyncExternalStore(useCallback((f: () => void) => watchConversation(key, f), [key]), () => loadConversation(key));
   // A guest who signed up from the limit card gets back the message they were writing.
-  const [draft, setDraft] = useState(() => takeKeptDraft() || (phone && phoneDrafts.get(chatKey)) || "");
+  const [draft, setDraft] = useState(() => {
+    const kept = takeKeptDraft() || (phone && (phoneDrafts.get(chatKey) ?? storedDraft(chatKey))) || "";
+    // Another page may be at work on them, or this one is about to put them back itself (unfinished.ts).
+    if (kept || !phone?.simple || liveRun(runKey) || workingElsewhere(chatKey)) return kept;
+    // The page closed while it worked: the words it was working on are the last thing in the chat.
+    const last = loadConversation(chatKey).at(-1);
+    return last?.role === "user" && !isCarryOn(last.content) ? last.content : "";
+  });
   /** Goes up each time the Talk button on the 3D view asks for voice. */
   const [voiceAuto, setVoiceAuto] = useState(0);
   // Typing to Gemini (no text model set up): each message goes to the voice session, a new id each time.
-  const [geminiText, setGeminiText] = useState<{ id: number; text: string } | null>(null);
+  const [geminiText, setGeminiText] = useState<{ id: number; text: string; photo?: Photo | null } | null>(null);
   const [geminiDraft, setGeminiDraft] = useState("");
+  // A photo to show Gemini with the next message (a broken part, the thing a new part must fit).
+  const [geminiPhoto, setGeminiPhoto] = useState<Photo | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const addPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    if (!isPhotoFile(file)) return void toast({ title: "That is not a photo", description: "Choose a JPEG, PNG or WebP picture." });
+    setPhotoBusy(true);
+    try {
+      setGeminiPhoto(await preparePhoto(file));
+    } catch (e) {
+      toast({ title: "The photo could not be added", description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
   const sendToGemini = () => {
     const text = geminiDraft.trim();
-    if (!text) return;
-    setGeminiText((t) => ({ id: (t?.id ?? 0) + 1, text }));
+    if (!text && !geminiPhoto) return;
+    setGeminiText((t) => ({ id: (t?.id ?? 0) + 1, text, photo: geminiPhoto }));
     setGeminiDraft("");
+    setGeminiPhoto(null);
   };
   /** Items picked with @ for the message being written; those still named in it go with it. */
   const [picked, setPicked] = useState<Mention[]>([]);
@@ -660,7 +727,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
           const at = l.findIndex((x) => x.key === p.key);
           const dup = duplicateOf(a.hash, p.key, l);
           const later = dup && l.indexOf(dup) > at ? dup : null;
-          const twice = (x: PendingAttachment, of: PendingAttachment): PendingAttachment => ({ ...x, status: "error", error: `Same file as ${of.id}: not attached twice.` });
+          const twice = (x: PendingAttachment, of: PendingAttachment): PendingAttachment => ({ ...x, status: "error", error: phraseWith("Same file as {name}: not attached twice.", { name: of.id }) });
           return l.map((x) => {
             if (x.key === p.key) return dup && !later ? twice({ ...x, ...a }, dup) : { ...x, ...a, status: "ready", progress: undefined };
             if (later && x.key === later.key) return twice(x, { ...p, ...a });
@@ -669,7 +736,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         }))
         .catch((e: unknown) => {
           if (ac.signal.aborted) return;
-          patch(p.key, { status: "error", error: `Could not be read: ${e instanceof Error ? e.message : String(e)}` });
+          patch(p.key, { status: "error", error: phraseWith("Could not be read: {why}", { why: e instanceof Error ? e.message : String(e) }) });
         })
         .finally(() => uploadsRef.current.delete(p.key));
     });
@@ -842,7 +909,9 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
 
   useEffect(() => onAssistantAsk((ask) => {
     setScreen("chat");
-    if (ask.prompt) setDraft((d) => (d.trim() ? `${d.trim()}\n${ask.prompt}` : ask.prompt));
+    // A request made for this document and sent at once goes as it is: words kept from another one are not part of it.
+    const whole = !!ask.send && !!ask.target;
+    if (ask.prompt) setDraft((d) => (d.trim() && !whole ? `${d.trim()}\n${ask.prompt}` : ask.prompt));
     if (ask.mentions?.length) setPicked((l) => [...l.filter((m) => !ask.mentions!.some((n) => n.ref === m.ref)), ...ask.mentions!]);
     if (!phone) requestAnimationFrame(() => inputRef.current?.focus());
     if (ask.capture || ask.context) {
@@ -873,8 +942,9 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
   /**
    * One request to the typed Assistant; what it answered, for Talk to say when Talk relayed it. `wait`: the models
    * may still be loading (a phone's Send, a queued prompt), so give them up to 10 s before asking to set one up.
+   * `sizeAs`: the size whose price the person was told, where the words alone do not say it (carrying on).
    */
-  const send = async (text: string, wait = false, overrideSettings?: AiSettings): Promise<RelayAnswer> => {
+  const send = async (text: string, wait = false, overrideSettings?: AiSettings, sizeAs?: JobSize): Promise<RelayAnswer> => {
     const activeSettings = overrideSettings ?? settings;
     following.current = true; // a new message is read from its start
     const prompt = text.trim();
@@ -887,18 +957,83 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     } finally {
       sending.delete(runKey);
     }
-    if (!("ac" in begun)) return begun;
-    const { ac, scripted, history, words, context, mentioned, attached, chatAttachments } = begun;
+    // Nothing runs: what this screen says about it must not stay under the home's card.
+    if (!("ac" in begun)) return endMaking(), begun;
+    const { ac, scripted, history, words, user, context, mentioned, attached, chatAttachments, early } = begun;
     const setLive = (fn: (l: LiveRun) => LiveRun) => updateRun(runKey, ac, fn);
     let steps: Step[] = [];
+    // The request's id, once its first step is sent: what it cost is asked for by it when it ends.
+    let request: string | null = null;
+    const size = sizeAs ?? jobSize(ownWords(words), { empty: nothingMade, attachments: attached.length });
+    // As shown beside the button when it was pressed, not as it may be by a later step.
+    const balance = coinsNow();
+    const price = balance ? priceOf(size, balance, prices) : undefined;
+    const simpleNow = !!phoneRef.current?.simple;
+    /** They asked for a thing, not a question: with nothing there yet, an answer in words alone is not it. */
+    const wish = nothingMade && !/[?？؟]/.test(words);
+    const pays = !scripted && paysCoinsFor(activeSettings);
+    // Written down until it has ended and its coins are settled: a page that closes meanwhile leaves it to the next one.
+    const record = pays || simpleNow ? keepRequest({ chat: key, user, docId: surface.docId, words: prompt, simple: simpleNow, pays }) : null;
+    /**
+     * After entry `id` is in the chat. The rule people are told: a request that made and changed nothing gives its
+     * coins back, whatever ended it. Otherwise what it cost. A plain answer to a question makes nothing either; the
+     * server gives back only so many a day, and then the card says what it used. Ends when what was given back is known.
+     */
+    const settleCoins = async (id: string, madeNothing: boolean): Promise<void> => {
+      if (madeNothing) return record?.giveBack(id);
+      record?.done();
+      const asked = request;
+      if (!asked || !coinsNow()) return;
+      void coinsUsed(asked).then((use) => {
+        void refreshPlatform();
+        if (use) setEntries((list) => list.map((e) => (e.id === id ? { ...e, coins: { used: use.used, price: use.price, refunded: use.refunded } } : e)));
+      });
+    };
+    /** What the person calls it; a document not named yet goes by what was asked. */
+    const designName = () => (api ? asAgentHost(api).doc?.()?.name.trim() : "") || ownWords(words).slice(0, 60);
+    /** A design still called "Untitled" goes by what was made in it, finished or not. */
+    const nameDesign = () => {
+      const snap = api?.snapshot();
+      const partNames = snap ? (snap.result?.bodies ?? []).map((b) => displayPartName(b.name, partsMap(snap.ps)[b.id])) : [];
+      maybeAutoNameDocument(surface.docId, { prompt: ownWords(prompt), partNames });
+    };
+    /** Made after its page was left: nobody photographs it for the home, so its picture is drawn from what was built. */
+    const pictureIfAway = () => {
+      const { docId, tabId } = surface;
+      if (!simpleNow || !docId || !tabId || mounted.current || isShowing(runKey)) return;
+      const made = peekAiPreview<RegenResult>(aiPreviewKey(docId, branch, tabId))?.value;
+      if (made?.bodies.length) void import("../../shell/thumbnails").then((m) => m.savePictureOf(docId, made)).catch(() => undefined);
+    };
+    const onOffline = (offline: boolean) => setLive((l) => ({ ...l, offline }));
+    /** It ended out of sight, with entry `id`: the simple view says so once `coins` are settled. Before endRun, for the full view's notice. */
+    const tellIfAway = (id: string, coins: Promise<void>, n: Parameters<typeof noticeIfAway>[1]) => {
+      if (simpleNow) void tellAway({ run: runKey, chat: key, id, docId: surface.docId, branch, coins, wish, giveBack: () => giveBack(prompt) });
+      else noticeIfAway(runKey, n);
+    };
+    /** A chat with nothing in it before this is not made shorter by a new one. */
+    const lengthOf = (l: LimitInfo): LimitInfo => (l.kind === "too_long" && !history.length ? { ...l, alone: true } : l);
     // Made once the run exists, inside its try: a meter for a send that never ran would never be ended.
     let meter: AiUsageHandle | null = null;
     try {
       const chosen = withGeminiKey(activeSettings);
       // Each request's token counts, cached input included, go to cloud usage reporting if enabled.
       const m = (meter = scripted ? null : aiUsageSession({ feature: "assistant", keySource: onServerKey(chosen) ? "server" : "own", model: activeSettings.model }));
-      const base = scripted ?? httpModel(chosen);
-      const model: ChatModel = m ? (req) => base({ ...req, onUsage: (u) => (req.onUsage?.(u), m.addChat(u)) }) : base;
+      const http = early ? early.model(httpModel(chosen)) : httpModel(chosen);
+      const base = scripted ?? (pays && phoneRef.current ? patientModel(http, { onOffline }) : http);
+      // Whether or not usage is reported: which request to ask the coins of is known here alone.
+      const model: ChatModel = scripted
+        ? base
+        : (req) => {
+          if (onServerKey(chosen) && request !== (req.requestId ?? null)) {
+            request = req.requestId ?? null;
+            // So the coins page can say which design took them; kept in this browser only.
+            if (request) {
+              noteCoinName(request, designName());
+              record?.sent(request);
+            }
+          }
+          return base({ ...req, size, price, onUsage: (u) => (req.onUsage?.(u), m?.addChat(u)) });
+        };
       const out = await surface.run({
         model,
         history,
@@ -907,74 +1042,104 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         attachments: partsOf(attached),
         chatAttachments,
         signal: ac.signal,
+        requestId: early?.requestId,
+        // The simple view asks for a short answer in everyday words and sizes.
+        plain: !!phoneRef.current?.simple,
         events: {
+          // Sent long ago: its card is past the first stage and does not go back to it.
+          onWait: (w) => !(early && w?.phase === "asking" && w.answer === 1) && setLive((l) => ({ ...l, wait: w })),
           onStep: (s) => {
             steps = steps.some((x) => x.id === s.id) ? steps.map((x) => (x.id === s.id ? s : x)) : [...steps, s];
             setLive((l) => ({ ...l, steps, since: Date.now(), wroteAt: undefined }));
           },
           onText: (t) => setLive((l) => ({ ...l, text: t, since: Date.now(), wroteAt: Date.now() })),
           onDraft: (d) => setLive((l) => ({ ...l, draft: d, since: d ? l.since : Date.now(), wroteAt: undefined })),
+          onOffline,
         },
       });
       if (out.limit) {
+        const limit = lengthOf(out.limit);
         // Partial work was committed before hitting the 402 limit: show ChangeCard and LimitCard together.
         const retry = out.changes ? continueText(prompt) : prompt;
+        const id = entryId();
         setEntries((e) => [...e, {
-          id: entryId(),
+          id,
           role: "assistant",
           content: out.reply,
           steps: out.steps,
           changes: out.changes,
           rolledBack: out.rolledBack,
-          limit: out.limit,
+          limit,
           retryPrompt: retry,
+          ...(out.outline ? { outline: out.outline } : {}),
           ...(out.fea ? { fea: out.fea } : {}),
         }]);
-        editDraft(restoreIfEmpty(prompt));
-        void refreshPlatform();
-        noticeIfAway(runKey, { tone: "warning", title: "stopped", text: out.limit.message });
-        return { ok: false, reply: out.reply, error: out.limit.message };
+        const coins = settleCoins(id, !madeSomething(out));
+        if (out.changes && !out.outline) {
+          pictureIfAway();
+          nameDesign();
+        }
+        // Part of it is made, and the card's button goes on from there: the whole wish again in the box would start over.
+        if (!phoneRef.current?.simple || !out.changes) giveBack(prompt);
+        tookRefusal(limit);
+        tellIfAway(id, coins, { tone: "warning", title: "stopped", text: refusalText(limit).text });
+        return { ok: false, reply: out.reply, error: limit.message };
       }
-      const retryableNoChange = Boolean(out.noChangeHint || (out.rolledBack && !out.stopped));
-      setEntries((e) => [...e, {
-        id: entryId(),
+      const made = madeSomething(out);
+      // How to ask better next time is for a request that came to nothing.
+      const noChangeHint = made ? undefined : out.noChangeHint;
+      if (phoneRef.current?.simple && !out.changes && (out.rolledBack || out.stopped || noChangeHint)) giveBack(prompt);
+      const retryableNoChange = Boolean(noChangeHint || (out.rolledBack && !out.stopped));
+      const id = entryId();
+      // Not by its Stop, so it is told as what it is: something that didn't finish, with the way to ask again.
+      if (out.stopped && wasCut(ac)) setEntries((e) => [...e, { id, role: "assistant", content: "", steps: out.steps, error: LEFT, lost: true, retryPrompt: prompt }]);
+      else setEntries((e) => [...e, {
+        id,
         role: "assistant",
         content: out.reply,
         steps: out.steps,
         changes: out.changes,
         rolledBack: out.rolledBack,
-        noChangeHint: out.noChangeHint,
+        noChangeHint,
         retryPrompt: retryableNoChange ? prompt : undefined,
         confirm: out.needsConfirmation,
-        // The step budget ran out but the work was kept: offer to carry on from here.
-        continuePrompt: out.stoppedByLimit ? continueText(prompt) : undefined,
+        // The step budget ran out but the work was kept: offer to carry on from here. Stopped by hand while carrying on,
+        // what was there before still is, and nobody has words for the rest of it in the box.
+        continuePrompt: out.stoppedByLimit ? continueText(prompt) : out.stopped && isCarryOn(prompt) ? prompt : undefined,
         ...(out.fea ? { fea: out.fea } : {}),
       }]);
+      const coins = settleCoins(id, !made);
       if (out.changes && !out.rolledBack) {
-        const snap = api?.snapshot();
-        const partNames = snap
-          ? (snap.result?.bodies ?? []).map((b) => displayPartName(b.name, partsMap(snap.ps)[b.id]))
-          : [];
-        maybeAutoNameDocument(surface.docId, { prompt, partNames });
+        pictureIfAway();
+        nameDesign();
       }
-      noticeIfAway(runKey, out.rolledBack || out.stoppedByLimit ? { tone: "warning", title: "stopped", text: out.rolledBack || out.reply } : { title: "finished", text: out.reply || out.changes?.title });
+      tellIfAway(id, coins, out.rolledBack || out.stoppedByLimit ? { tone: "warning", title: "stopped", text: out.rolledBack || out.reply } : { title: "finished", text: out.reply || out.changes?.title });
       if (out.rolledBack) return { ok: false, reply: out.reply, error: out.rolledBack };
       return { ok: true, reply: out.reply || (out.changes ? "Done." : "") };
     } catch (e) {
-      const limit = limitOf(e);
-      if (limit) {
+      const refused = limitOf(e);
+      if (refused) {
+        const limit = lengthOf(refused);
         // Nothing was lost: the message goes back in the box for after the reset, a sign-up or a key.
-        setEntries((list) => [...list, { id: entryId(), role: "assistant", content: "", steps, limit, retryPrompt: prompt }]);
-        editDraft(restoreIfEmpty(prompt));
-        void refreshPlatform();
-        noticeIfAway(runKey, { tone: "warning", title: "stopped", text: limit.message });
+        const id = entryId();
+        setEntries((list) => [...list, { id, role: "assistant", content: "", steps, limit, retryPrompt: prompt }]);
+        // Refused on a later step, with nothing made by the ones before: those coins come back too. At its first, nothing was taken.
+        const coins = steps.length ? settleCoins(id, !delivered(steps, false)) : Promise.resolve(record?.done());
+        giveBack(prompt);
+        tookRefusal(limit);
+        tellIfAway(id, coins, { tone: "warning", title: "stopped", text: refusalText(limit).text });
         return { ok: false, reply: "", error: limit.message };
       }
       const error = friendlyError(e, MODEL_ERROR);
-      setEntries((list) => [...list, { id: entryId(), role: "assistant", content: "", steps, error, retryPrompt: prompt, rolledBack: steps.some((s) => s.mutates && s.status === "ok") ? "Nothing was changed." : undefined }]);
-      noticeIfAway(runKey, { tone: "danger", title: "could not finish", text: error });
+      // The simple view puts the words back in the box, to change or send again.
+      if (phoneRef.current?.simple) giveBack(prompt);
+      const id = entryId();
+      setEntries((list) => [...list, { id, role: "assistant", content: "", steps, error, retryPrompt: prompt, rolledBack: steps.some((s) => s.mutates && s.status === "ok") ? "Nothing was changed." : undefined }]);
+      tellIfAway(id, settleCoins(id, !delivered(steps, false)), { tone: "danger", title: "could not finish", text: error });
       return { ok: false, reply: "", error };
     } finally {
+      // It ended before its first question: what was asked ahead for it has no taker now.
+      early?.stop();
       meter?.end();
       endRun(runKey, ac);
       // A phone keeps its keyboard down: the canvas shows the result.
@@ -994,12 +1159,14 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         return { ok: true, reply: "" };
       }
       // Nothing is lost: the words stay in the box while the user sets a model up.
-      if (phone) editDraft(restoreIfEmpty(prompt));
+      if (phone) giveBack(prompt);
       openSettings("auto");
       return { ok: false, reply: "", error: "No typing model is set up: choose one in the Assistant's settings." };
     }
     // A run may have started while this one waited for the models.
     if (liveRun(runKey)) return { ok: false, reply: "", error: STILL_WORKING };
+    // Stopped on the home's card while this screen was still on its way.
+    if (makingStopped(surface.docId, opened.current)) return { ok: false, reply: "", error: "Stopped." };
     const { pending, plan, picked, ctxChip } = latest.current;
     const entries = loadConversation(key);
     const history = historyOf(entries);
@@ -1023,9 +1190,12 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     const user: ChatEntry = { id: entryId(), role: "user", content: words, ...(attached.length ? { attachments: attached } : {}), ...(context ? { context } : {}), ...(mentioned.length ? { mentions: mentioned } : {}) };
     setEntries((e) => [...e, user]);
     const chatAttachments = [...attachmentsOf(entries), ...attached];
-    const ac = startRun(runKey, { tabId: surface.tabId, tabName: surface.tabName?.(), docId: surface.docId, branch });
+    const ahead = takeEarly(surface.docId, prompt);
+    const ac = startRun(runKey, { tabId: surface.tabId, tabName: surface.tabName?.(), docId: surface.docId, branch, started: ahead?.started });
+    if (!ac || scripted) ahead?.early?.stop();
     if (!ac) return { ok: false, reply: "", error: STILL_WORKING };
-    return { ac, scripted, history, words, context, mentioned, attached, chatAttachments };
+    if (ahead?.wait) updateRun(runKey, ac, (l) => ({ ...l, wait: ahead.wait }));
+    return { ac, scripted, history, words, user: user.id, context, mentioned, attached, chatAttachments, early: scripted ? null : (ahead?.early ?? null) };
   };
   /**
    * A send's change to the box. On a phone it also reaches the kept draft and the panel showing this chat by then
@@ -1035,6 +1205,10 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
   const editDraft = (edit: DraftEdit) => {
     setDraft(edit);
     if (phoneRef.current) editChatDraft(key, edit);
+  };
+  /** Words that were not delivered go back in the box. On the simple view not the ones that only carry a request on: nobody wrote those. */
+  const giveBack = (prompt: string) => {
+    if (!phoneRef.current?.simple || !isCarryOn(prompt)) editDraft(restoreIfEmpty(prompt));
   };
   /** Empties the box of the words just sent, and only those: a send that waited must not wipe what was typed meanwhile. */
   const clearSent = (prompt: string) => editDraft(clearIfSent(prompt));
@@ -1051,9 +1225,11 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (phone) phoneSend(draft);
+    if (phone) phoneSubmit.current();
     else void send(draft);
   };
+  /** What the phone's Send does with the box as it is: the simple view may have something to say first (coins, nothing typed). */
+  const phoneSubmit = useRef<() => void>(() => undefined);
   // ------------------------------------------------------------- @ mentions
   /** Opens, filters or closes the @ list for the text and caret as they are now. */
   const updateAt = (text: string, caret: number) => {
@@ -1152,7 +1328,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     if (e.key === "Enter" && !ime && ((e.metaKey || e.ctrlKey) || (!e.shiftKey && !e.altKey && !hasAtChoice))) {
       e.preventDefault();
       if (!busy && uploading === 0 && !waiting) {
-        if (phone) phoneSend(draft);
+        if (phone) phoneSubmit.current();
         else void send(draft);
       }
     } else if (e.key === "Escape" && busy) {
@@ -1165,9 +1341,15 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
   const undo = (entry: ChatEntry) => {
     const c = entry.changes;
     if (!c) return;
-    surface.undo();
+    // The simple view's canvas fades from one to the other, and says so in the card instead of a notice.
+    if (phone?.simple && design) design.undo();
+    else surface.undo();
     setEntries((list) => list.map((x) => (x.id === entry.id ? { ...x, undone: true } : x)));
-    toast({ title: "Undone", description: c.title.replace(/^Assistant: /, "") });
+    if (phone?.simple) {
+      undoneHere.add(entry.id);
+      setUndone(entry.id);
+      setUndoNote(tellUndoOnce(entry));
+    } else toast({ title: "Undone", description: c.title.replace(/^Assistant: /, "") });
   };
 
   const undoState = (entry: ChatEntry): string | null => {
@@ -1181,6 +1363,19 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
 
   const lastConfirm = !busy && entries.at(-1)?.role === "assistant" && entries.at(-1)?.confirm;
   const last = entries.at(-1);
+  // Another tab is at work on the same design: this one says so, and shows what came of it once it is there.
+  const mayWork = !!phone?.simple && last?.role === "user" && !live;
+  const elsewhere = useSyncExternalStore(useCallback((f: () => void) => (mayWork ? watchElsewhere(f) : () => undefined), [mayWork]), () => (mayWork ? workingSince(chatKey) : null));
+  const wasElsewhere = useRef(false);
+  useEffect(() => {
+    if (elsewhere) wasElsewhere.current = true;
+    if (elsewhere !== null || !wasElsewhere.current) return;
+    wasElsewhere.current = false;
+    rereadConversation(chatKey);
+    // A guest's design is read from this browser once, when it is opened; a person's comes over the live connection.
+    if (surface.docId?.startsWith("local-") && loadConversation(chatKey).at(-1)?.changes) location.reload();
+  }, [elsewhere]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownLive = useMemo((): LiveRun | null => live ?? (elsewhere ? { steps: [], text: "", since: elsewhere, started: elsewhere, wait: null } : null), [live, elsewhere]);
   /** Answers the assistant's last question where it was asked: Gemini's in its session, the text model's by send. */
   const answer = (text: string) => {
     if (last && geminiEntries.current.has(last.id)) setGeminiText((t) => ({ id: (t?.id ?? 0) + 1, text }));
@@ -1244,7 +1439,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
       onError: (i, message) => updateAd(id, (a) => withTile(a, i, { status: "error", error: message })),
       onLimit: (limit) => {
         setEntries((list) => list.map((e) => (e.id === id ? { ...e, limit } : e)));
-        void refreshPlatform();
+        tookRefusal(limit);
       },
     });
     if (adRuns.current.get(adRunKey)?.ctl === ctl) adRuns.current.delete(adRunKey);
@@ -1338,7 +1533,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     if (phone) seenIn(key, entries).opened = replyId;
     setEntries((list) => [
       ...list,
-      ...(t.user ? [{ id: entryId(), role: "user" as const, content: t.user }] : []),
+      ...(t.user || t.photo ? [{ id: entryId(), role: "user" as const, content: t.user, ...(t.photo ? { photo: t.photo } : {}) }] : []),
       {
         id: replyId,
         role: "assistant" as const,
@@ -1378,18 +1573,38 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     setDismissedState(id);
   };
   const snap = phone && api ? api.snapshot() : null;
-  const pickLabel = useSyncExternalStore(phone && api && !phone.suppressed ? watchPicks : noWatch, () => (phone && api ? pickText(api.snapshot()) : ""));
+  const pickedNow = useSyncExternalStore(phone && api && !phone.suppressed ? watchPicks : noWatch, () => (phone && api ? pickText(api.snapshot()) : ""));
   const status = phone ? phoneStatus({ entries, live, waiting, dismissed, model: modelState, emptyModel: !!snap && !snap.features.length, readOnly: !!readOnly, noKernel: !!surface.banner }) : null;
   const statusRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLHeadingElement>(null);
   const openRef = useRef(expanded);
   openRef.current = expanded;
-  const photoInput = useRef<HTMLInputElement>(null);
+  const geminiPhotoInput = useRef<HTMLInputElement>(null);
   const [talkAsk, setTalkAsk] = useState(false);
   // One short line: the box is one row at rest on a phone or tablet.
-  const phonePlaceholder = modelState === "none" ? "Ask Thrivima…" : pickLabel ? "What should change here?" : snap && !snap.features.length ? "Ask or describe a part…" : "Ask or describe a change…";
+  const simple = !!phone?.simple;
+  // The simple view's chat is out of sight until asked for: drawn before that, its text held a cheap phone up while a design was made.
+  const [logWanted, setLogWanted] = useState(expanded);
+  if (expanded && !logWanted) setLogWanted(true);
+  const logDrawn = !simple || logWanted;
+  const emptyDesign = !!snap && !snap.features.length;
+  // What a request costs before it is sent, on Thrivima's own models; nothing for anyone on a key of their own.
+  // Lines are nothing made yet on the simple view, where a shape can come of them: the rest of it costs what a new design does.
+  const featureIds = (api?.snapshot().features ?? []).filter((f) => !simple || !!surface.banner || !isOutline(f)).map((f) => f.id);
+  const nothingMade = !!api && !featureIds.length;
+  const paysCoins = paysCoinsFor(settings);
+  const modelId = platformModelFor(settings);
+  const prices = (platform.models ?? []).find((m) => m.id === modelId || m.model === modelId)?.prices ?? null;
+  // The ready-made key ring tag: a name goes on it at once and free, from its card or alone in this box, with no request.
+  const tag = simple && snap && surface.tabId && !readOnly && !surface.banner ? nameTagOf(surface.tabId, snap.ps) : null;
+  const nameTyped = tag && !busy && !waiting && !pickedNow && !pending.length && !asksSomething(entries.at(-1)) ? asName(draft) : null;
+  const cost = useCoinCheck(paysCoins && !nameTyped ? draft : "", { empty: nothingMade, attachments: readyChips.length }, prices);
+  const costId = useId();
+  // What was picked may be gone (undone): the simple view has nothing to point at in an empty design.
+  const pickLabel = simple && emptyDesign ? "" : pickedNow;
+  const phonePlaceholder = simple ? simplePlaceholder({ empty: emptyDesign, picked: !!pickLabel, readOnly: !!readOnly, busy }) : modelState === "none" ? "Ask Thrivima…" : pickLabel && !phoneScreen ? "What should change here?" : snap && !snap.features.length ? (phoneScreen ? "Describe a part" : "Ask or describe a part…") : phoneScreen ? "What to change?" : "Ask or describe a change…";
   useEffect(() => {
-    if (phone) phoneDrafts.set(key, draft);
+    if (phone) phoneDrafts.set(key, draft), storeDraft(key, draft);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
   // A send started from an earlier panel of this chat (its element left and opened again meanwhile) edits this box.
@@ -1400,8 +1615,10 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     if (!onPhone) return undefined;
     const stop = watchDraftEdits(key, setDraft);
     const kept = phoneDrafts.get(key);
-    if (kept !== undefined) setDraft((d) => (d === kept ? d : kept));
+    // The same words as this render's are not such an edit: putting them back wiped a request queued meanwhile ("Make it").
+    if (kept !== undefined && kept !== draft) setDraft((d) => (d === kept ? d : kept));
     return stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, onPhone]);
   // A request that ended with a question, a limit, a failure or a long answer opens the chat to read it (§4.2): when
   // it ends, or when the person comes back to this chat if it ended while another element was open. Once per reply,
@@ -1412,6 +1629,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     const seen = seenIn(key, entries);
     const e = entries.at(-1);
     if (!e || !opensChat(e, seen)) return;
+    if (phone.simple && !opensSimpleChat(e)) return;
     seen.opened = e.id;
     phone.expand("auto");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1424,11 +1642,11 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     requestAnimationFrame(() => logRef.current?.lastElementChild?.scrollIntoView({ block: "start" }));
   }, [expanded]);
   /** Sent from the bar: the keyboard drops and the chat folds away, so the canvas shows the work. */
-  const phoneSend = (text: string) => {
+  const phoneSend = (text: string, sizeAs?: JobSize) => {
     if (!text.trim() || busy || waiting || uploading > 0 || sending.has(runKey)) return;
     inputRef.current?.blur();
     phone?.collapse();
-    void send(text, true);
+    void send(text, true, undefined, sizeAs);
     // Or, when the send opened the chat at once (no model: setup), its heading: the panel opened it, so the host leaves focus be.
     requestAnimationFrame(() => (openRef.current ? headRef.current : statusRef.current)?.focus());
   };
@@ -1452,6 +1670,268 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     if (ok) setVoiceAuto((n) => n + 1);
     else setTalkAsk(true);
   };
+
+  // ------------------------------------------------------------- the simple view (docs/design/mobile-chat.md §7)
+  const design = usePhoneDesign(simple ? surface.tabId : undefined);
+  const lastUser = entries.findLast((e) => e.role === "user");
+  // The box opens for writing (words, a price, a round button) and is one line otherwise, so the design has the room.
+  const [boxFocus, setBoxFocus] = useState(false);
+  const boxBlur = useRef(0);
+  /** Its edge lights up for a moment when something else put words in it. */
+  const [lit, setLit] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [attaching, setAttaching] = useState(false);
+  /** The change just taken back: the card says so until something else happens. */
+  const [undone, setUndone] = useState<string | null>(null);
+  const [undoNote, setUndoNote] = useState(false);
+  /** What went wrong and was closed: kept for this page, so another part of the design and back does not say it again. */
+  const [closed, setClosedState] = useState(() => (phone ? seenIn(key, entries).closed : undefined));
+  const setClosed = (gone: ReadonlySet<string> | undefined) => {
+    seenIn(key, entries).closed = gone;
+    setClosedState(gone);
+  };
+  /** A name is on its way onto the key ring tag: until it is drawn there. */
+  const [namingAt, setNamingAt] = useState<number>();
+  const naming = namingAt !== undefined;
+  // Round letters are hundreds of small faces: a long name takes the kernel some seconds, and the card says so.
+  const namingSoon = useFresh(namingAt, 3000);
+  /** It is in the design, and could not be drawn: the old name still stands there. */
+  const [unseen, setUnseen] = useState(false);
+  const nameNotDrawn = unseen && !!snap?.result?.offline;
+  /** The card on its way out. */
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const [read, setReadState] = useState(() => (phone ? seenIn(key, entries).read : undefined));
+  const markRead = (id: string) => {
+    const seen = seenIn(key, entries);
+    if (seen.read === id) return;
+    seen.read = id;
+    setReadState(id);
+  };
+  const { undo: undoable, redo: redoable } = simple ? undoTargets(entries) : { undo: null, redo: null };
+  // Never the change that made it: undoing that leaves an empty screen, and nobody asks for one.
+  const canUndo = !readOnly && !!undoable && undoState(undoable) === null && !nothingMade && !madeFromNothing(undoable.changes, featureIds);
+  const canPutBack = !readOnly && !!redoable && undoneHere.has(redoable.id) && !!design?.canRedo;
+  const undoLast = () => undoable && undo(undoable);
+  const putBack = () => {
+    if (!redoable) return;
+    design?.redo();
+    undoneHere.delete(redoable.id);
+    setEntries((list) => list.map((x) => (x.id === redoable.id ? { ...x, undone: undefined } : x)));
+    setUndone(null);
+  };
+  /** The size a request to carry on is priced at: the one it was told would cost this much, or the request's own. */
+  const carrySize = (e: ChatEntry): JobSize => {
+    const c = coinsNow();
+    const told = e.limit?.kind === "quote" ? e.limit.needed : undefined;
+    if (c && told != null) return (["large", "medium", "small"] as const).find((z) => priceOf(z, c, prices) <= told) ?? "small";
+    return jobSize(ownWords(lastUser?.content ?? ""), { empty: nothingMade || madeFromNothing(e.changes, featureIds) });
+  };
+  // Refused for coins, and there are enough now: the header says so, and a card that still said "used" would deny it.
+  const balance = coinsNow();
+  const paidUp = simple && !!balance && !!last?.limit && aboutCoins(last.limit)
+    // Where a guest gets some each day, there are none before the next one.
+    && !(last.limit.tier === "guest" && balance.period === "day" && (last.limit.resetsAt ?? Infinity) > Date.now())
+    && !refusalNow(platform.allowance) && balance.left >= (last.limit.needed ?? priceOf(carrySize(last), balance, prices));
+  const failedToDraw = simple && design?.state === "failed" && !live && !waiting;
+  const typed = draft.trim();
+  /** The words that failed. While they are in the box unchanged, the card's button is the way on, not a second one. */
+  const failedWords = ownWords(last?.retryPrompt ?? lastUser?.content ?? "").trim();
+  // Known before the words are sent, on Thrivima's models only: a key of one's own is not refused.
+  const refusal = paysCoins && typed && !nameTyped ? refusalNow(platform.allowance) : null;
+  // They have the coins, and can't use them now (a full Wi-Fi): with that card closed, the box still doesn't offer to send.
+  const waits = !!refusal && aboutCoins(refusal) && !!cost?.enough;
+  useEffect(() => {
+    // A pause has no end known in advance: asked again as someone starts to type, or the box would refuse what works by now.
+    if (refusal && !refusal.resetsAt) void refreshPlatform();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!refusal]);
+  const readyMade = simple ? madeReady(surface.docId) : null;
+  const noDrawing = failedToDraw || nameNotDrawn ? (navigator.onLine ? { text: "Your design is kept, but it can't be shown right now.", action: "retry" as const } : { text: "You're offline. Your design is safe and shows when the internet is back.", action: null }) : null;
+  const card: Card | null = !simple ? null : naming ? { kind: "working", text: namingSoon ? "Putting your name on" : "Putting your name on. A few more seconds", quiet: false } : noDrawing && !closed?.has(noDrawing.text)
+    ? { kind: "trouble", id: "draw", trouble: noDrawing }
+    : simpleCard({
+        // A send on its way to a model is not "stopped", and a request from the home page is about to start.
+        last, live: shownLive, waiting: waiting || sendWhenReady || elsewhere === 0, prompt: ownWords(lastUser?.content ?? ""), empty: emptyDesign, made: madeFromNothing(last?.changes, featureIds) && !!design?.canSave, picked: !!pickLabel, dismissed, undone, undoNote, closed, readOnly: !!readOnly, model: modelState, refusal, other: !!typed && typed !== failedWords,
+        trouble: { online: navigator.onLine, coins: !paysCoins || !!coinsNow(), shaped: !nothingMade, carryOn: last?.continuePrompt && paysCoins && coinsNow() ? costInText(priceOf(carrySize(last), coinsNow()!, prices), coinsNow()!.fixed) : undefined },
+        example: readyMade,
+      });
+  /** The key ring tag's own card, with the box for a name. */
+  const asksName = !!tag && !!readyMade && card?.kind === "said" && card.id === readyMade.id;
+  const putName = (name: string) => {
+    const doc = api && asAgentHost(api).doc?.();
+    if (!tag || !doc || busy || naming) return;
+    const { op, grown, changes } = nameChange(doc, tag, name);
+    if (!api.apply(op, changes.title)) return;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    phone?.collapse();
+    setDraft("");
+    setUndone(null);
+    // In the chat like any change: Undo takes it back there, and the Assistant knows of it.
+    const said = sentences(phraseWith("It says {name} now.", { name }), grown !== null && phraseWith("The tag is {n} cm long.", { n: numText(grown / 10) }));
+    setEntries((list) => [...list, { id: entryId(), role: "user", content: name }, { id: entryId(), role: "assistant", content: said, changes }]);
+    setNamingAt(Date.now());
+    void api.waitIdle().then(() => {
+      if (!mounted.current) return;
+      setUnseen(!!api.snapshot().result?.offline);
+      setNamingAt(undefined);
+    });
+    requestAnimationFrame(() => statusRef.current?.focus());
+  };
+  const wrong = card?.kind === "trouble" ? card : null;
+  if (wrong && paidUp && wrong.id === last?.id) wrong.trouble = { text: "You have enough coins now.", action: last && goesOn(last) ? "continue" : "retry" };
+  const trouble = wrong?.trouble ?? null;
+  const unchanged = !!wrong && (wrong.id === "now" || typed === failedWords);
+  // On the open chat the words are in it already, but for what is true whatever was said: nothing can be made now. A line
+  // there, and the box's own button is the way on: a card and the box do not both fit under the chat on a small phone.
+  const saidInChat = expanded && wrong?.id === "now";
+  // What was said leaves by itself: at the first letter typed, the first turn of the design, or once the chat was open.
+  const leave = () => {
+    const id = card?.kind === "said" || card?.kind === "undone" ? card.id : null;
+    // A question with a box of its own stays for its answer: turning the tag to look at it is none.
+    if (!id || leaving === id || (asksName && !typed)) return;
+    setLeaving(id);
+    setTimeout(() => {
+      if (!mounted.current) return;
+      setLeaving(null);
+      setUndone(null);
+      // The newest message, not the change taken back: with something said since, that would be news again.
+      setDismissed(card?.kind === "undone" ? (lastId ?? id) : id);
+    }, 160);
+  };
+  const closeCard = () => {
+    if (card?.kind !== "trouble" || leaving === card.id) return;
+    const { id, trouble: { text } } = card;
+    setLeaving(id);
+    statusRef.current?.focus();
+    setTimeout(() => {
+      if (!mounted.current) return;
+      setLeaving(null);
+      // By its words as well: the server's "not now" is the same news before the next request as after the last one.
+      setClosed(new Set([...(closed ?? []), id, text]));
+      if (id !== lastId) return;
+      markRead(id);
+      // One that could go on would be there again after a reload.
+      if (last && goesOn(last)) setEntries((list) => list.map((e) => (e.id === id ? { ...e, closed: true } : e)));
+    }, 160);
+  };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  // Seen, and then the design was left: that is over too, and coming back (Undo after deleting it) does not say it again.
+  const onScreen = useRef<{ id: string; at: number } | null>(null);
+  const cardId = card && card.kind !== "working" && !expanded && !phone?.suppressed ? card.id : null;
+  useEffect(() => void (onScreen.current = cardId ? { id: cardId, at: Date.now() } : null), [cardId]);
+  useEffect(() => () => {
+    const c = onScreen.current;
+    const now = loadConversation(key).at(-1)?.id;
+    if (c && c.id === now && Date.now() - c.at > 1000) seenIn(key, loadConversation(key)).dismissed = c.id;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => (simple ? onPhoneDesignTurned(() => leaveRef.current()) : undefined), [simple]);
+  useEffect(() => {
+    if (simple && typed) leaveRef.current();
+  }, [simple, !!typed, card?.kind]);
+  useEffect(() => {
+    if (!busy) return;
+    setUndone(null);
+    if (closed) setClosed(undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+  useEffect(() => {
+    if (!simple || !expanded || !lastId) return;
+    markRead(lastId);
+    if (card?.kind === "said") setDismissed(lastId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simple, expanded, lastId]);
+  const unread = simple && !busy && last?.role === "assistant" && last.id !== read && !card;
+  // Android's Back takes the keyboard away and leaves the box with the focus: it would stay open, and hide Save.
+  useEffect(() => {
+    if (!simple) return;
+    const root = document.documentElement;
+    let up = root.hasAttribute("data-kb");
+    const mo = new MutationObserver(() => {
+      const now = root.hasAttribute("data-kb");
+      if (up && !now && document.activeElement === inputRef.current) inputRef.current?.blur();
+      up = now;
+    });
+    mo.observe(root, { attributes: true, attributeFilter: ["data-kb"] });
+    return () => mo.disconnect();
+  }, [simple]);
+  /**
+   * Just sent: the button stays as it was pressed for a moment and takes no taps, and only then becomes Stop. Stop comes
+   * up under the same thumb, and the second tap of a double tap cancelled what the first had asked for.
+   */
+  const justSent = useFresh(simple ? live?.started : undefined, 1500);
+  const stoppedAt = useRef(0);
+  const stopByHand = () => {
+    stoppedAt.current = Date.now();
+    stop();
+  };
+  /**
+   * Puts words in the box for the person to send: they see what it costs first. No keyboard: focus goes to Send, which
+   * swells once, because nothing has been asked for yet and that is the button that asks.
+   */
+  const fillBox = (words: string) => {
+    setDraft(words);
+    setLit(true);
+    setTimeout(() => mounted.current && setLit(false), 400);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".ai-agent.is-simple .tv-send")?.focus({ preventScroll: true }));
+  };
+  /** A new chat in the same design, with these words in its box. */
+  const freshChat = (words: string) => {
+    keepDraftForLater(words);
+    setDraft("");
+    startNewChat(item);
+  };
+  const act = (a: SimpleAction) => {
+    if (wrong?.id === "draw") return design?.again();
+    if (a === "coins") {
+      // One lost answer on a slow phone leaves the balance unknown, and the coins page needs it: asked again first, or the tap did nothing.
+      return void (coinsNow() ? openCoins() : refreshPlatform().then(openCoins));
+    }
+    if (a === "check") return openSheet("user");
+    if (a === "fresh") return freshChat(typed || (last?.changes ? "" : failedWords));
+    if (a === "signup") {
+      // One that is begun goes on from its card there: its words in the box would start it again.
+      keepDraftForLater(typed || (last && goesOn(last) ? "" : failedWords));
+      return endGuest("register");
+    }
+    const c = paysCoins ? coinsNow() : null;
+    if (a === "continue") {
+      const words = last?.continuePrompt ?? last?.retryPrompt;
+      if (!last || !words) return;
+      const size = carrySize(last);
+      if (c && c.left < priceOf(size, c, prices)) return openCoins();
+      return phoneSend(words, size);
+    }
+    const words = typed || last?.retryPrompt || lastUser?.content || "";
+    if (checkCoins(ownWords(words), c, { empty: nothingMade, attachments: readyChips.length }, prices)?.enough === false) return openCoins();
+    // Asks for the models again first: "not now" may be over.
+    void refreshPlatform().then(() => words && phoneSend(words));
+  };
+  phoneSubmit.current = () => {
+    if (!simple) return phoneSend(draft);
+    // The second tap of a double tap on Stop: the words are back in the box and the button sends again by then.
+    if (Date.now() - stoppedAt.current < 1000) return;
+    if (!typed) return inputRef.current?.focus();
+    if (busy || waiting || uploading > 0) return;
+    if (nameTyped) return putName(nameTyped);
+    if (unchanged && trouble?.action) return saidInChat || trouble.action === "retry" ? act(trouble.action) : undefined;
+    // Never sent when it can't be paid: the words stay, and the way to coins opens.
+    if (cost && (!cost.enough || waits)) {
+      inputRef.current?.blur();
+      return openCoins();
+    }
+    phoneSend(draft);
+  };
+  const stageMode: StageMode | null = !simple || expanded || phone?.suppressed ? null
+    : !emptyDesign ? (design?.state === "opening" ? "opening" : failedToDraw ? "still" : null)
+    : live ? "working" : waiting || sendWhenReady ? "waiting" : card || readOnly || modelState === "none" ? "still" : "idle";
+  const stage = useLingering(stageMode, 320);
+  // This screen says it now, and the home's card over it can go.
+  useLayoutEffect(() => {
+    if (live) handOver(surface.docId);
+  }, [!live, surface.docId]);
+
   const captureView = () => void captureNow({ capture: { outline: true }, context: () => surface.viewContext?.() ?? null, contextLabel: contextLabel(false) });
   const captureAndAnnotateView = () => void captureNow({ capture: { outline: true, annotate: true }, context: () => surface.viewContext?.() ?? null, contextLabel: contextLabel(false) });
   const annotatorModal = annotateSession && (
@@ -1555,7 +2035,8 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
       }}
     >
-      {entries.length === 0 && !busy && (
+      {simple && entries.length === 0 && !busy && <p className="ai-log-none">{phrase("What you ask, and what comes back, is kept here.")}</p>}
+      {!simple && entries.length === 0 && !busy && (
         <EmptyState
           size="sm"
           icon={talkReady ? Mic : Sparkles}
@@ -1570,10 +2051,18 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
           primary={talkReady || typingShown ? undefined : { label: "Set up", onClick: () => openSettings("user") }}
         />
       )}
-      {entries.map((m) => (
+      {logDrawn && entries.map((m) => (
         <Entry
           key={m.id}
           entry={m}
+          simple={simple ? {
+            last: m.id === last?.id,
+            canUndo: canUndo && m.id === undoable?.id,
+            onPutBack: canPutBack && m.id === redoable?.id ? putBack : null,
+            // Closed over the design, it is still the way on here.
+            wayOn: m.id === last?.id && (trouble || m.closed || closed?.has(m.id)) ? act : null,
+            shaped: !nothingMade,
+          } : null}
           native={native}
           vision={vision}
           busy={busy}
@@ -1600,6 +2089,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
             if (next) void send(m.retryPrompt, false, next);
           }}
           onOwnKey={() => openSettings("user")}
+          onNewChat={() => freshChat(typed || (m.changes ? "" : ownWords(m.retryPrompt ?? "")))}
           onVerified={(token) => {
             setTurnstileToken(token);
             if (m.ad && !m.retryPrompt) {
@@ -1630,7 +2120,13 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
           }}
         />
       ))}
-      {live && (
+      {live && simple && logDrawn && (
+        <div className="ai-msg ai-msg--assistant ai-live">
+          {doneSteps(live.steps, 99).map((t, i) => <p key={i} className="ai-live-done"><Check size={18} {...ICON_STROKE} aria-hidden="true" />{phrase(t)}</p>)}
+          <p className="ai-live-now"><Spinner size={16} label="" />{phrase(workingWords(live))}…</p>
+        </div>
+      )}
+      {live && !simple && (
         <div className="ai-msg ai-msg--assistant ai-live">
           <StepList steps={live.steps} live />
           {live.text && <Markdown text={live.text} />}
@@ -1642,8 +2138,8 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
   );
   const quick = lastConfirm && (
     <div className="ai-quick" role="group" aria-label={phrase("Answer the assistant")}>
-      <Button size="sm" variant="danger" onClick={() => answer("Yes, go ahead.")}>{phrase("Go ahead")}</Button>
-      <Button size="sm" variant="secondary" onClick={() => answer("No, keep it.")}>{phrase("Keep it")}</Button>
+      <Button size="sm" variant="danger" onClick={() => answer(SAY_YES)}>{phrase("Go ahead")}</Button>
+      <Button size="sm" variant="secondary" onClick={() => answer(SAY_NO)}>{phrase("Keep it")}</Button>
     </div>
   );
   const attachInfo = (
@@ -1667,12 +2163,12 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         </p>
       )}
       {plan.tokens > WARN_TOKENS && (
-        <p className="ai-note ai-note--warn" role="note"><CircleAlert size={14} {...ICON_STROKE} aria-hidden="true" /><span>{phrase("These files cost about")} {Math.round(plan.tokens / 1000)}k tokens, sent again with every later message of this chat. Send fewer pages (open a PDF's chip) or fewer files; older turns are dropped first when the chat gets too long.</span></p>
+        <p className="ai-note ai-note--warn" role="note"><CircleAlert size={14} {...ICON_STROKE} aria-hidden="true" /><span>{phraseWith("These files cost about {n}k tokens, sent again with every later message of this chat. Send fewer pages (open a PDF's chip) or fewer files; older turns are dropped first when the chat gets too long.", { n: Math.round(plan.tokens / 1000) })}</span></p>
       )}
     </>
   );
   const fileInputEl = <input ref={fileInput} type="file" multiple hidden accept={ATTACH_ACCEPT} onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />;
-  const placeholder = readOnly ? "Ask about this model…" : phone ? phonePlaceholder : surface.placeholder;
+  const placeholder = simple && card?.kind === "asks" && !busy ? simplePlaceholder({ empty: emptyDesign, picked: false, readOnly: false, asks: true }) : phrase(simple ? phonePlaceholder : readOnly ? "Ask about this model…" : phone ? phonePlaceholder : surface.placeholder);
   const textarea = (
     <Textarea
       onPaste={onPasteFiles}
@@ -1682,10 +2178,10 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
       value={draft}
       rows={phone ? 1 : 2}
       autoGrow
-      maxRows={phone ? 4 : 8}
+      maxRows={simple ? 5 : phone ? 4 : 8}
       enterKeyHint={phone ? "send" : undefined}
       // Rows past the first grow up over the canvas: the host counts them as covered.
-      className={phone && !expanded ? "ai-phone-overlay" : undefined}
+      className={simple ? "tv-box-text" : phone && !expanded ? "ai-phone-overlay" : undefined}
       ref={inputRef}
       onChange={(e) => {
         if (sendWhenReady) setSendWhenReady(false);
@@ -1700,7 +2196,6 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
       onKeyDown={onKeyDown}
       aria-autocomplete={surface.mentions ? "list" : undefined}
       aria-controls={atMenu ? "ai-at-list" : undefined}
-      aria-expanded={surface.mentions ? !!atMenu && atMenu.items.length > 0 : undefined}
       aria-activedescendant={atMenu && atMenu.items.length ? `ai-at-${atMenu.active}` : undefined}
     />
   );
@@ -1765,14 +2260,173 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     </p>
   );
   const modelPicker = <ModelPicker settings={settings} inventory={inventory} onPick={onPickModel} disabled={busy} />;
-  const allowanceMeter = onServerKey(settings) && <AllowanceMeter />;
-  const sendDisabled = { disabled: !draft.trim() || uploading > 0 || waiting, disabledReason: waiting ? "Connecting to the model…" : uploading > 0 ? `Wait for ${uploading} file${uploading === 1 ? "" : "s"} to attach.` : "Write a message first." };
+  const hasCoins = paysCoins && !!platform.allowance?.coins;
+  // With coins the composer says what this message costs; the meter is for a server that only counts a share.
+  const allowanceMeter = refusal && !busy ? <RefusalNote refusal={refusal} /> : hasCoins ? <CoinCost check={busy ? null : cost} costId={costId} /> : paysCoins && <AllowanceMeter />;
+  const sendDisabled = { disabled: !draft.trim() || uploading > 0 || waiting, disabledReason: waiting ? "Connecting to the model…" : uploading > 0 ? tn("talk.waitFiles", uploading) : "Write a message first." };
 
   /**
    * The phone's chat (docs/design/mobile-chat.md §4.2): one composer row at the bottom, the status line and the rest
    * floating above it over the canvas, and, expanded, the toolbar and the log as a sheet. The host (shell/phone)
    * places and sizes it; every piece stays mounted in every state, so Talk, the draft and the log survive.
    */
+  if (phone && simple) {
+    const p = phone;
+    const clearPick = () => api && asAgentHost(api).selectRefs?.([]);
+    const open = !!typed || boxFocus || !!pickLabel || pending.length > 0;
+    const canTalkHere = talkReady && !voiceOn && platform.allowance?.talk !== false;
+    const short = !!cost && (!cost.enough || waits) && !unchanged;
+    // An older server counts a guest's messages, not coins.
+    const tries = paysCoins && !hasCoins && !!typed && !busy && !nameTyped && !refusal ? (platform.allowance?.messages ?? null) : null;
+    // The card above says these words can't be made now, and has the way on: "Make it" under it would do nothing.
+    const barred = unchanged && !saidInChat && (trouble?.action === "signup" || trouble?.action === "coins");
+    const ready = !!typed && !(unchanged && trouble?.action) && uploading === 0 && !waiting;
+    const word = nameTyped ? phrase("Put it on") : phrase(sendWord({ empty: emptyDesign, asks: asksSomething(last) && !!card, readOnly: !!readOnly }));
+    const action = justSent || waiting || (sendWhenReady && !expanded) ? (
+      <button key="busy" type="button" className="tv-send has-word is-busy" aria-busy="true" aria-disabled="true"><Spinner size={20} label="" />{word}</button>
+    ) : busy ? (
+      // Keyed apart: as one button that changes its type, a tap on Stop became Send before the click ended, and sent again.
+      <button key="stop" type="button" className="tv-send has-word is-quiet" onClick={stopByHand} aria-keyshortcuts="Escape"><Square size={14} fill="currentColor" {...ICON_STROKE} aria-hidden="true" />{phrase("Stop")}</button>
+    ) : short ? (
+      <button key="coins" type="submit" className="tv-send has-word" aria-describedby={costId}>{phrase(ACTION_WORDS.coins)}</button>
+    ) : typed && !nameTyped && saidInChat && trouble?.action ? (
+      <button key="way-on" type="submit" className="tv-send has-word">{phrase(ACTION_WORDS[trouble.action])}</button>
+    ) : !typed && canTalkHere ? (
+      <button key="talk" type="button" className="tv-send is-talk" aria-label={phrase("Talk")} onClick={onTalk}><Mic size={22} {...ICON_STROKE} aria-hidden="true" /></button>
+    ) : typed ? barred ? null : (
+      // Beside a card with a button of its own it is quiet: one way on at a time.
+      <button key="send-words" type="submit" className={`tv-send has-word${ready ? "" : " is-quiet"}${lit ? " is-lit" : ""}`} aria-describedby={cost || nameTyped || tries !== null ? costId : undefined} aria-disabled={uploading > 0 || undefined}>{word}</button>
+    ) : (
+      <button key="send" type="submit" className="tv-send" aria-label={phrase("Send")}><SendHorizontal size={22} {...ICON_STROKE} aria-hidden="true" /></button>
+    );
+    // Never a file or a picture of the old name.
+    const drawn = design?.state === "ready" && !nameNotDrawn;
+    // Under a design, and with nothing being asked: the one place to go on from. With words in the box it stays where it
+    // is, Save too: people look for it there. Only Save's lime goes, to the button that sends the words.
+    const rowOn = !expanded && !busy && !waiting && !naming && !(card?.kind === "asks" && card.confirm) && ((drawn && !nothingMade) || canPutBack);
+    const yesNo = card?.kind === "asks" && card.confirm;
+    return (
+      <div className={`ai-panel ai-agent is-phone is-simple${expanded ? " is-open" : ""}${p.suppressed ? " is-suppressed" : ""}${dragging ? " is-dropping" : ""}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDropFiles}>
+        {dropzone}
+        <div className="ai-toolbar" hidden={!expanded}>
+          <h2 ref={headRef} className="ai-phone-head" data-phone-chat-heading tabIndex={-1}>{phrase("Chat")}</h2>
+          <IconButton className="ai-chat-close" label="Hide chat" icon={X} onClick={() => p.collapse()} />
+        </div>
+        {stage.value && !expanded && <SimpleStage mode={stage.value} live={shownLive} prompt={shownLive ? ownWords(lastUser?.content ?? "") : typed} leaving={stage.leaving} />}
+        {log}
+        {expanded && yesNo && (
+          <div className="ai-card-yesno" role="group" aria-label={phrase("Answer the assistant")}>
+            <Button className="ai-card-act is-no" variant="secondary" onClick={() => answer(SAY_NO)}>{phrase("No, keep it")}</Button>
+            <Button className="ai-card-act" variant="danger" onClick={() => answer(SAY_YES)}>{phrase("Yes, go ahead")}</Button>
+          </div>
+        )}
+        <div className="ai-composer ai-phone-dock">
+          <div className="ai-phone-stack">
+            <div className={`ai-phone-talkbar${voiceOn || vstatus === "error" ? " is-on ai-phone-overlay" : ""}`}>{voiceBar}</div>
+            {talkAsk && (
+              <div className="ai-phone-overlay" role="group" aria-label={phrase("Start Talk")}>
+                <div className="ai-card is-asks">
+                  <p className="ai-card-words">{phrase("Talk to it, and it answers aloud. It listens until you stop.")}</p>
+                  <div className="ai-card-yesno">
+                    <Button className="ai-card-act is-no" variant="secondary" onClick={() => setTalkAsk(false)}>{phrase("Not now")}</Button>
+                    <Button className="ai-card-act" variant="primary" onClick={startTalk}>{phrase("Start")}</Button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {/* Always there, so a screen reader hears each new card. */}
+            <div ref={statusRef} className={`ai-phone-status${!expanded && card && !(card.kind === "working" && card.quiet) ? " ai-phone-overlay" : ""}`} role="status" tabIndex={-1}>
+              {saidInChat && trouble && <p className="ai-msg-wrong"><CircleAlert size={20} {...ICON_STROKE} aria-hidden="true" />{phrase(trouble.text)}</p>}
+              {!expanded && !talkAsk && card && (
+                <SimpleCard
+                  key={card.kind === "working" ? "working" : `${card.kind}-${card.id}`}
+                  card={card}
+                  leaving={card.kind !== "working" && leaving === card.id}
+                  onOpen={() => openSheet("user")}
+                  onAction={act}
+                  onClose={closeCard}
+                  onAnswer={(yes) => answer(yes ? SAY_YES : SAY_NO)}
+                  onName={asksName ? putName : undefined}
+                  onClipped={(cut) => !cut && card.kind !== "working" && last && card.id === last.id && markRead(last.id)}
+                />
+              )}
+            </div>
+            {rowOn && (
+              <NextSteps
+                onSave={drawn && design.canSave ? () => setSaving(true) : null}
+                // On someone else's design the main thing is a copy of one's own, under the header.
+                lead={!trouble?.action && !readOnly && !typed && !asksName}
+                onUndo={canUndo ? undoLast : null}
+                onRedo={canPutBack ? putBack : null}
+                // Something went wrong with the last request, not with the design: that goes on from here as before.
+                onChip={drawn && !nothingMade && card?.kind !== "asks" && !readOnly ? fillBox : null}
+              />
+            )}
+            {atList}
+          </div>
+          <form className="ai-phone-row" onSubmit={onSubmit}>
+            {!open && !expanded && entries.some((e) => e.role === "assistant") && (
+              <button type="button" className="ai-chat-btn" data-phone-chat-toggle="" aria-label={phrase("Show chat")} aria-expanded={false} data-unread={unread ? "" : undefined} aria-description={unread ? phrase("New message") : undefined} onClick={() => {
+                openSheet("user");
+                requestAnimationFrame(() => headRef.current?.focus());
+              }}><MessageCircle size={22} {...ICON_STROKE} aria-hidden="true" /></button>
+            )}
+            <div
+              className={`ai-phone-pill tv-box${open ? "" : " is-rest"}${lit ? " is-lit" : ""}${expanded ? "" : " ai-phone-overlay"}`}
+              // Only writing (or attaching) opens it. Send and Stop take the focus too, and leave the page while they have it: no blur would follow.
+              onFocus={(e) => {
+                if (!(e.target instanceof HTMLTextAreaElement) && !(e.target as Element).closest(".ai-attach-btn")) return;
+                window.clearTimeout(boxBlur.current);
+                setBoxFocus(true);
+              }}
+              // A moment later: a press on a button in the box takes the focus first, and the box must not fold under it.
+              onBlur={() => {
+                window.clearTimeout(boxBlur.current);
+                boxBlur.current = window.setTimeout(() => mounted.current && setBoxFocus(false), 150);
+              }}
+            >
+              {pickLabel && (
+                <button type="button" className="ai-pick" aria-label={phrase("Stop choosing this spot")} onClick={clearPick}>
+                  <span className="ai-pick-chip"><span className="ai-pick-mark" aria-hidden="true" />{phrase("Only the orange part")}<X size={16} {...ICON_STROKE} aria-hidden="true" /></span>
+                </button>
+              )}
+              {pending.length > 0 && <AttachmentChips items={pending} native={native} vision={vision} plan={plan.chips} onRemove={removeChip} />}
+              <div className="ai-phone-box">
+                {textarea}
+                <span className="ai-phone-ph" aria-hidden="true">{placeholder}</span>
+              </div>
+              <div className="tv-box-foot">
+                {open && !busy && !attachOff && (
+                  <button type="button" className="ai-attach-btn" aria-label={phrase("Attach")} aria-haspopup="dialog" onClick={() => setAttaching(true)}><Plus size={22} {...ICON_STROKE} aria-hidden="true" /></button>
+                )}
+                {/* A card about coins says its own number: a second one beside it would not agree. */}
+                <CoinCost check={busy || waits || (unchanged && trouble?.action && trouble.action !== "retry") ? null : cost} costId={costId} />
+                {nameTyped && <p id={costId} className="tv-cost">{phrase("This is free.")}</p>}
+                {tries !== null && <p id={costId} className="tv-cost">{phrase(triesText(tries))}</p>}
+                {action}
+              </div>
+            </div>
+            {fileInputEl}
+            <input ref={photoInput} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { addFiles([...(e.target.files ?? [])].map((f) => photoFile(f))); e.target.value = ""; }} />
+          </form>
+        </div>
+        {design && <SaveSheet open={saving} onOpenChange={setSaving} onShare={design.sharePicture ?? undefined} onFile={design.saveFile} sharesFile={design.sharesFile} onPicture={design.savePicture} notYours={!!readOnly} />}
+        <ActionSheet open={attaching} onOpenChange={setAttaching} title="Show it a picture">
+          <SheetRow icon={Camera} label="Take a photo" onSelect={() => (setAttaching(false), photoInput.current?.click())} />
+          <SheetRow icon={Image} label="Choose a photo or file" onSelect={() => (setAttaching(false), fileInput.current?.click())} />
+        </ActionSheet>
+        {p.suppressed && voiceOn && createPortal(
+          <div className="ai-phone-voice" role="group" aria-label={phrase("Voice")}>
+            <span role="status">{phrase(VOICE_WORDS[vstatus] ?? "")}</span>
+            <Button size="sm" variant="danger" icon={PhoneOff} onClick={requestVoiceStop}>{phrase("End voice")}</Button>
+          </div>,
+          document.body,
+        )}
+        {annotatorModal}
+      </div>
+    );
+  }
+
   if (phone) {
     const p = phone;
     const last = entries.at(-1);
@@ -1797,7 +2451,8 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     );
     const show = () => openSheet("user");
     const text = (t: string) => <span className="ai-phone-text" onClick={show}>{t}</span>;
-    const line = expanded || !status ? null : status.kind === "working" ? (
+    // With something picked, what was done before is old news, and one card less stands on the design.
+    const line = expanded || !status || (phoneScreen && !!pickLabel && status.kind === "done") ? null : status.kind === "working" ? (
       <>
         <Spinner size={12} label="" />
         <span className="ui-sr-only">{phrase("The assistant is working")}</span>
@@ -1816,8 +2471,8 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         {text(status.text)}
         {status.confirm ? (
           <span className="ai-quick" role="group" aria-label={phrase("Answer the assistant")}>
-            <Button size="sm" variant="danger" onClick={() => answer("Yes, go ahead.")}>{phrase("Go ahead")}</Button>
-            <Button size="sm" variant="secondary" onClick={() => answer("No, keep it.")}>{phrase("Keep it")}</Button>
+            <Button size="sm" variant="danger" onClick={() => answer(SAY_YES)}>{phrase("Go ahead")}</Button>
+            <Button size="sm" variant="secondary" onClick={() => answer(SAY_NO)}>{phrase("Keep it")}</Button>
           </span>
         ) : (
           <Button size="sm" variant="secondary" icon={ArrowRight} onClick={() => last?.continuePrompt && void send(last.continuePrompt)}>{phrase("Continue")}</Button>
@@ -1840,24 +2495,26 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
     ) : null;
     const idleChips = !expanded && status?.kind === "idle" && status.chips.length > 0 ? status : null;
     const action = busy ? (
-      <IconButton className="ai-phone-action is-stop" label="Stop" icon={Square} variant="subtle" onClick={stop} aria-keyshortcuts="Escape" />
+      // Keyed apart: as one button that changes its type, a tap on Stop became Send before the click ended, and sent again.
+      <IconButton key="stop" className="ai-phone-action is-stop" label="Stop" icon={Square} variant="subtle" onClick={stop} aria-keyshortcuts="Escape" />
     ) : !draft.trim() && talkReady && !voiceOn ? (
       <Button className="ai-phone-talk" variant="primary" icon={AudioLines} onClick={onTalk}>{phrase("Talk")}</Button>
     ) : (
-      <IconButton className="ai-phone-action is-send" type="submit" label="Send" icon={ArrowUp} variant="primary" {...sendDisabled} />
+      <IconButton key="send" className="ai-phone-action is-send" type="submit" label="Send" icon={ArrowUp} variant="primary" aria-describedby={hasCoins && cost ? costId : undefined} {...sendDisabled} />
     );
     return (
       <div className={`ai-panel ai-agent is-phone${expanded ? " is-open" : ""}${p.suppressed ? " is-suppressed" : ""}${dragging ? " is-dropping" : ""}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDropFiles}>
         {dropzone}
         <div className="ai-toolbar" hidden={!expanded}>
           <Sparkles size={16} {...ICON_STROKE} className="ai-phone-head-icon" aria-hidden="true" />
-          <h2 ref={headRef} className="ai-phone-head" data-phone-chat-heading tabIndex={-1}>{phrase("Assistant")}</h2>
+          <h2 ref={headRef} className="ai-phone-head" data-phone-chat-heading tabIndex={-1}>{phrase(phoneScreen ? "Chat" : "Assistant")}</h2>
           <p className="ai-context" title={context}>{context}</p>
           {toolbarButtons}
+          {phoneScreen && <IconButton className="ai-phone-close" label="Close" icon={X} onClick={() => p.collapse()} />}
         </div>
         <div className="ai-phone-model" hidden={!expanded || screen === "settings"}>
           {modelPicker}
-          {allowanceMeter}
+          {!hasCoins && allowanceMeter}
         </div>
         {expanded && banner}
         {screen === "settings" && settingsScreen}
@@ -1870,7 +2527,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
             {atChips}
             {!expanded && pickLabel && (
               <p className="ai-phone-sel ai-phone-overlay">
-                <span>{pickLabel} · will be sent</span>
+                <span>{phraseWith("{what} · will be sent", { what: pickLabel })}</span>
                 <IconButton size={24} icon={X} label="Clear the selection" onClick={() => api && asAgentHost(api).selectRefs?.([])} />
               </p>
             )}
@@ -1885,7 +2542,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
             {idleChips && (
               <div className="ai-phone-chips-row ai-phone-overlay" role="group" aria-label={phrase("Suggested prompts")}>
                 {idleChips.chips.map((c) => (
-                  <button key={c.label} type="button" className="ai-phone-chip" title={c.prompt} onClick={() => (idleChips.send ? phoneSend(c.prompt) : setDraft(c.prompt))}>
+                  <button key={c.label} type="button" className="ai-phone-chip" title={phrase(c.prompt)} onClick={() => (idleChips.send ? phoneSend(phrase(c.prompt)) : setDraft(phrase(c.prompt)))}>
                     <Sparkles size={13} {...ICON_STROKE} aria-hidden="true" />
                     <span>{c.label}</span>
                   </button>
@@ -1893,6 +2550,8 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
               </div>
             )}
             {atList}
+            {/* There from the start when there are coins, or a screen reader misses the first price. */}
+            {hasCoins && <div className={`ai-phone-cost${cost && !busy ? " ai-phone-overlay" : ""}`}>{allowanceMeter}</div>}
           </div>
           <form className="ai-phone-row" onSubmit={onSubmit}>
             {p.lead}
@@ -1904,14 +2563,11 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
               </div>
               {action}
             </div>
-            <IconButton
-              className="ai-phone-toggle"
-              data-phone-chat-toggle=""
-              data-has-msgs={entries.length > 0 || busy ? "" : undefined}
-              label={expanded ? "Hide chat" : "Show chat"}
-              icon={expanded ? ChevronDown : ChevronUp}
-              aria-expanded={expanded}
-              onClick={() => {
+            <ChatToggle
+              expanded={expanded}
+              messages={entries.length}
+              busy={busy}
+              onToggle={() => {
                 if (expanded) return p.collapse();
                 openSheet("user");
                 requestAnimationFrame(() => headRef.current?.focus());
@@ -1923,7 +2579,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
         </div>
         {p.suppressed && voiceOn && createPortal(
           <div className="ai-phone-voice" role="group" aria-label={phrase("Voice")}>
-            <span role="status">{VOICE_WORDS[vstatus]}</span>
+            <span role="status">{phrase(VOICE_WORDS[vstatus] ?? "")}</span>
             <Button size="sm" variant="danger" icon={PhoneOff} onClick={requestVoiceStop}>{phrase("End voice")}</Button>
           </div>,
           document.body,
@@ -1952,15 +2608,31 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
             talkReady ? (
               // The same Gemini conversation as voice: type, talk, or both, in any order.
               <form className="ai-composer ai-composer--gemini" onSubmit={(e) => { e.preventDefault(); sendToGemini(); }}>
+                {/* On a phone, the picker offers the camera: snap the broken part and say what you need. */}
+                <input ref={geminiPhotoInput} type="file" accept="image/*" hidden onChange={(e) => { void addPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+                {(geminiPhoto || photoBusy) && (
+                  <div className="ai-photo-chip">
+                    {geminiPhoto ? <img src={geminiPhoto.thumb} alt="The photo to send" /> : <Spinner size={16} label="Preparing the photo" />}
+                    <span className="ai-photo-chip-name">{geminiPhoto ? "Photo for Gemini" : "Preparing the photo…"}</span>
+                    {geminiPhoto && <IconButton label="Remove the photo" icon={X} size={24} onClick={() => setGeminiPhoto(null)} />}
+                  </div>
+                )}
                 <Textarea
                   aria-label={phrase("Message Gemini")}
                   aria-keyshortcuts="Enter"
-                  placeholder={phrase("Type to Gemini, or talk…")}
+                  placeholder={geminiPhoto ? phrase("Say what you need, like \"make a new handle, 11 cm long\"…") : phrase("Type to Gemini, or talk…")}
                   value={geminiDraft}
                   rows={1}
                   autoGrow
                   maxRows={6}
                   onChange={(e) => setGeminiDraft(e.target.value)}
+                  onPaste={(e) => {
+                    // A pasted picture becomes the photo, not text.
+                    const pic = [...e.clipboardData.files].find(isPhotoFile);
+                    if (!pic) return;
+                    e.preventDefault();
+                    void addPhoto(pic);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
@@ -1969,8 +2641,17 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
                   }}
                 />
                 <div className="ai-composer-actions">
+                  <IconButton
+                    label="Add a photo"
+                    description="Show Gemini a photo (on a phone, take one with the camera): a broken part, or what a new part must fit. Then say what you need."
+                    icon={Camera}
+                    size={24}
+                    onClick={() => geminiPhotoInput.current?.click()}
+                    disabled={photoBusy}
+                    disabledReason="The photo is being prepared."
+                  />
                   <span className="ai-composer-hint">{phrase("Enter to send · Shift+Enter for a new line")}</span>
-                  <Button type="submit" variant="primary" size="sm" icon={Send} disabled={!geminiDraft.trim()} disabledReason="Write a message first.">{phrase("Send")}</Button>
+                  <Button type="submit" variant="primary" size="sm" icon={Send} disabled={(!geminiDraft.trim() && !geminiPhoto) || photoBusy} disabledReason={photoBusy ? "Wait for the photo." : "Write a message or add a photo first."}>{phrase("Send")}</Button>
                 </div>
               </form>
             ) : entries.length > 0 ? (
@@ -2028,7 +2709,7 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
               {busy ? (
                 <Button type="button" variant="secondary" size="sm" icon={Square} onClick={stop} aria-keyshortcuts="Escape">{phrase("Stop")}</Button>
               ) : (
-                <Button type="submit" variant="primary" size="sm" icon={Sparkles} {...sendDisabled}>
+                <Button type="submit" variant="primary" size="sm" icon={Sparkles} aria-describedby={hasCoins && cost ? costId : undefined} {...sendDisabled}>
                   {phrase("Send")}
                 </Button>
               )}
@@ -2049,10 +2730,12 @@ function TabAgentPanel({ api, surface: given, chatKey, item, branch }: { api?: S
  * document, so the model must read the tree before adding anything, or it will duplicate it.
  */
 const continueText = (prompt: string) =>
-  `Continue the request below from where it stopped: the steps already taken are saved in the document. Read the feature tree and the current state first, do not repeat what exists, and finish the remaining part.\n\n${prompt}`;
+  `${CONTINUE_LEAD}: the steps already taken are saved in the document. Read the feature tree and the current state first, do not repeat what exists, and finish the remaining part.\n\n${ownWords(prompt)}`;
 
-function Entry({ entry: m, busy, undoReason, showReason, showLabel, altModels, onUndo, onShow, onRetry, onRetryWithModel, onOwnKey, onVerified, onContinue, onAdChoose, onAdRetry, onAdAgain, onAdDescribe, onOpenFea3d, onFocusFeaSpot, native, vision }: {
+function Entry({ entry: m, simple, busy, undoReason, showReason, showLabel, altModels, onUndo, onShow, onRetry, onRetryWithModel, onOwnKey, onNewChat, onVerified, onContinue, onAdChoose, onAdRetry, onAdAgain, onAdDescribe, onOpenFea3d, onFocusFeaSpot, native, vision }: {
   entry: ChatEntry;
+  /** A phone's simple view, which says less (SimpleEntry); null everywhere else. */
+  simple: SimpleEntryState | null;
   native: boolean;
   vision: boolean;
   busy: boolean;
@@ -2065,6 +2748,7 @@ function Entry({ entry: m, busy, undoReason, showReason, showLabel, altModels, o
   onRetry(): void;
   onRetryWithModel(choiceId: string): void;
   onOwnKey(): void;
+  onNewChat(): void;
   onVerified(token: string): void;
   onContinue(): void;
   onAdChoose(i: number | null): void;
@@ -2074,11 +2758,13 @@ function Entry({ entry: m, busy, undoReason, showReason, showLabel, altModels, o
   onOpenFea3d(): void;
   onFocusFeaSpot(at: [number, number, number]): void;
 }) {
+  if (simple) return <SimpleEntry entry={m} state={simple} busy={busy} native={native} vision={vision} onUndo={onUndo} onVerified={onVerified} onAdChoose={onAdChoose} onAdRetry={onAdRetry} onAdAgain={onAdAgain} onAdDescribe={onAdDescribe} />;
   if (m.role === "user") {
     return (
       <ContextMenu label="Message actions" items={[{ id: "copy", label: "Copy message", icon: Copy, onSelect: () => void copyText(m.content) }]}>
         <div className="ai-msg ai-msg--user">
-          <Markdown text={m.content} />
+          {m.photo && <img className="ai-msg-photo" src={m.photo} alt="The photo sent to Gemini" />}
+          {m.content && <Markdown text={buttonWords(m.content)} />}
           {!!m.attachments?.length && <AttachmentChips items={m.attachments} native={native} vision={vision} />}
           {m.context && <ContextChip chip={m.context} />}
         </div>
@@ -2158,7 +2844,7 @@ function Entry({ entry: m, busy, undoReason, showReason, showLabel, altModels, o
             <Button size="sm" variant="secondary" icon={ArrowRight} onClick={onContinue} disabled={busy} disabledReason="The assistant is busy.">{phrase("Continue")}</Button>
           </div>
         )}
-        {m.limit && <LimitCard limit={m.limit} draft={m.retryPrompt ?? ""} onOwnKey={onOwnKey} onRetry={onRetry} onVerified={onVerified} busy={busy} />}
+        {m.limit && <LimitCard limit={m.limit} draft={m.retryPrompt ?? ""} onOwnKey={onOwnKey} onRetry={onRetry} onNewChat={onNewChat} onVerified={onVerified} busy={busy} />}
         {m.error && (
           <div className="ai-note ai-note--danger" role="alert">
             <CircleAlert size={14} {...ICON_STROKE} aria-hidden="true" />
@@ -2166,6 +2852,75 @@ function Entry({ entry: m, busy, undoReason, showReason, showLabel, altModels, o
             {retryActions ?? (
               <Button size="sm" variant="secondary" icon={RotateCcw} onClick={onRetry} disabled={busy} disabledReason="The assistant is busy.">{phrase("Retry")}</Button>
             )}
+          </div>
+        )}
+      </div>
+    </ContextMenu>
+  );
+}
+
+interface SimpleEntryState {
+  /** The newest message: what went wrong with an older one has no way on any more. */
+  last: boolean;
+  canUndo: boolean;
+  onPutBack: (() => void) | null;
+  /** Does what the newest message's one button says. */
+  wayOn: ((a: SimpleAction) => void) | null;
+  /** Something is made in this design by now. */
+  shaped: boolean;
+}
+
+/**
+ * A message on the simple view: the person's words in a bubble, the answer as plain text on the sheet, and under it
+ * what it cost and, for the last change, the way back. No steps, no list of changed features, no technical error.
+ */
+function SimpleEntry({ entry: m, state, busy, native, vision, onUndo, onVerified, onAdChoose, onAdRetry, onAdAgain, onAdDescribe }: {
+  entry: ChatEntry;
+  state: SimpleEntryState;
+  busy: boolean;
+  native: boolean;
+  vision: boolean;
+  onUndo(): void;
+  onVerified(token: string): void;
+  onAdChoose(i: number | null): void;
+  onAdRetry(i: number): void;
+  onAdAgain(): void;
+  onAdDescribe(prompt: string): void;
+}) {
+  if (m.role === "user") {
+    const words = isCarryOn(m.content) ? phrase(ACTION_WORDS.continue) : buttonWords(m.content);
+    return (
+      <ContextMenu label="Message actions" items={[{ id: "copy", label: "Copy", icon: Copy, onSelect: () => void copyText(words) }]}>
+        <div className="ai-msg ai-msg--user">
+          <Markdown text={words} />
+          {!!m.attachments?.length && <AttachmentChips items={m.attachments} native={native} vision={vision} />}
+        </div>
+      </ContextMenu>
+    );
+  }
+  const trouble = troubleOf(m, { online: navigator.onLine, coins: !!coinsNow(), shaped: state.shaped });
+  const words = trouble ? phrase(trouble.text) : keepSizes(m.content) || (m.changes ? phrase("Done.") : "");
+  const act = trouble?.action && state.wayOn && !busy ? trouble.action : null;
+  // The words above say so already when the coins came back because it failed.
+  const spent = m.coins && !(trouble && m.coins.refunded) ? usedText(m.coins) : null;
+  return (
+    <ContextMenu label="Reply actions" items={[{ id: "copy", label: "Copy", icon: Copy, onSelect: () => void copyText(words) }]}>
+      <div className="ai-msg ai-msg--assistant">
+        {trouble && !trouble.calm ? <p className="ai-msg-wrong"><CircleAlert size={20} {...ICON_STROKE} aria-hidden="true" />{words}</p> : words && <Markdown text={words} />}
+        {m.ad && <AdCard id={m.id} ad={m.ad} onChoose={onAdChoose} onRetry={onAdRetry} onAgain={onAdAgain} onDescribe={onAdDescribe} />}
+        {state.last && m.limit?.kind === "turnstile" && m.limit.siteKey && <HumanCheck siteKey={m.limit.siteKey} onToken={onVerified} />}
+        {act && act !== "check" && state.wayOn && <Button className="ai-card-act" variant="primary" onClick={() => state.wayOn!(act)}>{phrase(ACTION_WORDS[act])}</Button>}
+        {(spent || state.canUndo || state.onPutBack || m.undone) && (
+          <div className="ai-msg-foot">
+            {spent && <span className="ai-msg-cost"><CoinIcon size={16} />{phrase(spent)}</span>}
+            {state.onPutBack ? (
+              <button type="button" className="ai-msg-back" onClick={state.onPutBack}><Redo2 size={18} {...ICON_STROKE} aria-hidden="true" />{phrase("Redo")}</button>
+            ) : m.undone ? (
+              <span>{phrase("Undone.")}</span>
+            ) : state.canUndo && !busy ? (
+              <button type="button" className="ai-msg-back" onClick={onUndo}><Undo2 size={18} {...ICON_STROKE} aria-hidden="true" />{phrase("Undo")}</button>
+            ) : null}
+            {!!m.coins?.used && spent && !m.undone && state.canUndo && !busy && <p className="ai-msg-keeps">{phrase(UNDO_KEEPS)}</p>}
           </div>
         )}
       </div>

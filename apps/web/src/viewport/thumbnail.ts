@@ -2,8 +2,10 @@
  * A small picture of the current view (S1 M4, `captureThumbnail`).
  *
  * It is drawn into the corner of the view's own canvas and read straight
- * back, then the caller redraws the whole frame in the same task, so the
- * corner never reaches the screen. Drawing to the canvas uses exactly the
+ * back into a buffer on the graphics side, then the caller redraws the whole
+ * frame in the same task, so the corner never reaches the screen. The page
+ * fetches that buffer once it is filled: waiting for it on the spot held a
+ * cheap phone still for over a second. Drawing to the canvas uses exactly the
  * shader programs the view already has (tone mapping and output colour
  * space are part of a program's key, and an offscreen target turns both
  * off), so a capture compiles nothing, allocates no GPU memory, and the
@@ -14,6 +16,7 @@
  * surface, so a document captured in Graphite still reads right in Paper.
  */
 import * as THREE from "three";
+import { gpuDone } from "./renderer";
 
 let captures = 0;
 /** How many thumbnails have been taken in this page (dev probes: a capture during a "nothing is drawn" check). */
@@ -45,11 +48,9 @@ export function captureThumbnail(
         renderer.setClearColor(c, 1);
         renderer.clear();
         renderer.render(scene, camera);
-        const pixels = new Uint8Array(w * h * 4);
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        return pixels;
+        return readLater(gl, w, h);
       });
-      return pixelsToBlob(matte(black, white), w, h);
+      return Promise.all([black, white]).then(([b, wh]) => pixelsToBlob(matte(b, wh), w, h));
     } finally {
       restoreBackdrop();
       restoreProjection(camera, prev);
@@ -61,6 +62,26 @@ export function captureThumbnail(
     }
   }
   return captureOffscreen(renderer, scene, camera, w, h);
+}
+
+/** What is drawn now, handed over when the graphics side has finished it. */
+async function readLater(gl: WebGLRenderingContext | WebGL2RenderingContext, w: number, h: number): Promise<Uint8Array> {
+  const pixels = new Uint8Array(w * h * 4);
+  const gl2 = gl as WebGL2RenderingContext;
+  const buffer = gl2.createBuffer();
+  gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, buffer);
+  gl2.bufferData(gl2.PIXEL_PACK_BUFFER, pixels.length, gl2.STREAM_READ);
+  gl2.readPixels(0, 0, w, h, gl2.RGBA, gl2.UNSIGNED_BYTE, 0);
+  gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, null);
+  try {
+    await gpuDone(gl2);
+    gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, buffer);
+    gl2.getBufferSubData(gl2.PIXEL_PACK_BUFFER, 0, pixels);
+    gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, null);
+    return pixels;
+  } finally {
+    gl2.deleteBuffer(buffer);
+  }
 }
 
 const BLACK = new THREE.Color(0, 0, 0);

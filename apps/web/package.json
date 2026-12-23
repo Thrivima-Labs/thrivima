@@ -7,6 +7,7 @@
   "sideEffects": [
     "*.css",
     "./src/main.tsx",
+    "./src/ui/css.ts",
     "./src/kernel/worker.ts"
   ],
   "scripts": {

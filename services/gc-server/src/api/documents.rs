@@ -18,7 +18,7 @@ use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
 use gc_core::order::key_between;
-use gc_core::{Document, PartStudio, ScadFile, Tab, TabKind};
+use gc_core::{apply, Document, Op, PartStudio, ScadFile, Tab, TabKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
@@ -157,6 +157,28 @@ pub struct CreateReq {
     /// Built-in sample copy (e.g. Desk organizer or Enclosure sample).
     #[serde(default)]
     pub sample: bool,
+    /// One more tab the document starts with, whole: a ready-made design. It
+    /// is part of the initial state and not an edit, so no undo takes it away.
+    pub tab: Option<Tab>,
+}
+
+#[derive(Serialize)]
+pub struct Created {
+    #[serde(flatten)]
+    pub detail: DocDetail,
+    /// The id of the request's `tab`, now in the document. A client that sent
+    /// one and finds none here talks to a server from before it, and adds the
+    /// tab with a `create_tab` op.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab: Option<String>,
+}
+
+/// Why a document is being made: the plan's limits differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Own,
+    Sample,
+    Fork,
 }
 
 /// Insert a document with `content` as the initial state of its `main` branch.
@@ -171,7 +193,12 @@ async fn insert_doc(
     content: Document,
     is_sample: bool,
 ) -> ApiResult<DocDetail> {
-    insert_doc_with_sample(
+    let origin = if is_sample {
+        Origin::Sample
+    } else {
+        Origin::Own
+    };
+    insert_doc_from(
         st,
         uid,
         project_id,
@@ -179,7 +206,7 @@ async fn insert_doc(
         description,
         folder,
         content,
-        is_sample,
+        origin,
         |_, _| Ok(()),
     )
     .await
@@ -188,7 +215,7 @@ async fn insert_doc(
 /// [`insert_doc`], then `fill` writes more (history, files) to the new
 /// `main` branch in the same transaction: a failure leaves no document.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn insert_doc_with<F>(
+pub async fn insert_doc_with<F>(
     st: &AppState,
     uid: &str,
     project_id: &str,
@@ -201,7 +228,7 @@ pub(super) async fn insert_doc_with<F>(
 where
     F: FnOnce(&rusqlite::Connection, &Branch) -> ApiResult<()> + Send + 'static,
 {
-    insert_doc_with_sample(
+    insert_doc_from(
         st,
         uid,
         project_id,
@@ -209,14 +236,15 @@ where
         description,
         folder,
         content,
-        false,
+        Origin::Own,
         fill,
     )
     .await
 }
 
+/// [`insert_doc_with`] for a document of any [`Origin`].
 #[allow(clippy::too_many_arguments)]
-async fn insert_doc_with_sample<F>(
+pub async fn insert_doc_from<F>(
     st: &AppState,
     uid: &str,
     project_id: &str,
@@ -224,7 +252,7 @@ async fn insert_doc_with_sample<F>(
     description: &str,
     folder: &str,
     content: Document,
-    is_sample: bool,
+    origin: Origin,
     fill: F,
 ) -> ApiResult<DocDetail>
 where
@@ -255,6 +283,7 @@ where
                     r.get(0)
                 })?;
             let (components, assemblies) = crate::session::tab_counts(&content);
+            let is_sample = origin == Origin::Sample;
             st2.plugin.check_can_create_doc(
                 &tx,
                 &uid,
@@ -263,6 +292,7 @@ where
                     components,
                     assemblies,
                     is_sample,
+                    is_fork: origin == Origin::Fork,
                 },
             )?;
             docs::insert_document(&tx, &content.id, &pid, &name, &desc, &folder, &uid)?;
@@ -289,10 +319,15 @@ pub async fn create(
     State(st): State<AppState>,
     ctx: Ctx,
     Body(req): Body<CreateReq>,
-) -> ApiResult<(StatusCode, Json<DocDetail>)> {
+) -> ApiResult<(StatusCode, Json<Created>)> {
     let name = validate_name("document name", &req.name, 200)?;
     let id = new_id();
-    let content = template_doc(&id, &name, req.template.as_deref().unwrap_or("part_studio"))?;
+    let mut content = template_doc(&id, &name, req.template.as_deref().unwrap_or("part_studio"))?;
+    let tab = req.tab.as_ref().map(|t| t.id.clone());
+    if let Some(tab) = req.tab {
+        // Through the op, so that whatever `create_tab` refuses is refused here.
+        apply(&mut content, &Op::CreateTab { tab }).map_err(|e| ApiError::bad(e.to_string()))?;
+    }
     let detail = insert_doc(
         &st,
         ctx.uid(),
@@ -315,7 +350,7 @@ pub async fn create(
         json!({ "name": name, "project_id": req.project_id }),
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(detail)))
+    Ok((StatusCode::CREATED, Json(Created { detail, tab })))
 }
 
 async fn detail(
@@ -612,7 +647,7 @@ async fn copy_into(
         200,
     )?;
     let new = new_id();
-    content.id = new.clone();
+    content = crate::vcs::links::retarget(content, &src.id, &new)?;
     content.name = name.clone();
     // Folders belong to the source's project; a copy into another project starts at its top.
     let folder = if project == src.project_id {

@@ -7,10 +7,11 @@
  * back button work; a new topic starts scrolled to its top.
  */
 import { phrase, t as tr, tn, useLearnText } from "../i18n";
-import { BookOpen, CircleHelp, GraduationCap, House, Search, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { BookOpen, ChevronDown, ChevronLeft, CircleHelp, GraduationCap, House, Search, Sparkles } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CATEGORY_ORDER, catalog } from "../partstudio/catalog";
-import { Badge, EmptyState, Icon, Input, Kbd, ProgressBar } from "../ui";
+import { useGuestKernel, useGuestSession } from "../shell/guest";
+import { Badge, EmptyState, Icon, Input, Kbd, ProgressBar, usePhone } from "../ui";
 import { elementKindIcon, featureKindIcon } from "../ui/icons/cad/core";
 import { type LessonMeta as Lesson, PATHWAYS } from "./content";
 import { ALL_GUIDES as GUIDES, TRACK_GUIDES } from "./guides/index";
@@ -32,7 +33,12 @@ export interface LearnPageProps {
 
 const noNote = () => null;
 
-export function LearnPage({ topic, go, onStartLesson, lessonNote = noNote }: LearnPageProps) {
+export function LearnPage({ topic, go, onStartLesson, lessonNote: noteFor = noNote }: LearnPageProps) {
+  const phone = usePhone();
+  // A guest is on a server: "without a Thrivima server" was untrue there. Some servers build a guest's solids too.
+  const guest = useGuestSession();
+  const solids = useGuestKernel(guest);
+  const lessonNote = useMemo(() => (solids ? noNote : guest ? (l: Lesson) => (noteFor(l) ? "Sign in to see the finished shape in this lesson." : null) : noteFor), [solids, guest, noteFor]);
   // Lesson and guide text in the interface language, fetched when this opens.
   useLearnText();
   const [q, setQ] = useState("");
@@ -47,13 +53,17 @@ export function LearnPage({ topic, go, onStartLesson, lessonNote = noNote }: Lea
   }, [tools]);
 
   // A new topic starts at its top, not where the last one was scrolled to.
+  const rootRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
+    // A phone scrolls the whole page, list and topic together.
+    rootRef.current?.scrollTo({ top: 0 });
+    if (phone) return;
     // A topic opened from a link shows its row in the navigation, however far down the list it is.
     navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
-  }, [topic]);
+  }, [topic, phone]);
   // The window title says where you are (AX-11).
   const title = parsed ? topicTitle(parsed.kind, parsed.id) : null;
   useEffect(() => {
@@ -78,9 +88,9 @@ export function LearnPage({ topic, go, onStartLesson, lessonNote = noNote }: Lea
 
   return (
     <TopicNavProvider value={nav}>
-      <div className="learn">
+      <div className="learn" ref={rootRef}>
         <nav className="learn-nav" aria-label={phrase("Learn")} ref={navRef}>
-          <a
+          {(!phone || parsed) && <a
             className="sh-learn-navrow"
             href="#/learn"
             aria-current={!parsed ? "page" : undefined}
@@ -89,9 +99,9 @@ export function LearnPage({ topic, go, onStartLesson, lessonNote = noNote }: Lea
               nav.open("");
             }}
           >
-            <Icon icon={House} size={16} className="sh-learn-navicon" />
+            <Icon icon={phone ? ChevronLeft : House} size={phone ? 20 : 16} className="sh-learn-navicon" />
             <span>{phrase("Learn home")}</span>
-          </a>
+          </a>}
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -118,7 +128,7 @@ export function LearnPage({ topic, go, onStartLesson, lessonNote = noNote }: Lea
               {!results.length && <li className="sh-learn-none">Nothing matches “{q.trim()}”.</li>}
             </ul>
           ) : (
-            <>
+            <AllTopics folded={phone} topic={topic}>
               <h2 className="sh-learn-navtitle">
                 <Icon icon={BookOpen} size={16} className="sh-learn-navicon" />
                 {phrase("Guides")}
@@ -166,14 +176,14 @@ export function LearnPage({ topic, go, onStartLesson, lessonNote = noNote }: Lea
                     </li>
                   ))}
               </ul>
-            </>
+            </AllTopics>
           )}
         </nav>
         <main className="learn-main" ref={mainRef} tabIndex={-1} data-sh-main="">
           {parsed ? (
             <TopicPage kind={parsed.kind} id={parsed.id} />
           ) : topic ? (
-            <EmptyState icon={CircleHelp} title={phrase("This help page doesn't exist")} description="It may have moved. Search on the left, or start from Learn home." primary={{ label: "Learn home", onClick: () => nav.open("") }} />
+            <EmptyState icon={CircleHelp} title={phrase("This help page doesn't exist")} description={phone ? "It may have moved. Search above, or start from Learn home." : "It may have moved. Search on the left, or start from Learn home."} primary={{ label: "Learn home", onClick: () => nav.open("") }} />
           ) : (
             <LearnHome lessonNote={lessonNote} />
           )}
@@ -183,11 +193,29 @@ export function LearnPage({ topic, go, onStartLesson, lessonNote = noNote }: Lea
   );
 }
 
+/**
+ * The list of every guide and tool: beside the page on a desktop, behind one button on a phone, where it stood over the
+ * first 40% of the screen with a scroll of its own. A new topic folds it again.
+ */
+function AllTopics({ folded, topic, children }: { folded: boolean; topic?: string; children: ReactNode }) {
+  if (!folded) return <>{children}</>;
+  return (
+    <details key={topic ?? ""} className="sh-learn-all">
+      <summary>
+        <span>{phrase("All guides and tools")}</span>
+        <Icon icon={ChevronDown} size={20} />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 function LearnHome({ lessonNote }: { lessonNote: (l: Lesson) => string | null }) {
+  const phone = usePhone();
   return (
     <>
       <h1>{phrase("Learn Thrivima")}</h1>
-      <p className="lead">{phrase("Guided lessons on the real tools, short guides, and a page for every tool. In a lesson, Show me builds each step for you, Step by step goes at your pace, and Let me try checks your own work.")}</p>
+      <p className="lead">{phrase(phone ? "Short lessons with the real tools. Thrivima can show you each step, or you can try it yourself." : "Guided lessons on the real tools, short guides, and a page for every tool. In a lesson, Show me builds each step for you, Step by step goes at your pace, and Let me try checks your own work.")}</p>
       <Tracks lessonNote={lessonNote} />
       <h2>{phrase("Pathways")}</h2>
       <div className="cards">
@@ -222,18 +250,20 @@ function LearnHome({ lessonNote }: { lessonNote: (l: Lesson) => string | null })
         <Icon icon={Sparkles} size={20} className="sh-learn-ask-icon" />
         <div className="sh-learn-ask-text">
           <h2 id="sh-learn-ask-title">{phrase("Ask the assistant")}</h2>
-          <p className="muted">{phrase("In a Component, the Assistant on the right-hand rail answers questions about your model and makes changes you can undo.")}</p>
+          <p className="muted">{phrase(phone ? "Open a design and ask in the box at the bottom. It answers questions and makes changes you can undo." : "In a Component, the Assistant on the right-hand rail answers questions about your model and makes changes you can undo.")}</p>
         </div>
         <TopicLink topic="guide:assistant" className="sh-learn-ask-link">
           {phrase("How it works")}
         </TopicLink>
       </aside>
-      <p className="sh-learn-foot">
-        <Icon icon={GraduationCap} size={16} />
-        <span>
-          {phrase("In a document, press")} <Kbd shortcut="F1" /> {phrase("for help on the tool you're using, beside your work.")}
-        </span>
-      </p>
+      {!phone && (
+        <p className="sh-learn-foot">
+          <Icon icon={GraduationCap} size={16} />
+          <span>
+            {phrase("In a document, press")} <Kbd shortcut="F1" /> {phrase("for help on the tool you're using, beside your work.")}
+          </span>
+        </p>
+      )}
     </>
   );
 }

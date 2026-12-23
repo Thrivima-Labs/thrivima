@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AiKeyMeta } from "./keyVault";
-import { keySourceOf, modelChoices, pickModel, type KeyInventory } from "./modelChoices";
+import { keySourceOf, modelChoices, phoneChoices, pickModel, type KeyInventory } from "./modelChoices";
 import { AI_PRESETS, GEMINI_BASE, type AiSettings } from "./settings";
 
 const preset = (id: string) => AI_PRESETS.find((p) => p.id === id)!;
@@ -148,6 +148,20 @@ describe("model choices beside Send", () => {
       id: "platform:om_1",
       name: "Acme GPT-5.4",
       sourceLabel: "Acme CAD",
+    });
+  });
+
+  describe("on a phone", () => {
+    const plan = [{ id: "pm_1", label: "DeepSeek V4 Pro", model: "deepseek-v4-pro" }] as unknown as NonNullable<KeyInventory["platform"]>;
+
+    it("shows no picker when the plan's one model answers, whatever an old setting names", () => {
+      expect(phoneChoices(modelChoices(at("gemini-4-hydrogen"), { ...none, platform: plan }))).toBeNull();
+    });
+
+    it("lists what can answer, without a word about keys", () => {
+      const two = phoneChoices(modelChoices(at("openai", { apiKey: "sk-1" }), { ...none, platform: plan }));
+      expect(two?.map((c) => c.label)).toEqual(["DeepSeek V4 Pro (included)", expect.stringMatching(/\(your account\)$/)]);
+      expect(JSON.stringify(two)).not.toMatch(/key/i);
     });
   });
 });

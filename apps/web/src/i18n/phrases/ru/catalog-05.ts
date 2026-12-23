@@ -156,5 +156,14 @@ const part: Record<string, string> = {
   // Top-down design: Remove parts.
   "Remove parts": "Убрать детали",
   "Drop parts from this point in the tree, such as scaffold geometry you derived and used.": "Убирает детали с этого места дерева, например геометрию каркаса, которую вы перенесли и использовали.",
+  // GraphiScript: where the script's origin sits.
+  "Flip normal": "Развернуть нормаль",
+  "Offset X": "Смещение X",
+  "Offset Y": "Смещение Y",
+  "Offset Z": "Смещение Z",
+  "Optional axis or sketch point setting the origin on the placement plane.": "Необязательная ось или точка эскиза, задающая начало координат на плоскости размещения.",
+  "Optional planar face or plane for the script's XY plane.": "Необязательная плоская грань или плоскость для плоскости XY скрипта.",
+  "Origin axis / point": "Ось / точка начала",
+  "Placement plane": "Плоскость размещения",
 };
 export default part;

@@ -35,6 +35,42 @@ pub struct DocLink {
     pub version: String,
 }
 
+/// `doc` as its copy `to`. Assemblies and drawings name their document even when
+/// it is their own, so a copy that kept them would go on showing the original's
+/// parts. A link pinned to a version or a branch still points at the original:
+/// the copy starts with neither.
+pub fn retarget(doc: Document, from: &str, to: &str) -> serde_json::Result<Document> {
+    use serde_json::Value;
+    fn pinned(v: Option<&Value>) -> bool {
+        match v {
+            Some(Value::String(s)) => !s.trim().is_empty(),
+            // A feature's parameter: {"t": "text", "v": "..."}.
+            Some(Value::Object(m)) => pinned(m.get("v")),
+            _ => false,
+        }
+    }
+    fn walk(v: &mut Value, from: &str, to: &str) {
+        match v {
+            Value::String(s) if s == from => *s = to.to_string(),
+            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, from, to)),
+            Value::Object(m) => {
+                let keep = pinned(m.get("version"));
+                for (k, x) in m.iter_mut() {
+                    if !(keep && k == "document") {
+                        walk(x, from, to);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut v = serde_json::to_value(doc)?;
+    walk(&mut v, from, to);
+    let mut out: Document = serde_json::from_value(v)?;
+    out.id = to.to_string();
+    Ok(out)
+}
+
 /// Every link from `doc` (stored as document `doc_id`) to another document,
 /// sorted and without duplicates, so two calls can be compared to see
 /// whether anything changed.

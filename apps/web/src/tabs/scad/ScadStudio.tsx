@@ -29,10 +29,11 @@ import { ScadEditor, type ScadEditorHandle } from "../../editor/ScadEditor";
 import { KernelClient } from "../../kernel/client";
 import type { EvaluateResult } from "../../kernel/protocol";
 import { openHelp } from "../../learn/help";
+import { useBackCloses } from "../../shell/phone/back";
 import { ConsolePanel, CustomizerPanel, paramLabel, timingText } from "../../panels/Panels";
 import {
   Button, IconButton, openContextMenuAt, Panel, plural, ResizableDock, Segmented, StatusBar, StatusItem, StudioLayout, toast, Toolbar,
-  useCommands, useDock, useMediaQuery, usePersistentState, type Command, type MenuItem, type ResizableDockHandle, type ToolbarGroup,
+  useCommands, useDock, useMediaQuery, usePersistentState, usePhone, type Command, type MenuItem, type ResizableDockHandle, type ToolbarGroup,
 } from "../../ui";
 import { Part as PartGlyph, Sketch as SketchGlyph } from "../../ui/icons/cad/core";
 import { StudioNavContext } from "../../ui/dock";
@@ -183,6 +184,7 @@ export function ScadStudio({ session, tabId, theme, navPreset }: ScadTabProps) {
   const [paneMode, setPaneMode] = usePersistentState<PaneMode>("scad.pane", "code", isPaneMode);
   const [split, setSplit] = usePersistentState<number>("scad.split", SPLIT_DEFAULT, isNumber);
   const [consoleOpen, setConsoleOpen] = usePersistentState<boolean>("scad.console", false, (v): v is boolean => typeof v === "boolean");
+  useBackCloses(usePhone() && consoleOpen, () => setConsoleOpen(false));
   const [consoleHeight, setConsoleHeight] = usePersistentState<number>("scad.console.height", CONSOLE_DEFAULT, isNumber);
   const [consoleFilter, setConsoleFilter] = useState<ConsoleFilter>("all");
   const [consoleQuery, setConsoleQuery] = useState("");
@@ -734,7 +736,7 @@ export function ScadStudio({ session, tabId, theme, navPreset }: ScadTabProps) {
       className="scad-tab dt-scad"
       toolbar={<Toolbar aria-label={phrase("OpenSCAD tools")} persistKey="scad" groups={groups} />}
       left={
-        <ResizableDock side="left" label="Objects and files" persistKey="scad.left" collapsible defaultWidth={240} minWidth={200} className="left dt-scad-left"
+        <ResizableDock side="left" label="Objects and files" phoneLabel="Objects" persistKey="scad.left" collapsible defaultWidth={240} minWidth={200} className="left dt-scad-left"
           collapsed={leftFolded || yieldToDock}
           onCollapsedChange={(c) => {
             setLeftFolded(c);
@@ -859,7 +861,7 @@ export function ScadStudio({ session, tabId, theme, navPreset }: ScadTabProps) {
         </div>
       }
       right={
-        <ResizableDock ref={rightDock} side="right" label="Code and Customizer" persistKey="scad.right" collapsible defaultWidth={380} minWidth={300} maxWidth={760}
+        <ResizableDock ref={rightDock} side="right" label="Code and Customizer" phoneLabel="Code" phoneIcon={FileCode2} persistKey="scad.right" collapsible defaultWidth={380} minWidth={300} maxWidth={760}
           mode={roomy ? "push" : "overlay"} className="right dt-scad-right">
           <div className="dt-scad-panes-bar">
             <Segmented aria-label={phrase("Code and Customizer")} fullWidth size={28} value={paneMode} onValueChange={(v) => isPaneMode(v) && setPaneMode(v)}

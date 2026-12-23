@@ -26,8 +26,11 @@ export function useMediaQuery(query: string): boolean {
 export const PHONE_QUERY = "(max-width: 599px), (pointer: coarse) and (max-height: 499px)";
 /** Tablets: 600 to 1023 px wide, not already a phone on its side. */
 export const TABLET_QUERY = "(min-width: 600px) and (max-width: 1023px) and (min-height: 500px)";
-/** A phone held sideways: sheets sit at the right, beside the model, instead of under it. */
-export const PHONE_LANDSCAPE_QUERY = "(pointer: coarse) and (max-height: 499px) and (orientation: landscape)";
+/**
+ * A phone held sideways: sheets sit at the right, beside the model, instead of under it. The width is asked for too:
+ * on Android the keyboard makes an upright phone's page wider than it is tall (360 by 300). Every stylesheet asks the same.
+ */
+export const PHONE_LANDSCAPE_QUERY = "(pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px)";
 /** Phone or tablet: docks overlay the model and the floating chat bar hosts the Assistant. */
 export const COMPACT_QUERY = `${PHONE_QUERY}, ${TABLET_QUERY}`;
 

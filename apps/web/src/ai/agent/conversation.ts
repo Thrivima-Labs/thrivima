@@ -22,6 +22,10 @@ export interface ChatEntry {
   content: string;
   steps?: Step[];
   changes?: ChangeSummary | null;
+  /** Of these changes no shape has come yet (loop.ts): a start to carry on from, and nothing made. */
+  outline?: true;
+  /** What it cost, once the server has counted it (coins.ts). */
+  coins?: { used: number; price: number; refunded: boolean };
   /** Why nothing was kept (stopped, failed, limit). */
   rolledBack?: string;
   /** Actionable tip when a run ended without edits (e.g. pick a face with @ or retry with another model). */
@@ -30,8 +34,12 @@ export interface ChatEntry {
   confirm?: boolean;
   /** The change card's Undo was used. */
   undone?: boolean;
+  /** Its card on the simple view was closed by hand: what it still offers waits in the open chat. */
+  closed?: true;
   /** The request failed before finishing; Retry re-sends this prompt. */
   error?: string;
+  /** Its page was closed, reloaded or dropped while it worked (unfinished.ts); `error` says so too, for the full view. */
+  lost?: boolean;
   /** An AI limit on Thrivima's keys stopped it (platform.ts): shown as a card with the ways on. */
   limit?: LimitInfo;
   retryPrompt?: string;
@@ -39,6 +47,11 @@ export interface ChatEntry {
   continuePrompt?: string;
   /** R7-G: files attached to a user message (references to the document's file store). */
   attachments?: ChatAttachment[];
+  /**
+   * A photo sent to Gemini with a user message (voice/photo.ts): a small JPEG data URL for the chat only.
+   * The full photo went to Gemini once and is not kept, so session storage stays small.
+   */
+  photo?: string;
   /** Model context sent with a user message ("Ask AI about this item", Capture window): kept so later turns still have it. */
   context?: { label: string; text: string; tokens: number };
   /** Items the user pointed at with @ (mentions.ts): each @name and its exact ref, for this turn and later ones. */
@@ -100,6 +113,11 @@ export function dropConversation(key: string): void {
   }
 }
 
+/** Signed out (shell/signedOut.ts): what is still in this browser is read again. */
+export function forgetMemory(): void {
+  memory.clear();
+}
+
 /** `key`'s entries as fetched from elsewhere (the server): kept and shown, not saved back. */
 export function receiveConversation(key: string, entries: ChatEntry[]): void {
   const kept = entries.slice(-MAX);
@@ -139,6 +157,12 @@ export function updateConversation(key: string, fn: (entries: ChatEntry[]) => Ch
 }
 
 const watchers = new Map<string, Set<() => void>>();
+
+/** Another page has written to `key`'s conversation: what this one remembers of it is old. */
+export function rereadConversation(key: string): void {
+  if (!memory.delete(key)) return;
+  for (const f of [...(watchers.get(key) ?? [])]) f();
+}
 
 /** Calls `f` after every change to `key`'s conversation; returns the unsubscribe. */
 export function watchConversation(key: string, f: () => void): () => void {

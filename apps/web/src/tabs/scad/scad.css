@@ -167,3 +167,9 @@
 }
 .dt-scad-session > svg { flex: none; margin-top: 2px; color: var(--accent-text); }
 @media (forced-colors: active) { .dt-scad-swatch { forced-color-adjust: none; } }
+
+/*
+ * A phone: the Code pill stands under View. The pills carry words, so beside Objects its place would hang on the
+ * length of a translation. (The dock itself is 0 px wide there; phone.css places its pill against the studio body.)
+ */
+.dt-scad-right.right.ui-dock.is-sheet > .ui-dock-rail-slot { top: calc(var(--sp-2) * 2 + 44px); right: calc(var(--sp-2) + env(safe-area-inset-right, 0px)); left: auto; }

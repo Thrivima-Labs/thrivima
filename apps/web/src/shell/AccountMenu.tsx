@@ -8,7 +8,7 @@
  * The kit's identity row heads it with who is signed in.
  */
 import { KeyRound, Languages, LogOut, Monitor, Moon, Mouse, Palette, Settings2, Sun, SunMoon, Users } from "lucide-react";
-import { Avatar, IconButton, Menu, type MenuItem, runCommand } from "../ui";
+import { Avatar, IconButton, Menu, type MenuItem, runCommand, usePhone } from "../ui";
 import { NAV_PRESETS } from "../viewport/navPresets";
 import { chooseNavPreset } from "./AppCommands";
 import { LANGUAGES, languageLabel, useI18n } from "../i18n";
@@ -33,6 +33,7 @@ const THEME_ICON: Record<string, typeof Moon> = { dark: Moon, light: Sun, system
 
 export function AccountMenu({ prefs, user, onTeam, onSignOut }: AccountMenuProps) {
   const { t, language, setLanguage } = useI18n();
+  const phone = usePhone();
   const items = (): MenuItem[] => [
     // Who is signed in: the avatar, the name, and the email on its own line, cut short rather than wrapped (R1 critic).
     ...(user ? [{ kind: "header" as const, title: user.name, subtitle: user.email, leading: <Avatar name={user.name} size={32} /> }, { kind: "separator" as const }] : []),
@@ -55,26 +56,36 @@ export function AccountMenu({ prefs, user, onTeam, onSignOut }: AccountMenuProps
         (l): MenuItem => ({ kind: "radio", group: "language", value: l.code, label: languageLabel(l), checked: language === l.code, onSelect: () => void setLanguage(l.code) }),
       ),
     },
-    {
-      kind: "submenu",
-      id: "mouse",
-      label: t("account.mouse"),
-      icon: Mouse,
-      items: NAV_PRESETS.map(
-        (p): MenuItem => ({ kind: "radio", group: "nav", value: p.id, label: p.label, checked: prefs.navPreset === p.id, onSelect: () => chooseNavPreset(prefs, p.id) }),
-      ),
-    },
-    { kind: "separator" },
-    // Tokens belong to an account: local mode shows the row, disabled with the reason (plan §5.5).
-    user
-      ? {
-          label: t("account.tokens"),
-          icon: KeyRound,
-          onSelect: () => {
-            if (!runCommand("account.tokens")) navigateHash("account/tokens");
+    // A phone has no mouse to set up.
+    ...(phone
+      ? []
+      : [
+          {
+            kind: "submenu" as const,
+            id: "mouse",
+            label: t("account.mouse"),
+            icon: Mouse,
+            items: NAV_PRESETS.map(
+              (p): MenuItem => ({ kind: "radio", group: "nav", value: p.id, label: p.label, checked: prefs.navPreset === p.id, onSelect: () => chooseNavPreset(prefs, p.id) }),
+            ),
           },
-        }
-      : { label: t("account.tokens"), icon: KeyRound, disabled: true, disabledReason: t("common.needsServer"), onSelect: () => {} },
+        ]),
+    // Tokens belong to an account: local mode shows the row, disabled with the reason (plan §5.5).
+    // The reason is a tooltip, which a finger can't open: a phone leaves the row out.
+    ...(phone && !user
+      ? []
+      : [
+          { kind: "separator" as const },
+          user
+            ? {
+                label: t("account.tokens"),
+                icon: KeyRound,
+                onSelect: () => {
+                  if (!runCommand("account.tokens")) navigateHash("account/tokens");
+                },
+              }
+            : { label: t("account.tokens"), icon: KeyRound, disabled: true, disabledReason: t("common.needsServer"), onSelect: () => {} },
+        ]),
     ...(onTeam ? [{ label: t("account.team"), icon: Users, onSelect: onTeam }] : []),
     ...(onSignOut ? [{ kind: "separator" as const }, { label: t("account.signOut"), icon: LogOut, onSelect: onSignOut }] : []),
   ];

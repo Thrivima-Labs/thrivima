@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ChatEntry } from "./conversation";
 import type { ChangeSummary } from "./changes";
-import { clearIfSent, editChatDraft, imeEnter, liveTitle, needsSheet, opensChat, phoneDrafts, phoneStatus, plainLine, restoreIfEmpty, seenIn, SKETCH_CHIPS, SOLID_CHIPS, watchDraftEdits, type DraftEdit, type StatusInput } from "./phoneStatus";
+import { clearIfSent, editChatDraft, imeEnter, liveTitle, needsSheet, opensChat, phoneDrafts, phoneStatus, plainLine, restoreIfEmpty, seenIn, SKETCH_CHIPS, SOLID_CHIPS, tellUndoOnce, watchDraftEdits, type DraftEdit, type StatusInput } from "./phoneStatus";
 
 const changes = (title: string): ChangeSummary => ({ title, items: [{ verb: "added", name: "Plate", kind: "extrude" }] }) as unknown as ChangeSummary;
 const at = (entries: ChatEntry[], o: Partial<StatusInput> = {}): StatusInput => ({ entries, live: null, waiting: false, model: "ready", emptyModel: false, readOnly: false, noKernel: false, ...o });
@@ -68,6 +68,17 @@ describe("phoneStatus", () => {
   });
 });
 
+describe("tellUndoOnce", () => {
+  it("tells the first time that undoing something that cost coins does not give them back", () => {
+    const disk = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => void disk.set(k, v) });
+    const coins = { used: 3, price: 5, refunded: false };
+    expect([tellUndoOnce({}), tellUndoOnce({ coins: { ...coins, used: 0 } }), tellUndoOnce({ coins: { ...coins, refunded: true } })]).toEqual([false, false, false]);
+    expect([tellUndoOnce({ coins }), tellUndoOnce({ coins })]).toEqual([true, false]);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("needsSheet", () => {
   const reply = (o: Partial<ChatEntry>): ChatEntry => ({ id: "a", role: "assistant", content: "", ...o });
   it("opens the chat for questions, limits, failures and long answers", () => {
@@ -88,7 +99,8 @@ describe("seenIn and opensChat", () => {
   const question: ChatEntry = { id: "q", role: "assistant", content: "Delete **Fillet 1**?", confirm: true };
   it("treats the reply already there when a chat first opens as old news, and remembers per chat", () => {
     const s = seenIn("doc:tab:old", [user, question]);
-    expect(s).toEqual({ dismissed: "q", opened: "q" });
+    // Read as well: it puts no dot on Show chat.
+    expect(s).toEqual({ dismissed: "q", opened: "q", read: "q" });
     expect(opensChat(question, s)).toBe(false);
     // The panel remounts (another element, then back): the same record, not a new one from what is there now.
     const later: ChatEntry = { id: "q2", role: "assistant", content: "", error: "The model host did not respond.", retryPrompt: "x" };

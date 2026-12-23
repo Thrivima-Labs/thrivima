@@ -11,7 +11,7 @@ import { phrase, t, useI18n, useLearnText } from "../i18n";
 import { CirclePlay, LocateFixed, TriangleAlert } from "lucide-react";
 import { createContext, Fragment, type MouseEvent, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { type FeatureDef, featureDef, type ParamSpec } from "../partstudio/catalog";
-import { Badge, Button, effectiveShortcut, Icon, type IconComponent, Kbd, ProgressBar, runCommand, Tooltip } from "../ui";
+import { Badge, Button, effectiveShortcut, Icon, type IconComponent, Kbd, ProgressBar, runCommand, Tooltip, usePhone } from "../ui";
 import { BooleanUnion, elementKindIcon, Extrude, LinearPattern, OpenScadFeature, ReferencePlane, SheetMetalBase, Sketch, SurfaceExtrude } from "../ui/icons/cad/core";
 import { commandBlockedReason } from "./commandReady";
 import { type Lesson as FullLesson, type LessonMeta as Lesson, TOOL_NOTES } from "./content";
@@ -171,6 +171,7 @@ function NotFoundTopic({ what }: { what: string }) {
 export function ToolPage({ kind }: { kind: string }) {
   // Lesson and guide text in the interface language, fetched when this opens.
   useLearnText();
+  const phone = usePhone();
   const def = featureDef(kind);
   if (!def) return <TabTopicPage id={kind} />;
   const notes = TOOL_NOTES[kind];
@@ -183,7 +184,7 @@ export function ToolPage({ kind }: { kind: string }) {
       </p>
       <h1>{phrase(def.label)}</h1>
       <p className="lead">{phrase(def.summary)}</p>
-      {toolKey && (
+      {toolKey && !phone && (
         <p>
           {phrase("Shortcut:")} <Kbd shortcut={toolKey} />
         </p>
@@ -293,7 +294,20 @@ const humanize = (v: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
+/**
+ * The basics guide on a touch screen: its lines on the mouse and on Ctrl K are for a desktop. They are found by the
+ * command and the key they name, which no translation changes, and one line on fingers takes their place.
+ */
+export function touchGuide(body: string): string {
+  const lines = body.split("\n");
+  const at = lines.findIndex((l) => l.includes("(cmd:app.preferences)"));
+  if (at < 0) return body;
+  lines[at] = `- ${phrase("Drag with one finger to turn the design, with two to move it, and pinch to zoom.")}`;
+  return lines.filter((l) => !/\*\*Ctrl.?\+?.?K\*\*/.test(l)).join("\n");
+}
+
 export function GuidePage({ id }: { id: string }) {
+  const phone = usePhone();
   const { language } = useI18n();
   useLearnText();
   const g = GUIDES.find((x) => x.id === id);
@@ -329,7 +343,7 @@ export function GuidePage({ id }: { id: string }) {
       </p>
       <h1>{phrase(g.title)}</h1>
       {text != null ? (
-        <Md text={text} />
+        <Md text={phone && id === "basics" ? touchGuide(text) : text} />
       ) : failed ? (
         <p className="muted">{phrase("This guide didn't load. Check your connection and open it again.")}</p>
       ) : (

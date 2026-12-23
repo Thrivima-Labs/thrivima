@@ -9,6 +9,7 @@
  * as they are.
  */
 import { ApiError } from "../../api/http";
+import { phrase, tn } from "../../i18n";
 import { plural } from "./numbers";
 
 /** `error.code` values gc-server sends. */
@@ -54,6 +55,7 @@ const UNREACHABLE = "Can't reach the Thrivima server. Check your connection, the
 /**
  * One or two sentences for a toast, banner or field error: what happened and
  * what to do next. `friendlyError(e, { 404: "This review was deleted." })`.
+ * In the interface's language where it has the sentence, English otherwise.
  */
 export function friendlyError(e: unknown, overrides: FriendlyErrorOverrides = {}): string {
   const info = errorInfo(e);
@@ -62,9 +64,9 @@ export function friendlyError(e: unknown, overrides: FriendlyErrorOverrides = {}
   for (const k of keys) {
     if (k === undefined || k === "http" || k === "client") continue;
     const msg = pick(overrides[k as keyof FriendlyErrorOverrides], info);
-    if (msg) return msg;
+    if (msg) return phrase(msg);
   }
-  return builtIn(info) ?? pick(overrides.fallback, info) ?? GENERIC;
+  return phrase(builtIn(info) ?? pick(overrides.fallback, info) ?? GENERIC);
 }
 
 /** What kind of failure `e` is, with gc-server's code and raw message when it has them. */
@@ -130,7 +132,7 @@ function byStatus(info: ErrorInfo, raw: string): string | null {
       const d = isObject(info.details) ? info.details : undefined;
       if (d?.reason === "voice_minutes") return "Your voice minutes are used up. Check your voice settings or try again later.";
       if (d?.kind) return "Your AI allowance is used up. Wait for it to reset, upgrade, or use your own API key.";
-      return "Your free trial has ended. Choose a plan to create more documents.";
+      return "You have no room for another document. Choose a plan to create more.";
     }
     case "upstream_error": return "Your organization's sign-in or email service didn't respond as expected. Try again, or contact your administrator.";
     default: break;
@@ -288,8 +290,7 @@ const RULES: Rule[] = [
 
 function rateLimited(seconds: number | undefined): string {
   if (!seconds) return "Too many attempts. Wait a moment, then try again.";
-  const wait = seconds < 60 ? plural(seconds, "second", "seconds") : plural(Math.ceil(seconds / 60), "minute", "minutes");
-  return `Too many attempts. Wait ${wait}, then try again.`;
+  return seconds < 60 ? tn("err.waitSeconds", seconds) : tn("err.waitMinutes", Math.ceil(seconds / 60));
 }
 
 // ---------------------------------------------------------------- helpers

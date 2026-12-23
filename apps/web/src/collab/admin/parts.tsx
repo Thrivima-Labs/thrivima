@@ -18,7 +18,7 @@ export const PageHead = forwardRef<HTMLHeadingElement, { title: ReactNode; descr
           <h1 className="ad-title" tabIndex={-1} ref={ref}>
             {title}
           </h1>
-          {description && <p className="ad-sub">{description}</p>}
+          {description && <p className="ad-sub">{typeof description === "string" ? phrase(description) : description}</p>}
         </div>
         {actions && <div className="ad-head-actions">{actions}</div>}
       </div>

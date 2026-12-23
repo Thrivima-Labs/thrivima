@@ -126,15 +126,32 @@
   gap: var(--sp-0_5);
   width: auto;
   padding: 0;
+  border: 0;
+  background: none;
+}
+/* The same pill as View, at the other corner (styles/viewport.css). */
+.ui-dock.is-sheet > .ui-dock-rail-slot > .ui-btn {
+  height: 44px;
+  padding: 0 var(--sp-3);
   border: 1px solid var(--border-control);
   border-radius: var(--r-full);
   background: color-mix(in srgb, var(--bg-raised) 90%, transparent);
   backdrop-filter: blur(16px);
   box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: var(--weight-medium);
 }
-.ui-dock.is-sheet > .ui-dock-rail-slot > .ui-iconbtn { border-radius: var(--r-full); }
+.ui-dock.is-sheet > .ui-dock-rail-slot > .ui-btn[aria-expanded="true"] { background: var(--bg-active); }
 .ui-dock.is-sheet.is-right > .ui-dock-rail-slot { left: auto; right: var(--sp-2); }
 .ui-dock-sheet > .ui-sheet-body > .ui-dock-body { flex: 1 1 auto; }
+/* The title row is part of what the finger pulls (BottomSheet.tsx), so the grip's own strip above it can be slim. */
+.ui-dock-sheet-head { display: flex; align-items: center; gap: var(--sp-1); flex: none; min-height: 48px; padding: 0 var(--sp-1) var(--sp-1) var(--sp-4); touch-action: none; user-select: none; }
+.ui-dock-sheet-head > h2 { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; color: var(--text); font-size: 18px; line-height: 24px; font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.ui-dock-sheet-head .ui-btn, .ui-dock-sheet-head .ui-iconbtn { border-radius: var(--r-full); touch-action: manipulation; }
+:root .ui-dock-sheet:has(.ui-dock-sheet-head) > .ui-sheet-handle { position: relative; height: 24px; }
+/* Slim to look at, 44 px to hit. */
+.ui-dock-sheet:has(.ui-dock-sheet-head) > .ui-sheet-handle::before { content: ""; position: absolute; inset: -16px 0 auto; height: 44px; }
 
 /*
  * ---------- a section stacked at the top of a left dock (DockTop.tsx: the Document navigator) ----------

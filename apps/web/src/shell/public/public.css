@@ -1,0 +1,14 @@
+/* The view-only pages on a phone (ViewOnly.tsx): one line under the header, then the design. */
+.sh-viewonly { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
+.sh-viewonly-bar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: var(--bg-panel); }
+.sh-viewonly-note { min-width: 0; margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 20px; }
+/* The page takes focus as it opens: on a phone nobody steers by it, and its ring boxed this line in. */
+:root .sh-doc-main:has(> .sh-viewonly):focus-visible { outline: none; }
+.sh-viewonly-go.ui-btn { flex: none; height: 44px; padding: 0 18px; border-radius: var(--r-full); font-size: 16px; font-weight: var(--weight-semibold); }
+.sh-viewonly-problem { flex: none; margin: 0; padding: 0 16px 8px; background: var(--bg-panel); color: var(--danger); font-size: 14px; line-height: 20px; }
+.sh-viewonly-body { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+.sh-viewonly-body > * { min-width: 0; }
+/* A phone on its side: the design keeps its height. */
+@media (pointer: coarse) and (max-height: 499px) {
+  .sh-viewonly-bar { padding-block: 4px; }
+}

@@ -8,7 +8,8 @@
 import { phrase } from "../i18n";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Button, IconButton } from "../ui";
+import { useBackCloses } from "../shell/phone/back";
+import { Button, IconButton, usePhone } from "../ui";
 import { ReferencePlane, Sketch } from "../ui/icons/cad/core";
 import type { PickKind } from "../viewport/types";
 import "./planePick.css";
@@ -24,6 +25,7 @@ export const ORIGIN_PLANES = [
 
 export function PlanePickPrompt({ onPlane, onCancel }: { onPlane(ref: string): void; onCancel(): void }) {
   const first = useRef<HTMLButtonElement>(null);
+  useBackCloses(usePhone(), onCancel);
   // Focus goes to Top, so Enter right after Sketch sketches there; the canvas still takes a click.
   // Two frames on, like the shell's own focus moves (shell/focus.ts), which would otherwise take it back.
   useEffect(() => {

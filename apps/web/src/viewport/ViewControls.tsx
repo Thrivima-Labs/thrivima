@@ -230,64 +230,35 @@ export function ViewControls(p: ViewControlsProps) {
   };
 
   const fit: MenuItem = { label: "Fit", icon: Maximize, shortcut: effectiveShortcut("view.fit", "F"), onSelect: p.onFit };
-  /** The Views menu; on a phone (`all`) it leads with what the block's corners and roll arrows do. */
-  const items = (all = false): MenuItem[] => [
-    ...(all
-      ? [
-          fit,
-          { label: "Home view", icon: Pin, onSelect: p.onHome },
-          ...(sectionCommand ? [{ kind: "checkbox" as const, label: "Section view", checked: p.section, onCheckedChange: () => void runCommand("view.section") }] : []),
-          ...(p.showRoll
-            ? [{ label: "Rotate view left", icon: RotateCcw, onSelect: () => p.onRoll(-1) }, { label: "Rotate view right", icon: RotateCw, onSelect: () => p.onRoll(1) }]
-            : []),
-          { kind: "separator" as const },
-        ]
-      : []),
-    ...VIEWS.map((v) => ({ label: v.label, icon: Box, shortcut: effectiveShortcut(viewId(v.name), v.shortcut), onSelect: () => p.onView(v.name) })),
-    { kind: "separator" as const },
-    { label: "Pin this view as Home", icon: Pin, onSelect: p.onPinHome },
-    { label: "Reset Home to isometric", icon: PinOff, disabled: !p.homePinned, disabledReason: "Home is already the isometric view", onSelect: p.onResetHome },
-    { kind: "separator" as const },
-    ...(all ? [] : [fit]),
-    { label: "Zoom to selection", icon: Focus, shortcut: effectiveShortcut("view.zoomSelection", "Shift+Z"), onSelect: p.onZoomSelection },
-    {
-      label: "Normal to",
-      icon: Square,
-      shortcut: effectiveShortcut("view.normalTo", "N"),
-      disabled: !p.canNormalTo,
-      disabledReason: "Select a face or plane first",
-      onSelect: p.onNormalTo,
-    },
-    { kind: "separator" as const },
-    {
-      kind: "submenu" as const,
-      label: "Projection",
-      icon: Box,
-      items: PROJECTIONS.map((m) => ({
-        kind: "radio" as const,
-        label: m.label,
-        group: "projection",
-        value: m.id,
-        checked: p.projection === m.id,
-        onSelect: () => p.onProjection(m.id),
-      })),
-    },
-    {
-      kind: "submenu" as const,
-      label: "Display",
-      icon: Layers,
-      items: DISPLAY.map((m) => ({
-        kind: "radio" as const,
-        label: m.label,
-        group: "display",
-        value: m.id,
-        checked: p.displayMode === m.id,
-        onSelect: () => p.onDisplayMode(m.id),
-      })),
-    },
-    { kind: "separator" as const },
-    aoItem,
-    { kind: "checkbox" as const, label: "Grid", checked: p.grid, onCheckedChange: p.onGrid },
+  const projection: MenuItem = {
+    kind: "submenu",
+    label: "Projection",
+    icon: Box,
+    items: PROJECTIONS.map((m) => ({
+      kind: "radio" as const,
+      label: m.label,
+      group: "projection",
+      value: m.id,
+      checked: p.projection === m.id,
+      onSelect: () => p.onProjection(m.id),
+    })),
+  };
+  const display: MenuItem = {
+    kind: "submenu",
+    label: "Display",
+    icon: Layers,
+    items: DISPLAY.map((m) => ({
+      kind: "radio" as const,
+      label: m.label,
+      group: "display",
+      value: m.id,
+      checked: p.displayMode === m.id,
+      onSelect: () => p.onDisplayMode(m.id),
+    })),
+  };
+  const grid: MenuItem = { kind: "checkbox", label: "Grid", checked: p.grid, onCheckedChange: p.onGrid };
+  /** Orbit inertia, and what only some studios draw: origin planes, sketches, mates. */
+  const drawn: MenuItem[] = [
     { kind: "checkbox" as const, label: "Orbit inertia", checked: inertia, onCheckedChange: setInertia },
     ...(p.onOriginPlanes
       ? [{ kind: "checkbox" as const, label: "Origin planes", checked: !!p.originPlanes, onCheckedChange: p.onOriginPlanes }]
@@ -323,6 +294,76 @@ export function ViewControls(p: ViewControlsProps) {
         }]
       : []),
   ];
+  const items = (): MenuItem[] => [
+    ...VIEWS.map((v) => ({ label: v.label, icon: Box, shortcut: effectiveShortcut(viewId(v.name), v.shortcut), onSelect: () => p.onView(v.name) })),
+    { kind: "separator" as const },
+    { label: "Pin this view as Home", icon: Pin, onSelect: p.onPinHome },
+    { label: "Reset Home to isometric", icon: PinOff, disabled: !p.homePinned, disabledReason: "Home is already the isometric view", onSelect: p.onResetHome },
+    { kind: "separator" as const },
+    fit,
+    { label: "Zoom to selection", icon: Focus, shortcut: effectiveShortcut("view.zoomSelection", "Shift+Z"), onSelect: p.onZoomSelection },
+    {
+      label: "Normal to",
+      icon: Square,
+      shortcut: effectiveShortcut("view.normalTo", "N"),
+      disabled: !p.canNormalTo,
+      disabledReason: "Select a face or plane first",
+      onSelect: p.onNormalTo,
+    },
+    { kind: "separator" as const },
+    projection,
+    display,
+    { kind: "separator" as const },
+    aoItem,
+    grid,
+    ...drawn,
+  ];
+  /**
+   * A phone's View: what is used every minute, short enough to stand over the chat's bar, in groups with a name; the
+   * rest one tap further. A row that can't do anything now is left out: a finger gets no tooltip to say why.
+   */
+  const phoneItems = (): MenuItem[] => {
+    const turn = (name: ViewName, label?: string): MenuItem => ({ label: label ?? VIEWS.find((v) => v.name === name)!.label, onSelect: () => p.onView(name) });
+    return [
+      { label: "Fit", onSelect: p.onFit },
+      { kind: "separator" },
+      { kind: "label", label: "Look from" },
+      turn("iso", "3D view"),
+      turn("front"),
+      turn("top"),
+      turn("right"),
+      { kind: "separator" },
+      { kind: "label", label: "Show" },
+      ...(sectionCommand ? [{ kind: "checkbox" as const, label: "Section view", checked: p.section, onCheckedChange: () => void runCommand("view.section") }] : []),
+      grid,
+      { kind: "separator" },
+      {
+        kind: "submenu",
+        id: "more-views",
+        label: "More",
+        items: [
+          { kind: "label", label: "Look from" },
+          turn("back"),
+          turn("left"),
+          turn("bottom"),
+          ...(p.showRoll ? [{ label: "Rotate view left", onSelect: () => p.onRoll(-1) }, { label: "Rotate view right", onSelect: () => p.onRoll(1) }] : []),
+          ...(p.canNormalTo ? [{ label: "Look straight at the selection", onSelect: p.onNormalTo }] : []),
+          { label: "Zoom to selection", onSelect: p.onZoomSelection },
+          { kind: "separator" },
+          { kind: "label", label: "Home" },
+          { label: "Home view", onSelect: p.onHome },
+          { label: "Pin this view as Home", onSelect: p.onPinHome },
+          ...(p.homePinned ? [{ label: "Reset Home to isometric", onSelect: p.onResetHome }] : []),
+          { kind: "separator" },
+          { kind: "label", label: "Show" },
+          { ...display, icon: undefined },
+          { ...projection, icon: undefined },
+          ...drawn.map((i) => ("icon" in i ? { ...i, icon: undefined } : i)),
+          ...("disabled" in aoItem && aoItem.disabled ? [] : [aoItem]),
+        ],
+      },
+    ];
+  };
 
   const cycle = () => {
     const i = PROJECTIONS.findIndex((m) => m.id === p.projection);
@@ -333,10 +374,9 @@ export function ViewControls(p: ViewControlsProps) {
 
   if (p.phone) {
     // Fit and the long-press menu stay what they are; this is the one view control on the canvas.
-    // Without a keyboard, shortcut hints are only clutter.
     return (
       <div className="vp-phone-view" data-island-avoid>
-        <Menu align="end" side="bottom" label="View" items={() => items(true).map((i) => ("shortcut" in i ? { ...i, shortcut: undefined } : i))} trigger={<Button variant="secondary" icon={Box}>{phrase("View")}</Button>} />
+        <Menu align="end" side="bottom" label="View" items={phoneItems} trigger={<Button variant="secondary" icon={Box}>{phrase("View")}</Button>} />
       </div>
     );
   }
@@ -441,7 +481,7 @@ export function ViewControls(p: ViewControlsProps) {
           align="end"
           side="bottom"
           label="Views"
-          items={() => items()}
+          items={items}
           // In a sketch, back to its canvas: focus left on Views made the next typed value's Enter reopen the menu.
           returnFocusTo={sketchCanvas}
           trigger={<Button size="sm" variant="subtle" icon={Box}>{phrase("Views")}</Button>}

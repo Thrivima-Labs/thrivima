@@ -63,6 +63,15 @@ export function acquireMainRenderer(): RendererLease | null {
   return (mainLease = lease);
 }
 
+/** Makes the main renderer before a view needs it: a fifth of a second on a cheap phone. Without WebGL the view says so itself. */
+export function warmMainRenderer(): void {
+  try {
+    main ??= make();
+  } catch {
+    main = null;
+  }
+}
+
 /** A renderer of its own, for a view shown while the main one is in use (3D diff, thumbnails). */
 export function acquireTransientRenderer(): RendererLease {
   const r = make();
@@ -103,13 +112,53 @@ export function environmentFor(renderer: THREE.WebGLRenderer): THREE.Texture {
   let rt = environments.get(renderer);
   if (!rt) {
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const studio = new StudioEnvironment();
+    const studio = ahead.get(renderer) ?? new StudioEnvironment();
+    ahead.delete(renderer);
     rt = pmrem.fromScene(studio, 0.04);
     studio.dispose();
     pmrem.dispose();
     environments.set(renderer, rt);
   }
   return rt.texture;
+}
+
+const ahead = new WeakMap<THREE.WebGLRenderer, StudioEnvironment>();
+
+/**
+ * Has the graphics side prepare the studio light's shaders while the page goes on: asked for by `environmentFor` itself,
+ * the page stands still until they are ready.
+ */
+export async function prepareEnvironment(renderer: THREE.WebGLRenderer): Promise<void> {
+  if (environments.has(renderer) || ahead.has(renderer)) return;
+  const studio = new StudioEnvironment();
+  ahead.set(renderer, studio);
+  // Shaders that draw into a texture differ from those that draw on the canvas.
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const before = renderer.getRenderTarget();
+  renderer.setRenderTarget(target);
+  const ready = renderer.compileAsync(studio, new THREE.PerspectiveCamera());
+  renderer.setRenderTarget(before);
+  target.dispose();
+  await ready;
+}
+
+const LOOK_MS = 16;
+/** Ten seconds. */
+const MAX_LOOKS = 600;
+
+/** Resolves when the graphics side has finished all it was given so far; the page goes on meanwhile. */
+export async function gpuDone(gl: WebGL2RenderingContext): Promise<void> {
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  try {
+    for (let i = 0; sync && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED; i++) {
+      if (i > MAX_LOOKS) throw new Error("The view did not finish drawing.");
+      await new Promise((f) => setTimeout(f, LOOK_MS));
+    }
+    if (!sync || gl.isContextLost()) throw new Error("The view was lost while it was drawn.");
+  } finally {
+    gl.deleteSync(sync);
+  }
 }
 
 /**

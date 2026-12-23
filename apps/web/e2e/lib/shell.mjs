@@ -57,8 +57,11 @@ export async function register(page, url, { name = "Ada Lovelace", email, passwo
   return { name, email, password };
 }
 
+/** The dashboard's main button: "New part" on a phone. */
+const NEW = /^New (document|part)$/;
+
 function dashboard(page, timeout = 15000) {
-  return page.getByRole("button", { name: "New document" }).first().waitFor({ timeout });
+  return page.getByRole("button", { name: NEW }).first().waitFor({ timeout });
 }
 
 /** The document id in the current URL (`#/d/<id>/…`), or null. */
@@ -77,7 +80,7 @@ function documentOpened(page, timeout = 20000) {
  * the first click elsewhere leaves it unchanged.
  */
 export async function newDocument(page) {
-  await page.getByRole("button", { name: "New document" }).first().click();
+  await page.getByRole("button", { name: NEW }).first().click();
   return documentOpened(page);
 }
 

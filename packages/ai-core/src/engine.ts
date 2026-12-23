@@ -14,6 +14,7 @@ import { cableTools } from "./cableTools";
 import { buildTreeOutline, treeEfficiencyTools } from "./treeTools";
 import { featureFolders, folderOf } from "./featureFolders";
 import { closestRegionId } from "./regionMatch";
+import { resolveNamedRefs } from "./namedRefs";
 import {
   catalogSummary,
   coerceParams,
@@ -359,6 +360,34 @@ function widestGap(ends: ReturnType<typeof looseEnds>): { point: string; nearest
 function tieTolerance(gapMm: number, unit: string): number {
   const k = unit === "in" ? 25.4 : 1;
   return Math.ceil((Math.max(0.01, gapMm) * 1.5) / k * 1e4) / 1e4;
+}
+
+/** A call's arguments with refs written by name ("region:<sketch name>", namedRefs.ts) made exact for the working model. */
+export function withNamedRefs(host: EngineHost, rawArgs: unknown): unknown {
+  let args = rawArgs;
+  if (typeof rawArgs === "string") {
+    // Cheap to skip: most calls name no ref at all, and bad JSON is runTool's to report.
+    if (!/"(region|spoint|sline|face|body|feature):/.test(rawArgs)) return rawArgs;
+    try {
+      args = JSON.parse(rawArgs);
+    } catch {
+      return rawArgs;
+    }
+  }
+  const p = partStudio(host.doc(), host.tabId());
+  if (!p) return args;
+  return resolveNamedRefs(args, {
+    ps: p,
+    sketchOf,
+    regions: (s, c) => {
+      try {
+        return host.regions(s, c);
+      } catch {
+        return [];
+      }
+    },
+    hasBody: (id) => !!host.regen()?.bodies.some((b) => b.id === id),
+  });
 }
 
 export function createEngine(host: EngineHost, opts: EngineOptions = {}): Engine {
@@ -1218,7 +1247,7 @@ export function createEngine(host: EngineHost, opts: EngineOptions = {}): Engine
         const hint = didYouMean(name, byName.keys());
         return { ok: false, error: `There is no tool ${show(name)}${hint ? `; did you mean ${show(hint)}?` : ""}.` };
       }
-      return runTool(host, tool, rawArgs);
+      return runTool(host, tool, withNamedRefs(host, rawArgs));
     },
   };
 }
@@ -1663,6 +1692,10 @@ export function checkRef(host: EngineHost, ref: string, view: RegenView | null =
       return `${f.name} has no region ${show(local)}; its regions are ${regions.map((r) => `"region:${sk}:${r.id}"`).join(", ") || "none (it has no closed profile)"}`;
     }
     return null;
+  }
+  if (kind === "region" || kind === "spoint" || kind === "sline") {
+    const sketches = orderedFeatures(p).filter((x) => x.kind === "sketch");
+    return `${show(ref)} names no sketch here, or more than one (sketches: ${sketches.map((x) => `${x.name} = ${x.id}`).join(", ") || "none; a create_sketch that failed added none"})`;
   }
   const regen = view;
   if (!regen) return null;

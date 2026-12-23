@@ -82,7 +82,7 @@ export function Field({ label, hint, error, required, htmlFor, disabled, orienta
         {hasError && (
           <p className="ui-field-error" id={errorId}>
             <CircleAlert size={14} {...ICON_STROKE} />
-            <span>{error}</span>
+            <span>{typeof error === "string" ? phrase(error) : error}</span>
           </p>
         )}
         {hasHint && <p className="ui-field-hint" id={hintId}>{hint}</p>}

@@ -1,0 +1,235 @@
+/*
+ * A phone's simple home (SimpleHome.tsx): the page scrolls, the box at its foot does not. Rendered only on phones, so
+ * its rules need no media query, except for a phone on its side. Sizes are in px: they hold in every density.
+ */
+.sh-simple-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  /* The last row can scroll clear of the fade over the box. */
+  padding: clamp(16px, 7dvh, 64px) calc(16px + env(safe-area-inset-right, 0px)) 24px calc(16px + env(safe-area-inset-left, 0px));
+  outline: none;
+}
+.sh-simple-main::-webkit-scrollbar { display: none; }
+.sh-simple-title { margin: 0; color: var(--text); font-size: 28px; line-height: 34px; font-weight: var(--weight-semibold); letter-spacing: -0.025em; text-wrap: balance; }
+.sh-simple-lead { margin: 4px 0 0; color: var(--text-secondary); font-size: 16px; line-height: 24px; text-wrap: balance; }
+.sh-simple-lead > span { display: inline-block; }
+.sh-simple-full { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.sh-simple-full > p { margin: 0; }
+.sh-simple-note { margin: -4px 0 8px; color: var(--text); font-size: 14px; line-height: 20px; }
+.sh-simple-list { display: flex; flex-direction: column; gap: 24px; margin-top: 24px; }
+.sh-simple-sub { margin: 0 0 8px; color: var(--text-secondary); font-size: 14px; line-height: 20px; font-weight: var(--weight-medium); }
+
+/* ---------- things to try: pictures on a first visit, words once there are designs ---------- */
+.sh-simple-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sh-simple-cards.is-loading { grid-auto-rows: 136px; opacity: 0; animation: sh-simple-in 160ms linear 300ms forwards; }
+.sh-simple-cards.is-loading > * { border-radius: 16px; }
+@keyframes sh-simple-in { to { opacity: 1; } }
+.sh-simple-card, .sh-simple-chip {
+  margin: 0;
+  border: 1px solid var(--border-subtle);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 22px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms var(--ease-out), border-color 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+.sh-simple-card {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 136px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow: var(--shadow-md);
+  text-align: left;
+}
+.sh-simple-card > img { flex: 1 1 0; width: 100%; height: auto; min-height: 0; object-fit: contain; pointer-events: none; }
+/* A name on two lines (Malayalam, Russian) takes its room from the picture. */
+.sh-simple-card > span { display: flex; align-items: center; flex: none; box-sizing: border-box; min-height: 44px; padding: 2px 12px 4px; line-height: 20px; }
+.sh-simple-chips { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.sh-simple-chips::-webkit-scrollbar { display: none; }
+.sh-simple-chip { flex: none; height: 44px; padding: 0 15px; border-radius: var(--r-full); font-weight: var(--weight-medium); white-space: nowrap; }
+.sh-simple-card:active, .sh-simple-chip:active { transform: scale(0.97); transition-duration: 80ms; }
+
+/* ---------- the person's designs ---------- */
+.sh-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.sh-tile {
+  position: relative;
+  display: grid;
+  grid-template: 1fr 52px / minmax(0, 1fr) auto;
+  box-sizing: border-box;
+  height: 168px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+  -webkit-touch-callout: none;
+  user-select: none;
+  transition: background-color 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+.sh-tile-pic { position: relative; grid-column: 1 / -1; display: grid; place-items: center; min-height: 0; overflow: hidden; background: linear-gradient(180deg, var(--viewport-top), var(--viewport-bottom)); }
+/* Placed by DesignTile: its design in the middle, as large as it fits. */
+.sh-tile-pic > img { position: absolute; max-width: none; }
+/* It comes a moment later than a picture would, so it never flashes before one. */
+.sh-tile-cube { width: 48px; height: 52px; overflow: visible; fill: none; stroke: var(--text-disabled); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; opacity: 0; animation: sh-simple-in 160ms linear 300ms forwards; }
+/* Something is in it that cannot be shown now: a solid block, not the bare lines of a design nobody has made. */
+.sh-tile-pic.is-unseen > .sh-tile-cube { fill: var(--bg-active); }
+.sh-tile-pic:has(> .sh-tile-say) { align-content: center; gap: 6px; }
+.sh-tile-pic:has(> .sh-tile-say) > .sh-tile-cube { width: 40px; height: 44px; }
+.sh-tile-say { box-sizing: border-box; max-width: 100%; padding: 0 8px; color: var(--text-secondary); font-size: 14px; line-height: 20px; text-align: center; animation: sh-simple-in 160ms linear 300ms backwards; }
+/* A light goes round the cube, as on the design's own page (ai/agent/phone.css .ai-stage-draw). */
+.sh-tile-draw { stroke: var(--accent-text); stroke-width: 4; stroke-dasharray: 0.22 0.78; animation: sh-tile-draw 2.6s linear infinite; }
+@keyframes sh-tile-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+/* A made design that is being changed: its picture steps back behind the words. */
+.sh-tile-pic.is-making > img { opacity: 0.35; }
+.sh-tile-pic.is-making > .sh-tile-say { position: relative; color: var(--text); }
+/* The name runs up to the menu's dots, under the empty part of their 44 px. */
+.sh-tile-words { display: flex; flex-direction: column; justify-content: center; min-width: 0; margin-right: -10px; padding-left: 12px; }
+.sh-tile-name { color: var(--text); font-size: 16px; line-height: 22px; text-decoration: none; outline: none; }
+.sh-name { display: flex; white-space: pre; }
+.sh-name > span { flex: none; }
+.sh-name > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The whole tile opens the design; its menu stands above. */
+.sh-tile-name::after { content: ""; position: absolute; inset: 0; border-radius: 15px; }
+.sh-tile-name:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sh-tile-when { overflow: hidden; color: var(--text-secondary); font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.sh-tile-more {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  color: var(--text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.sh-tile:active:not(:has(.sh-tile-more:active)) { background: var(--bg-active); transform: scale(0.97); transition-duration: 80ms; }
+
+.sh-simple-more {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 12px 0 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-full);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.sh-simple-failed > p { margin: 0; color: var(--text); font-size: 16px; line-height: 24px; }
+/* The end of the list: there for whoever looks for it. */
+.sh-simple-deleted { align-self: flex-start; min-height: 44px; margin: -8px 0 0 -12px; padding: 0 12px; border: 0; border-radius: var(--r-full); color: var(--text-secondary); font-family: var(--font-ui); font-size: 16px; line-height: 24px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+/* A finger leaves :hover behind where it tapped: only the press may change the colour (legacy.css paints every hover). */
+.sh-simple :is(.sh-simple-card, .sh-simple-chip, .sh-tile-more, .sh-simple-more, .sh-simple-deleted), .sh-simple :is(.sh-simple-card, .sh-simple-chip, .sh-tile-more, .sh-simple-more, .sh-simple-deleted):hover:not(:disabled) { background: var(--fill); }
+.sh-simple :is(.sh-simple-card, .sh-simple-chip, .sh-tile-more, .sh-simple-more, .sh-simple-deleted):active:not(:disabled) { background: var(--bg-active); }
+.sh-simple-card { --fill: var(--bg-panel); }
+.sh-simple-chip, .sh-simple-more { --fill: var(--bg-raised); }
+.sh-tile-more, .sh-simple-deleted { --fill: transparent; }
+.sh-simple :is(.sh-simple-card, .sh-simple-chip, .sh-tile-more, .sh-simple-more, .sh-simple-deleted):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* ---------- Deleted designs (DeletedSheet.tsx), in a sheet of its own over the page ---------- */
+.sh-deleted { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 4px var(--asheet-side) 0; list-style: none; }
+.sh-deleted-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-raised); }
+.sh-deleted-row > .sh-tile-pic { flex: none; width: 84px; height: 56px; margin-right: 4px; border-radius: 10px; }
+.sh-deleted-row .sh-tile-cube { width: 28px; height: 30px; stroke-width: 4; }
+/* All that the picture leaves of the first line: the buttons have the next. */
+.sh-deleted-words { display: flex; flex: 1 1 calc(100% - 96px); flex-direction: column; min-width: 0; }
+.sh-deleted-name { color: var(--text); font-size: 16px; line-height: 22px; }
+/* Two halves; words too long for a half take a row each. */
+.ui-asheet .sh-deleted-act { flex: 1 1 calc(50% - 4px); min-width: max-content; height: 44px; padding: 0 12px; border-color: transparent; border-radius: var(--r-full); font-size: 16px; line-height: 24px; font-weight: var(--weight-semibold); }
+.ui-asheet .sh-deleted-act:not(.ui-btn--danger, .is-quiet) { background: var(--bg-active); }
+.ui-asheet .sh-deleted-act.is-quiet { background: transparent; box-shadow: none; color: var(--text-secondary); font-weight: var(--weight-medium); }
+.sh-deleted-ask { flex: 1 0 100%; text-wrap: balance; margin: 0; color: var(--text); font-size: 16px; line-height: 22px; }
+.sh-deleted-none, .sh-deleted-said { margin: 0; padding: 0 var(--asheet-side); color: var(--text); font-size: 16px; line-height: 24px; outline: none; }
+.sh-deleted-none { padding-top: 8px; color: var(--text-secondary); }
+.sh-deleted-said:not(:empty) { padding-top: 8px; padding-bottom: 12px; }
+.ui-asheet .sh-simple-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 8px var(--asheet-side) 0; }
+
+/* ---------- the box: always at the foot, on the keyboard while there is one ---------- */
+.sh-simple-dock {
+  position: relative;
+  flex: none;
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 8px calc(16px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+  background: var(--bg-app);
+}
+/* What scrolls fades out above the box: there is more. */
+.sh-simple-dock::before { content: ""; position: absolute; inset: auto 0 100%; height: 24px; background: linear-gradient(to top, var(--bg-app), transparent); pointer-events: none; }
+/* Beside a long "Sign up free" (Malayalam, Russian) the reason would be a column one word wide: it takes its own line then. */
+.sh-simple-dock .tv-box-foot:has(.sh-simple-ask) { flex-wrap: wrap; }
+.sh-simple-dock .tv-cost.sh-simple-ask { flex-basis: 136px; color: var(--text); }
+.sh-simple-dock .tv-send > .ui-spinner { color: inherit; }
+/* Typing needs the question and the box; the rest would be cut in half by the keyboard. */
+.sh-simple[data-typing] .sh-simple-list { display: none; }
+.sh-simple[data-typing] .sh-simple-main { padding-top: 16px; }
+.sh-simple[data-typing] .sh-simple-dock { padding-bottom: 8px; }
+
+/* Notices and cards that stand at the bottom stand on the box (--ui-chat-h: SimpleHome), and are as wide as it is. */
+:root:has(.sh-simple) { --ui-chat-clear: var(--ui-chat-h, 0px); }
+:root:has(.sh-simple) .ui-toast-viewport { right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(var(--ui-chat-h, 0px) + var(--ui-kb-h, 0px)); left: calc(16px + env(safe-area-inset-left, 0px)); }
+
+/* The question on one line where it fits (24 px does from 336 px), and the room it saves goes to what can be tapped. */
+@media (max-width: 389px) {
+  .sh-simple-title { font-size: 24px; line-height: 30px; }
+}
+/* Narrow or short phones: smaller pictures, so a second row shows that there is one. */
+@media (max-width: 374px), (max-height: 699px) {
+  .sh-simple-card { height: 116px; }
+  .sh-simple-card > span { min-height: 40px; }
+  .sh-simple-cards.is-loading { grid-auto-rows: 116px; }
+  .sh-tile { height: 156px; }
+}
+
+/* On its side: the question and what to try at the left in one row that scrolls sideways, the box at the right. */
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) and (min-width: 560px) {
+  .sh-simple { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+  .sh-simple > .sh-header { grid-column: 1 / -1; }
+  .sh-simple-main { max-width: none; padding: 8px 8px 12px calc(16px + env(safe-area-inset-left, 0px)); }
+  .sh-simple-title { font-size: 24px; line-height: 30px; }
+  .sh-simple-list { gap: 12px; margin-top: 12px; }
+  .sh-simple-cards, .sh-tiles { display: flex; margin: 0 -8px 0 -16px; padding: 2px 24px 6px 16px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
+  .sh-simple-cards::-webkit-scrollbar, .sh-tiles::-webkit-scrollbar { display: none; }
+  .sh-simple-card { flex: none; width: 173px; height: 136px; }
+  .sh-simple-card > span { height: 44px; }
+  .sh-tile { flex: none; width: 173px; }
+  .sh-simple-cards.is-loading > * { flex: none; width: 173px; }
+  .sh-simple-chips { margin-right: -8px; padding-right: 24px; mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
+  .sh-simple-dock { align-self: end; max-width: none; padding-left: 8px; }
+  .sh-simple-dock::before { display: none; }
+  /* Over the box in its half, not over the ideas in the other. */
+  :root:has(.sh-simple) .ui-toast-viewport { left: calc(50vw + 8px); }
+  /* 150 px is left above a keyboard: they are the box's. */
+  .sh-simple[data-typing] > .sh-header, .sh-simple[data-typing] .sh-simple-main { display: none; }
+  .sh-simple[data-typing] .sh-simple-dock { grid-column: 1 / -1; grid-row: 1 / -1; padding-left: calc(16px + env(safe-area-inset-left, 0px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Still: the whole outline is lit instead, and the word says the rest. */
+  .sh-tile-draw { animation: none; stroke-dasharray: none; }
+  .sh-simple-card:active, .sh-simple-chip:active, .sh-tile:active:not(:has(.sh-tile-more:active)) { transform: none; }
+}

@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use reqwest::StatusCode;
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[tokio::test]
 async fn health() {
@@ -363,6 +363,28 @@ async fn share_links_give_read_only_access() {
     assert_eq!(ws.recv().await["t"], "reject");
     ws.close().await;
 
+    // The link also builds the document's geometry, with no account (api/public.rs).
+    let regen = |token: String| {
+        let url = format!("{}/api/share/{token}/regenerate", s.url);
+        let body = json!({ "tab_id": tab });
+        async move {
+            reqwest::Client::new()
+                .post(url)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    let r = regen(token.to_string()).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(v["tab_id"], tab.as_str());
+    assert_eq!(
+        regen("gcl_not_a_link".into()).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
     // The owner can copy the link again later.
     let links = a.ok_get(&format!("/api/documents/{doc}/share-links")).await;
     assert_eq!(links[0]["token"], token);
@@ -386,6 +408,14 @@ async fn share_links_give_read_only_access() {
         )
         .await;
     let exp_token = exp_link["token"].as_str().unwrap();
+    // The page tells a visitor which of the two it is before they sign up for a copy.
+    let open: serde_json::Value = reqwest::get(format!("{}/api/share/{exp_token}", s.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(open["can_export"], true);
     let r = reqwest::Client::new()
         .post(format!("{}/api/share/{exp_token}/copy", s.url))
         .json(&json!({ "project_id": "x" }))
@@ -431,6 +461,65 @@ async fn share_links_give_read_only_access() {
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    // A revoked link builds nothing either.
+    assert_eq!(
+        regen(token.to_string()).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// A ready-made design: the document starts with the whole tab in it.
+#[tokio::test]
+async fn a_document_can_start_with_a_whole_tab() {
+    let s = TestServer::start().await;
+    let a = s.register("Ada", "ada@example.com").await;
+    let org = a.first_org().await;
+    let (pid, _) = a.new_doc(&org, "blank").await;
+    let tab = json!({
+        "id": "ps1", "name": "Component 1", "order": "V",
+        "kind": { "type": "part_studio", "variables": { "width": "75 mm" }, "features": {
+            "f1": { "id": "f1", "name": "Stand side", "order": "V", "kind": "sketch", "suppressed": false, "params": {} }
+        } }
+    });
+    let new = |template: &str, tab: serde_json::Value| json!({ "project_id": pid, "name": "Phone stand", "template": template, "tab": tab });
+
+    let made = a.ok_post("/api/documents", new("blank", tab.clone())).await;
+    assert_eq!(made["tab"], "ps1");
+    let id = made["id"].as_str().unwrap();
+    let head = a.head(id, "main").await;
+    let tabs = head["doc"]["tabs"].as_object().unwrap();
+    assert_eq!(tabs.len(), 1);
+    assert_eq!(tabs["ps1"]["kind"]["variables"]["width"], "75 mm");
+    assert_eq!(tabs["ps1"]["kind"]["features"]["f1"]["name"], "Stand side");
+    // It is how the document began, not an edit: there is nothing to undo.
+    assert_eq!(head["seq"], 0);
+    let (st, _) = a
+        .post(
+            &format!("/api/documents/{id}/branches/main/undo"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Beside a template's own tab, and refused as `create_tab` refuses it.
+    let both = a
+        .ok_post("/api/documents", new("part_studio", tab.clone()))
+        .await;
+    let head = a.head(both["id"].as_str().unwrap(), "main").await;
+    assert_eq!(head["doc"]["tabs"].as_object().unwrap().len(), 2);
+    let bad =
+        json!({ "id": "ps1", "name": "Component 1", "order": "V", "kind": { "type": "teapot" } });
+    let (st, _) = a.post("/api/documents", new("blank", bad)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Without one the answer says nothing about it.
+    let plain = a
+        .ok_post(
+            "/api/documents",
+            json!({ "project_id": pid, "name": "Plain", "template": "blank" }),
+        )
+        .await;
+    assert!(plain.get("tab").is_none());
 }
 
 #[tokio::test]
@@ -507,4 +596,36 @@ async fn documents_search_star_trash_move_duplicate() {
     assert_eq!(copy_head["seq"], 0);
     assert!(copy_head["doc"]["tabs"][&tab]["kind"]["features"]["f1"].is_object());
     assert_eq!(copy_head["doc"]["id"], copy["id"]);
+
+    // The copy's assembly shows the copy's own parts. A link to a version of the
+    // original stays: the copy has no versions.
+    let source = |extra: Value| {
+        let mut s = json!({ "document": doc, "tab": tab, "part": "p" });
+        s.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        s
+    };
+    a.op(
+        &doc,
+        "main",
+        json!({ "op": "create_tab", "tab": { "id": "asm", "name": "Assembly 1", "order": "Zz",
+            "kind": { "type": "assembly", "collections": { "instances": {
+                "own": { "id": "own", "kind": "part", "source": source(json!({})) },
+                "live": { "id": "live", "kind": "part", "source": source(json!({ "version": null })) },
+                "pinned": { "id": "pinned", "kind": "part", "source": source(json!({ "version": "v1" })) },
+            } } } } }),
+    )
+    .await;
+    let copy = a
+        .ok_post(&format!("/api/documents/{doc}/duplicate"), json!({}))
+        .await;
+    let head = a.head(copy["id"].as_str().unwrap(), "main").await;
+    let of = |i: &str| {
+        head["doc"]["tabs"]["asm"]["kind"]["collections"]["instances"][i]["source"]["document"]
+            .clone()
+    };
+    assert_eq!(of("own"), copy["id"]);
+    assert_eq!(of("live"), copy["id"]);
+    assert_eq!(of("pinned"), doc);
 }

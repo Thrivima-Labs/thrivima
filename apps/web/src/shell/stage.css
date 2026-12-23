@@ -4,8 +4,9 @@
  * pages re-point the shared tokens here, so Field, Input and Button keep their
  * own CSS and still match. The accent colours come from the logo (--brand-*):
  * blue for the one action, cyan only for construction lines, the scan and focus.
+ * A phone's sign-in page (.is-app) stays in the app's theme.
  */
-.sh-auth,
+.sh-auth:where(:not(.is-app)),
 .sh-site {
   --stage: var(--auth-stage);
   --stage-panel: rgba(10, 17, 32, 0.72);

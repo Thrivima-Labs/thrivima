@@ -8,22 +8,37 @@
     <!-- check-ui-allow raw-hex: a favicon cannot read CSS variables; the Thrivima mark's colours (tokens.css --brand-*) -->
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4.0 -4.0 181.2 208.0' %3E%3Cdefs%3E%3ClinearGradient id='t' gradientUnits='userSpaceOnUse' x1='0.0' y1='50.0' x2='144.3' y2='33.3'%3E%3Cstop offset='0' stop-color='%231f6fe6'/%3E%3Cstop offset='1' stop-color='%2313dcf5'/%3E%3C/linearGradient%3E%3ClinearGradient id='l' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23081d5e'/%3E%3Cstop offset='1' stop-color='%230b2f88'/%3E%3C/linearGradient%3E%3ClinearGradient id='r' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%231252cf'/%3E%3Cstop offset='1' stop-color='%231f78f0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0.00 50.00 L0.00 83.33 L57.74 116.67 L57.74 183.33 L86.60 200.00 L86.60 100.00 Z' fill='url%28%23l%29'/%3E%3Cpath d='M86.60 100.00 L86.60 200.00 L115.47 183.33 L115.47 116.67 L173.21 83.33 L173.21 50.00 Z' fill='url%28%23r%29'/%3E%3Cpath d='M86.60 100.00 L173.21 50.00 L144.34 33.33 L70.73 75.83 L41.86 59.17 L115.47 16.67 L86.60 0.00 L0.00 50.00 Z' fill='url%28%23t%29'/%3E%3C/svg%3E" />
     <script>
-      // The saved theme, before anything paints (SH-7). Same key and values as
-      // src/shell/prefs.ts; "system" follows the OS until the app takes over.
+      // The saved theme, before anything paints (SH-7). Same keys, values and
+      // default as src/shell/prefs.ts (chosenTheme): never chosen, a phone shows
+      // its own setting. "system" follows the OS until the app takes over.
       (function () {
-        var t = "dark";
+        var is = function (q) { return !!window.matchMedia && window.matchMedia(q).matches; };
+        var t = is("(max-width: 599px), (pointer: coarse) and (max-height: 499px)") ? "system" : "dark";
         var palettes = ["google", "pink", "blue", "yellow", "purple", "orange"];
         try {
           var v = JSON.parse(localStorage.getItem("graphicad.pref.theme") || "null");
-          if (v === "light" || v === "dark" || v === "system") t = v;
+          if (v === "light" || v === "system" || (v === "dark" && localStorage.getItem("graphicad.pref.themeChosen") === "true")) t = v;
           // A tinted theme is Paper with a palette over it.
           if (palettes.indexOf(v) >= 0) {
             t = "light";
             document.documentElement.dataset.palette = v;
           }
         } catch (e) {}
-        if (t === "system") t = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        if (t === "system") t = is("(prefers-color-scheme: light)") ? "light" : "dark";
         document.documentElement.dataset.theme = t;
+        // Everything waits for the answer to this one (src/api/http.ts), and the code that asks is seconds away on a slow line.
+        if (location.pathname === "/" && window.fetch) {
+          window.__gcHealth = fetch("/api/health", { credentials: "include" });
+          window.__gcHealth.catch(function () {});
+          // And who this is, which every page but a shared design's asks first. Not without a server, which would be a
+          // failed request on every load; its answer is still here long before the code is.
+          if (!/^#\/(p|share)\//.test(location.hash)) {
+            window.__gcMe = window.__gcHealth.then(function (r) {
+              return r.ok && /json/.test(r.headers.get("content-type") || "") ? fetch("/api/auth/me", { credentials: "include" }) : Response.error();
+            });
+            window.__gcMe.catch(function () {});
+          }
+        }
         // The saved density (src/ui/layout/density.ts), so no bar changes height after the first paint.
         try {
           if (JSON.parse(localStorage.getItem("graphicad.pref.density") || "null") === "compact") document.documentElement.dataset.density = "compact";

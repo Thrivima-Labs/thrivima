@@ -8,7 +8,7 @@
 import { phrase } from "../i18n";
 import { ChevronRight, Circle, CircleAlert, CircleCheck, CircleX, LoaderCircle } from "lucide-react";
 import { Tooltip } from "../ui";
-import type { VerdictBandState, VerdictCell, VerdictTone } from "./verdictBand";
+import type { VerdictBandState, VerdictCell, VerdictTone } from "./verdictBandState";
 
 const GLYPH = { ok: CircleCheck, warn: CircleAlert, bad: CircleX, none: Circle, busy: LoaderCircle } as const;
 const TONE_WORD: Record<VerdictTone, string> = { ok: "all right", warn: "needs a look", bad: "a problem", none: "not known yet", busy: "working" };

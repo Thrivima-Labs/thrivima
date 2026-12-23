@@ -97,20 +97,40 @@
 .sh-start-more > summary > svg { flex: none; color: var(--text-secondary); transition: transform var(--dur-2) var(--ease-out); }
 .sh-start-more[open] > summary > svg { transform: rotate(180deg); }
 .sh-start-more > .sh-home-start { margin: 0; padding: 0 var(--sp-3) var(--sp-3); }
-/* Without documents the cards stay open under the card, and the Recent heading follows them. */
-.sh-make ~ .sh-home-start { margin: 0 0 var(--sp-3); }
+/* A part by hand, and a file: plain fills under the one bright button, Make it. */
+.sh-home-new { display: flex; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
+.sh-home-new > .ui-btn { flex: 1 1 0; height: 48px; border: 0; border-radius: var(--r-full); background: var(--bg-active); font-size: 16px; }
 
-/*
- * The heading on phones takes two rows, not three: the title shares its row with Layout and
- * Sort, and New document and Import wrap under them. Same list as PHONE_QUERY (ui/lib/media.ts).
- */
+/* The expert view's home. Same list as PHONE_QUERY (ui/lib/media.ts). */
 @media (max-width: 599px), (pointer: coarse) and (max-height: 499px) {
   .sh-home-main { padding-top: var(--sp-3); }
   .sh-home-main > .sh-home-head { row-gap: var(--sp-2); column-gap: var(--sp-2); }
   .sh-home-main > .sh-home-head > .sh-home-title { flex: 1 1 auto; font-size: var(--text-2xl); line-height: var(--text-2xl-lh); }
   .sh-home-main > .sh-home-head > .sh-home-tools { display: contents; }
   .sh-home-main > .sh-home-head > .sh-home-tools > .sh-home-sort { flex: 1 1 120px; }
-  .sh-home-main > .sh-home-subtitle { margin: var(--sp-4) 0 0; font-size: var(--text-xl); }
+  .sh-make { border-color: var(--border-subtle); background: var(--bg-raised); box-shadow: none; }
+  .sh-make-title { font-size: 18px; line-height: 24px; }
+  .sh-make-chip { border-color: transparent; background: var(--bg-active); font-size: 14px; line-height: 20px; }
+  .sh-start-more { margin-bottom: var(--sp-5); border: 0; background: transparent; }
+  .sh-start-more > summary { padding: 0 var(--sp-1); color: var(--text-secondary); font-size: 15px; }
+  .sh-start-more > .sh-home-start { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1_5); padding: var(--sp-1) 0 0; }
+  .sh-start-more .sh-start { min-height: 56px; border: 0; border-radius: 14px; }
+  .sh-start-more .sh-start-label { font-size: 15px; line-height: 20px; }
+  .sh-start-more .sh-start-desc { font-size: 13px; line-height: 18px; white-space: normal; }
+  .sh-start-more .sh-start-tag { font-size: 12px; }
+  .sh-home-navitem { font-size: 15px; }
+  .sh-home-main > .sh-home-head { min-height: 44px; }
+  .sh-home-main > .sh-home-empty { margin-top: 0; }
+  /* Two to a row: more of them on the screen than one very large picture. */
+  .sh-home-main > .sh-home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); margin-top: var(--sp-3); }
+  .sh-home-main .sh-card { border-color: var(--border-subtle); border-radius: 16px; }
+  .sh-home-main .sh-card-title { font-size: 15px; line-height: 20px; }
+  .sh-home-main .sh-card-meta { font-size: 13px; line-height: 18px; }
+  .sh-home-main .sh-card-actions { top: 0; right: 0; background: transparent; box-shadow: none; }
+  /* What is in it, as a drawing without a word: the design's own page says it. */
+  .sh-home-main .sh-card .doc-kind-row { display: none; }
   /* Horizontal tabs fade cleanly on the right edge instead of hard-clipping the last tab label. */
   .sh-home-nav { mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
 }
+/* The way back to a phone's simple view (Home.tsx): its own row above the page. */
+.sh-home-main > .sh-view-switch { align-self: flex-start; margin-bottom: var(--sp-3); padding-inline: var(--sp-2) var(--sp-4); border: 0; border-radius: var(--r-full); background: var(--bg-active); font-size: 15px; }

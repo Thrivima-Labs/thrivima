@@ -18,17 +18,19 @@ import { ScadTab } from "../../tabs/ScadTab";
 import { SimTab } from "../../tabs/SimTab";
 import { CanvasTab } from "../../tabs/CanvasTab";
 import { CamTab } from "../../cam/CamTab";
-import { EmptyState } from "../../ui";
+import { EmptyState, usePhone } from "../../ui";
 import type { ShellCommand } from "../commandMeta";
 import { DocumentShell } from "../DocumentShell";
-import { GuestSignIn, useGuestKernel, useGuestSession } from "../guest";
+import { endGuest, GuestSignIn, isLocalDocPath, useGuestKernel, useGuestSession } from "../guest";
 import { fallbackExports } from "../ExportMenu";
 import { clearNameEditRequest, hasNameEditRequest, requestNameEdit } from "../nameEdit";
-import { NotFound } from "../NotFound";
+import { NotFound, PrivateDesign } from "../NotFound";
+import { heldSession, leaveSession } from "../heldSessions";
 import { setPaletteSelection } from "../palette/state";
 import type { AppPrefs } from "../prefs";
 import { setActiveLocal } from "./activeSession";
 import { loadLocalDocument, localDocName, newDocument, renameLocalDoc, saveNewLocalDoc, touchLocalDoc } from "./localDocs";
+import { saveNotices } from "./saveNotices";
 
 /** "Lesson: …" in the palette: the lesson's checklist over this document (C4, UX-D). */
 export function lessonCommands(start: (l: Lesson) => void): ShellCommand[] {
@@ -56,10 +58,14 @@ export function LocalDocumentPage({ docId, tabId, go, prefs }: LocalDocumentPage
   // Lesson commands are labelled in the interface language: rebuild them when it changes.
   useI18n();
   const guest = useGuestSession();
+  const phone = usePhone();
   // A guest on a server that builds guests' solids (GC_GUEST_GEOMETRY) gets its kernel; otherwise sketches only.
   const guestKernelOn = useGuestKernel(guest);
   const regen: RegenProvider = useMemo(() => (guestKernelOn ? guestRegen() : offlineProvider), [guestKernelOn]);
   const session = useMemo(() => {
+    // A request may still work on it: a second copy here would be written over by the first, or write over it.
+    const kept = heldSession(docId, null);
+    if (kept instanceof LocalSession) return kept;
     const d = loadLocalDocument(docId);
     return d ? new LocalSession(d) : null;
   }, [docId]);
@@ -67,8 +73,14 @@ export function LocalDocumentPage({ docId, tabId, go, prefs }: LocalDocumentPage
   useEffect(() => {
     if (!session) return;
     setActiveLocal({ docId, session });
-    return () => setActiveLocal(null);
+    return () => {
+      setActiveLocal(null);
+      // An edit made after this page is gone still brings the design to the front of the home's list.
+      leaveSession(session, docId, null, () => touchLocalDoc({ id: docId, name: localDocName(docId) ?? session.doc().name, updated: Date.now() }));
+    };
   }, [session, docId]);
+  // Changed in another tab, or no room left to save it: said, instead of one of them being lost in silence.
+  useEffect(() => (session ? saveNotices(session, { phone, signUp: guest ? () => endGuest("register") : null }) : undefined), [session, phone, guest]);
   const [, force] = useState(0);
   useEffect(() => session?.subscribe(() => force((n) => n + 1)), [session]);
   const [name, setName] = useState(() => localDocName(docId) ?? session?.doc().name ?? "");
@@ -79,7 +91,11 @@ export function LocalDocumentPage({ docId, tabId, go, prefs }: LocalDocumentPage
   const doc = session?.doc() ?? null;
   const openTab = useCallback((id: string) => go(`d/${docId}/${id}`), [go, docId]);
   useEffect(() => {
-    if (doc) touchLocalDoc({ id: doc.id, name, updated: Date.now() });
+    if (!doc) return;
+    // The list has the newest name: another tab, or the home's menu, may have changed it while this page was open.
+    const now = localDocName(doc.id) ?? name;
+    setName(now);
+    touchLocalDoc({ id: doc.id, name: now, updated: Date.now() });
   }, [doc, name]);
 
   if (!session || !doc) {
@@ -88,6 +104,8 @@ export function LocalDocumentPage({ docId, tabId, go, prefs }: LocalDocumentPage
       requestNameEdit(id);
       go(`d/${id}`);
     };
+    // Not one of this phone's: somebody's design on the server, for which a guest is nobody.
+    if (phone && guest && !isLocalDocPath(["d", docId])) return <PrivateDesign go={go} prefs={prefs} onSignIn={() => endGuest("login", `${location.hash.split("?")[0]}?signin`)} />;
     return <NotFound kind="local-document" go={go} prefs={prefs} onNewDocument={create} />;
   }
 

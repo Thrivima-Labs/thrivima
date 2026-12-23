@@ -156,5 +156,14 @@ const part: Record<string, string> = {
   // Top-down design: Remove parts.
   "Remove parts": "部品を除去",
   "Drop parts from this point in the tree, such as scaffold geometry you derived and used.": "ツリーのこの位置から部品を除去します。派生して使い終えたスキャフォールド形状などに使います。",
+  // GraphiScript: where the script's origin sits.
+  "Flip normal": "法線を反転",
+  "Offset X": "オフセット X",
+  "Offset Y": "オフセット Y",
+  "Offset Z": "オフセット Z",
+  "Optional axis or sketch point setting the origin on the placement plane.": "配置平面上の原点を決める軸またはスケッチ点（任意）。",
+  "Optional planar face or plane for the script's XY plane.": "スクリプトの XY 平面にする平らな面または平面（任意）。",
+  "Origin axis / point": "原点の軸・点",
+  "Placement plane": "配置平面",
 };
 export default part;
