@@ -45,6 +45,7 @@
 #include <GC_MakeArcOfCircle.hxx>
 #include <GC_MakeArcOfEllipse.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_BezierSurface.hxx>
 #include <TColStd_Array1OfInteger.hxx>
 #include <TColStd_Array1OfReal.hxx>
 #include <TColgp_Array1OfPnt.hxx>
@@ -763,6 +764,18 @@ bool off_seam_periodic(const TopoDS_Face &f) {
          (b->IsVPeriodic() && outside(v1, v2, b->VKnot(1), b->VKnot(b->NbVKnots())));
 }
 
+// NurbsConvert only converts a face whose surface is not already a B-spline or
+// Bezier: for one that is, NewSurface declines, and OCCT 7.9.3's NewCurve2d
+// then reads the new face's (null) surface and crashes (8.0 checks it). Such a
+// face would come out of the conversion as periodic as it went in, so it is
+// integrated as it is. CTC 2's faces are trimmed B-splines, which do convert.
+bool convertible(const TopoDS_Face &f) {
+  TopLoc_Location l;
+  const Handle(Geom_Surface) &s = BRep_Tool::Surface(f, l);
+  return !s.IsNull() && !s->IsKind(STANDARD_TYPE(Geom_BSplineSurface)) &&
+         !s->IsKind(STANDARD_TYPE(Geom_BezierSurface));
+}
+
 // The faces to integrate: the shape itself, or (only when it has such a
 // face) a compound of its faces with those few converted. The volume is a
 // sum over faces, so the compound gives the solid's.
@@ -777,6 +790,10 @@ TopoDS_Shape integrable(const TopoDS_Shape &s) {
   for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next()) {
     const TopoDS_Face &f = TopoDS::Face(ex.Current());
     if (!off_seam_periodic(f)) {
+      bb.Add(c, f);
+      continue;
+    }
+    if (!convertible(f)) {
       bb.Add(c, f);
       continue;
     }
