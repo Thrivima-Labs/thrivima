@@ -69,7 +69,7 @@ export class DockStore {
     if (this.requested === id && this.active === id) return;
     this.requested = id;
     this.focusRequest = id;
-    this.onChange?.(this.active);
+    this.onChange?.(this.requested);
     this.notify();
   }
 

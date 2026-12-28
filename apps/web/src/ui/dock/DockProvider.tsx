@@ -12,11 +12,10 @@ const onCompact = () => typeof window !== "undefined" && !!window.matchMedia?.(C
 
 /**
  * Holds the dock's panels and open state for everything below it (one per
- * document page). With no `defaultActive` the panel the user last had open is
- * restored, and on a browser that has never chosen, that is the Assistant.
- * Phones and tablets open nothing by themselves (their chat bar is always
- * there so the 3D canvas stays unobstructed) and keep no choice, so a mobile
- * device never changes what a desktop on the same browser opens.
+ * document page). With no `defaultActive`, desktop windows always open the
+ * Assistant AI chat panel by default (users can close it or switch panels
+ * during their session). Phones and tablets open nothing by themselves (their
+ * floating chat bar is always visible so the 3D canvas stays unobstructed).
  */
 export function DockProvider({ children, defaultActive }: { children: ReactNode; defaultActive?: string | null }) {
   const hostId = useId();

@@ -1,38 +1,29 @@
 /**
- * Which dock panel is open, remembered per browser.
+ * Default right-dock panel for desktop document sessions.
  *
- * The first time somebody opens a document the dock shows the **Assistant** —
- * describing a part and having it built is the way most people start — and from
- * then on it opens on whatever they left open, including nothing at all. Closing
- * is therefore a remembered choice, stored as a sentinel rather than as "unset",
- * so the panel does not reopen itself on the next visit.
+ * Opening a document on desktop always opens the **Assistant** AI chat panel
+ * by default — users can still close it (`Esc` / Close) or switch to another
+ * dock panel during their session, and a previous close never leaves future
+ * documents starting without the AI chat.
  */
 
 export const DOCK_PREF_KEY = "graphicad.dock.panel";
 
-/** Stored when the user closed the panel: "nothing open", as a decision. */
+/** Legacy sentinel previously written when the user closed the panel. */
 export const DOCK_CLOSED = "-";
 
-/** Panel opened by default on a desktop browser that has never made a choice. */
+/** Panel opened by default on desktop when a document loads. */
 export const DOCK_DEFAULT: string | null = "assistant";
 
 type Readable = Pick<Storage, "getItem">;
 type Writable = Pick<Storage, "setItem">;
 
-/** The remembered panel id, `null` for "the user closed it", or the Assistant on a first run. */
-export function loadDockPreference(storage: Readable | null = safeStorage()): string | null {
-  if (!storage) return DOCK_DEFAULT;
-  try {
-    const raw = storage.getItem(DOCK_PREF_KEY);
-    if (raw == null) return DOCK_DEFAULT;
-    return raw === DOCK_CLOSED ? null : raw;
-  } catch {
-    // A blocked storage (private mode, disabled cookies) must not break the app.
-    return DOCK_DEFAULT;
-  }
+/** Returns the default panel (`"assistant"`) so AI chat is always open on desktop document load. */
+export function loadDockPreference(_storage: Readable | null = safeStorage()): string | null {
+  return DOCK_DEFAULT;
 }
 
-/** Remember the open panel; `null` records that the user closed it. */
+/** Remember the last panel choice for diagnostics; desktop document loads still default to Assistant. */
 export function saveDockPreference(active: string | null, storage: Writable | null = safeStorage()): void {
   if (!storage) return;
   try {

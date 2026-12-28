@@ -850,10 +850,13 @@ pub async fn fetch_into_document(
         ))
     })?;
 
+    // Bump cache suffix (`v2`) whenever the OpenUSD -> STL converter improves mesh quality
+    // so older cached STLs (e.g. v1 strided-decimated meshes) are cleanly reconverted.
+    const CONVERTER_CACHE_VER: &str = "v2";
     let cache_root = simready_cache_dir(&st);
     let conv_dir = cache_root.join("converted");
-    let cached_stl_path = conv_dir.join(format!("{}.stl", detail.content_hash));
-    let cached_meta_path = conv_dir.join(format!("{}.meta.json", detail.content_hash));
+    let cached_stl_path = conv_dir.join(format!("{}.{}.stl", detail.content_hash, CONVERTER_CACHE_VER));
+    let cached_meta_path = conv_dir.join(format!("{}.{}.meta.json", detail.content_hash, CONVERTER_CACHE_VER));
 
     let stl_r = cached_stl_path.clone();
     let meta_r = cached_meta_path.clone();
@@ -928,16 +931,16 @@ pub async fn fetch_into_document(
 
             let root_local = stage_dir.join(root_rel.trim_start_matches("./").trim_start_matches('/'));
             let (python, script) = find_converter();
-            let max_tris = req.max_tris.unwrap_or(55_000).clamp(5_000, 120_000);
+            let max_tris = req.max_tris.unwrap_or(85_000).clamp(10_000, 150_000);
 
             let conv_dir_mk = conv_dir.clone();
             let _ = tokio::task::spawn_blocking(move || std::fs::create_dir_all(&conv_dir_mk)).await;
 
-            let tmp_stl = conv_dir.join(format!("{}.tmp.stl", detail.content_hash));
-            let tmp_meta = conv_dir.join(format!("{}.tmp.meta.json", detail.content_hash));
+            let tmp_stl = conv_dir.join(format!("{}.{}.tmp.stl", detail.content_hash, CONVERTER_CACHE_VER));
+            let tmp_meta = conv_dir.join(format!("{}.{}.tmp.meta.json", detail.content_hash, CONVERTER_CACHE_VER));
 
             let output = tokio::time::timeout(
-                Duration::from_secs(45),
+                Duration::from_secs(90),
                 tokio::process::Command::new(&python)
                     .arg(&script)
                     .arg("--usd")
@@ -951,7 +954,7 @@ pub async fn fetch_into_document(
                     .output(),
             )
             .await
-            .map_err(|_| ApiError::upstream("SimReady OpenUSD conversion timed out (45s)"))?
+            .map_err(|_| ApiError::upstream("SimReady OpenUSD conversion timed out (90s)"))?
             .map_err(|e| {
                 ApiError::internal(format!(
                     "failed to launch SimReady OpenUSD converter ({python}): {e}"

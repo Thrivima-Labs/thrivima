@@ -19,18 +19,14 @@ describe("dock preference", () => {
     expect(DOCK_DEFAULT).toBe("assistant");
   });
 
-  it("remembers the panel the user left open", () => {
+  it("still opens the Assistant by default even after another panel was opened or closed", () => {
     const storage = memoryStorage();
     saveDockPreference("comments", storage as unknown as Storage);
     expect(storage.raw.get(DOCK_PREF_KEY)).toBe("comments");
-    expect(loadDockPreference(storage as unknown as Storage)).toBe("comments");
-  });
-
-  it("remembers that the user closed it, so it stays closed", () => {
-    const storage = memoryStorage();
+    expect(loadDockPreference(storage as unknown as Storage)).toBe("assistant");
     saveDockPreference(null, storage as unknown as Storage);
     expect(storage.raw.get(DOCK_PREF_KEY)).toBe(DOCK_CLOSED);
-    expect(loadDockPreference(storage as unknown as Storage)).toBeNull();
+    expect(loadDockPreference(storage as unknown as Storage)).toBe("assistant");
   });
 
   it("falls back to the Assistant when storage throws", () => {
@@ -48,13 +44,14 @@ describe("dock preference", () => {
 });
 
 describe("DockStore change hook", () => {
-  it("reports only user opens and closes, not registration", () => {
+  it("reports only user opens and closes, not registration, and preserves id when opened before registration", () => {
     const seen: (string | null)[] = [];
     const s = new DockStore(null, "host", (active) => seen.push(active));
-    s.register("assistant", () => ({ id: "assistant", label: "Assistant", icon: () => null, group: "tab", order: 1, render: () => null }));
-    expect(seen).toEqual([]);
     s.open("assistant");
     expect(seen).toEqual(["assistant"]);
+    s.register("assistant", () => ({ id: "assistant", label: "Assistant", icon: () => null, group: "tab", order: 1, render: () => null }));
+    expect(seen).toEqual(["assistant"]);
+    expect(s.active).toBe("assistant");
     s.close();
     expect(seen).toEqual(["assistant", null]);
   });
