@@ -55,6 +55,8 @@ pub struct Req {
     #[serde(default)]
     pub step: Option<FileIn>,
     #[serde(default)]
+    pub kicad_pcb: Option<FileIn>,
+    #[serde(default)]
     pub outline: Option<FileIn>,
     /// The sidecar, inline, or as a stored file.
     #[serde(default)]
@@ -332,11 +334,81 @@ pub async fn electronics(
             Ok(Json(json!({ "ok": true, "boards": boards })))
         }
 
-        "import_board" => {
+        "import_board" | "import_kicad_pcb" => {
             require(access.can_edit(), "editor role required to import boards")?;
             let mut c = context(&doc, &id);
             let mut files: Vec<FileRef> = Vec::new();
             let mut warnings: Vec<String> = Vec::new();
+
+            if let Some(f) = &req.kicad_pcb {
+                let (info, bytes) = blob(&st, &id, f).await?;
+                let fname = info.name.clone();
+                let bname = req
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| fname.trim_end_matches(".kicad_pcb").to_string());
+                let detailed = tokio::task::spawn_blocking(move || {
+                    let text = String::from_utf8_lossy(&bytes);
+                    gc_electronics::parse_kicad_pcb_detailed(&text, &bname)
+                })
+                .await
+                .map_err(ApiError::internal)?
+                .map_err(board_err)?;
+                let board = detailed.board;
+                let keepouts = detailed.keepouts.len();
+                warnings.extend(board.warnings.clone());
+                files.push(FileRef {
+                    role: "kicad_pcb".into(),
+                    name: info.name,
+                    hash: info.hash,
+                    inline: false,
+                });
+                let tabs = import::dxf_tab(&c, &board);
+                let bodies = vec![("brd_ex_board".to_string(), board.name.clone())];
+                c.now = now();
+                let mount = req.mount.clone().unwrap_or_default();
+                let fin = import::finish(
+                    &c,
+                    &tabs,
+                    &board,
+                    &bodies,
+                    "kicad_pcb",
+                    files,
+                    &mount,
+                    req.version.clone(),
+                )
+                .map_err(|e| ApiError::bad(e.to_string()))?;
+                let mut all = tabs.ops.clone();
+                all.extend(fin.ops.clone());
+                let mut d2 = doc.clone();
+                apply_all(&mut d2, &all)?;
+                let built = rebuild(&st, &d2, &tabs.tab).await?;
+                refuse_if_broken(&built, "the KiCad board")?;
+                let seq = if req.dry_run {
+                    None
+                } else {
+                    Some(save(all, format!("Import KiCad PCB {}", board.name)).await?)
+                };
+                return Ok(Json(json!({
+                    "ok": true,
+                    "dry_run": req.dry_run,
+                    "applied": seq.is_some(),
+                    "board": fin.record.id,
+                    "name": board.name,
+                    "part_studio": tabs.tab,
+                    "assembly": fin.assembly_tab,
+                    "instances": fin.record.bodies.iter().map(|x| x.instance.clone()).collect::<Vec<_>>(),
+                    "source": "kicad_pcb",
+                    "pinned": fin.record.pinned,
+                    "size_mm": { "width": board.bbox().1[0] - board.bbox().0[0], "height": board.bbox().1[1] - board.bbox().0[1], "thickness": board.thickness },
+                    "mounting_holes": board.holes.len(),
+                    "keepout_zones": keepouts,
+                    "connectors": board.connectors.iter().map(|k| json!({ "id": k.id, "name": k.name, "edge": k.edge.name(), "position": k.position })).collect::<Vec<_>>(),
+                    "components": board.components.len(),
+                    "bodies": built["bodies"],
+                    "warnings": warnings,
+                })));
+            }
 
             let mut sidecar: Option<Sidecar> = match &req.sidecar {
                 Some(v) => Some(serde_json::from_value(v.clone()).map_err(|e| ApiError::bad(format!("sidecar: {e}")))?),

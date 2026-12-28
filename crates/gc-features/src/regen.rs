@@ -38,11 +38,15 @@ mod direct; // R7-D
 mod form; // R7-E
 mod frame;
 mod hole; // R8-A: Hole wizard
+pub mod impact; // pre-edit blast radius & dry-run diff
 mod import;
 mod mate; // Component mates (gc-assembly's solver)
 mod media;
 mod merge;
 pub mod mesh_body; // generated mesh bodies (gc-gen candidates)
+pub mod multiphysics; // thermal, modal, buckling, fatigue, CFD, beam, nonlinear, drop-impact
+pub mod print_features; // 3D-printing & mechanical features
+pub mod requirements; // persistent document design requirements
 pub mod output; // per-body output cache and content hashes (perf contract)
 mod pattern;
 mod platform; // height_field_slab, full_round, face_fillet, holed loft
@@ -2294,6 +2298,7 @@ impl Regen {
             "deform" => self.deform(f, &p),
             k if sheet::handles(k) => self.sheet_feature(f, &p),
             k if weld::handles(k) => self.weld_feature(f, &p),
+            k if print_features::handles(k) => self.print_feature(f, &p),
             // R7-G: reference images (regen/media.rs).
             "canvas" | "decal" => self.media_feature(fid, &f.kind, &p),
             "mate" => self.mate(f, &p),

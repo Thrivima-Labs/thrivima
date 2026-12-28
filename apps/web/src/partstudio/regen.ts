@@ -259,7 +259,7 @@ export interface RegenProvider {
 }
 
 /** Formats a Component exports through the server (C6 labels: "STEP (AP214)", "STL", "DXF (flat pattern)"). */
-export type ExportFormat = "step" | "stl" | "dxf";
+export type ExportFormat = "step" | "stl" | "glb" | "dxf";
 
 /** Why a local document builds no solids; the status bar shows "Sketch only: no kernel" with this in its tooltip. */
 export const OFFLINE_MESSAGE = "Sketches work here. Solids, holes and fillets need a Thrivima server: open the document on a server to build them.";

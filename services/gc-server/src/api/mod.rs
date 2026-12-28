@@ -12,6 +12,7 @@ pub mod ai_thinking;
 mod analysis;
 mod archive;
 mod attachments;
+pub mod autodesk;
 mod blobs;
 pub mod cam;
 mod comments;
@@ -29,8 +30,10 @@ mod gen;
 mod gen_parametric;
 // Shape studies (gc-gen `shape`): bend the real solid, analysed by gc-fea.
 mod gen_shape;
+mod interop;
 mod learn;
 mod links;
+mod multiphysics;
 mod notifications;
 pub mod orgs;
 mod projects;
@@ -42,6 +45,7 @@ pub mod sim;
 // Two-step verification (TOTP) and outgoing webhooks.
 pub mod two_factor;
 mod vc;
+mod verification;
 mod webhooks;
 
 use crate::error::{ApiError, ApiResult};
@@ -326,6 +330,34 @@ pub fn router() -> Router<AppState> {
         .route(
             "/documents/{id}/branches/{b}/fea",
             post(analysis::fea).layer(tower_http::compression::CompressionLayer::new()),
+        )
+        // Multi-physics simulation (thermal, modal, buckling, fatigue, CFD, beam, nonlinear, drop-impact).
+        .route(
+            "/documents/{id}/branches/{b}/multiphysics",
+            post(multiphysics::multiphysics)
+                .layer(tower_http::compression::CompressionLayer::new()),
+        )
+        // Persistent requirements, pre-edit impact analysis, and 1D tolerance stack-up.
+        .route(
+            "/documents/{id}/branches/{b}/requirements/check",
+            post(verification::check_requirements),
+        )
+        .route(
+            "/documents/{id}/branches/{b}/impact",
+            post(verification::analyze_impact),
+        )
+        .route(
+            "/documents/{id}/branches/{b}/stackup/evaluate",
+            post(verification::evaluate_stackup),
+        )
+        // File interop: mesh import (.obj/.3mf) and Autodesk (.f3d/.f3z/.ipt/.iam) converter.
+        .route(
+            "/documents/{id}/branches/{b}/import-mesh",
+            post(interop::import_mesh),
+        )
+        .route(
+            "/documents/{id}/autodesk/convert",
+            post(autodesk::convert_autodesk),
         )
         .route(
             "/documents/{id}/branches/{b}/fea-history",

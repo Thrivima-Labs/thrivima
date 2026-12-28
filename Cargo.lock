@@ -1215,6 +1215,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "gc-core",
+ "gc-drawing",
  "gc-dxf",
  "gc-electronics",
  "gc-features",

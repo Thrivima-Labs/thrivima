@@ -1550,12 +1550,59 @@ impl GeometryService for OcctGeometry {
             document.tabs.get(tab_id).map(|t| &t.kind),
             Some(gc_core::TabKind::Assembly(_))
         );
+        let drawing_tab = matches!(
+            document.tabs.get(tab_id).map(|t| &t.kind),
+            Some(gc_core::TabKind::Drawing(_))
+        );
         // R8-B: a STEP carries the pre-thread solid unless asked for the thread geometry
         // (`quality: "thread_geometry"`); STL keeps modeled threads (they print).
         let modeled =
             !matches!(fmt.as_str(), "step" | "stp") || q.as_deref() == Some("thread_geometry");
         self.job(move || {
             gc_features::regen::thread_model::with_modeled_threads(modeled, || {
+                // Drawing tab export (native binary DWG).
+                if drawing_tab {
+                    return match fmt.as_str() {
+                        "dwg" => {
+                            let dt = match doc.tabs.get(&tab).map(|t| &t.kind) {
+                                Some(gc_core::TabKind::Drawing(d)) => d,
+                                _ => return Err(format!("tab `{tab}` is not a Drawing")),
+                            };
+                            let dr_val = dt
+                                .collections
+                                .get("drawing")
+                                .and_then(|m| m.get("root").or_else(|| m.values().next()))
+                                .cloned()
+                                .unwrap_or_else(|| serde_json::json!({}));
+                            let dr_json = serde_json::to_string(&dr_val)
+                                .map_err(|e| format!("drawing json: {e}"))?;
+                            let sheet_id = q.clone().unwrap_or_default();
+                            let views_val = gc_features::import::with_blobs(&blobs, || {
+                                gc_features::regen::with_sources(&sources, || {
+                                    gc_features::views::views_json(
+                                        &doc,
+                                        &dr_val,
+                                        (!sheet_id.is_empty()).then_some(sheet_id.as_str()),
+                                        &[],
+                                    )
+                                })
+                            })
+                            .unwrap_or_else(|_| serde_json::json!({ "views": {} }));
+                            let geom_json = serde_json::to_string(
+                                views_val.get("views").unwrap_or(&serde_json::json!({})),
+                            )
+                            .unwrap_or_else(|_| "{}".into());
+                            let bytes = gc_drawing::api::render_dwg(
+                                &dr_json,
+                                &sheet_id,
+                                &geom_json,
+                                "{}",
+                            )?;
+                            Ok((bytes, "application/acad", "dwg"))
+                        }
+                        other => Err(format!("drawing tab supports `dwg` export here, not `{other}`")),
+                    };
+                }
                 // An assembly writes its product structure: one product per part, placed by every instance.
                 if assembly {
                     return match fmt.as_str() {
@@ -1565,7 +1612,46 @@ impl GeometryService for OcctGeometry {
                             })
                         })
                         .map(|out| (out.bytes, "model/step", "step")),
-                        other => Err(format!("an assembly exports as STEP, not `{other}`")),
+                        "glb" => gc_features::import::with_blobs(&blobs, || {
+                            gc_features::regen::with_sources(&sources, || {
+                                let mut meshes = Vec::new();
+                                for (tid, t) in &doc.tabs {
+                                    if matches!(t.kind, gc_core::TabKind::PartStudio(_)) {
+                                        if let Ok(rg) = gc_features::regen::regenerate(&doc, tid, None) {
+                                            for b in &rg.bodies {
+                                                if let Ok(m) = b.shape.mesh(0.15, 0.35) {
+                                                    let positions: Vec<[f32; 3]> = m
+                                                        .positions
+                                                        .chunks_exact(3)
+                                                        .map(|c| [c[0], c[1], c[2]])
+                                                        .collect();
+                                                    let normals: Vec<[f32; 3]> = m
+                                                        .normals
+                                                        .chunks_exact(3)
+                                                        .map(|c| [c[0], c[1], c[2]])
+                                                        .collect();
+                                                    if !positions.is_empty() && !m.indices.is_empty() {
+                                                        meshes.push(gc_features::glb::GlbMesh::new(
+                                                            format!("{}::{}", t.name, b.name),
+                                                            positions,
+                                                            normals,
+                                                            m.indices,
+                                                            gc_features::glb::DEFAULT_BASE_COLOR,
+                                                        ));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                gc_features::glb::export_glb(
+                                    &meshes,
+                                    gc_features::glb::GlbOptions::default(),
+                                )
+                                .map(|bytes| (bytes, "model/gltf-binary", "glb"))
+                            })
+                        }),
+                        other => Err(format!("an assembly exports as STEP or GLB, not `{other}`")),
                     };
                 }
                 let rg = gc_features::import::with_blobs(&blobs, || {
@@ -1594,6 +1680,16 @@ impl GeometryService for OcctGeometry {
                         "model/stl",
                         "stl",
                     )),
+                    "glb" => {
+                        let appearances = std::collections::BTreeMap::new();
+                        let opts = gc_features::glb::GlbOptions {
+                            linear_deflection: if fine { 0.05 } else { 0.15 },
+                            ..gc_features::glb::GlbOptions::default()
+                        };
+                        let bytes =
+                            gc_features::glb::export_regen_glb_with(&rg, bid, &appearances, opts)?;
+                        Ok((bytes, "model/gltf-binary", "glb"))
+                    }
                     // R7-B: the flat pattern, developed from the folded part (layers, bend table).
                     "dxf" | "flat_dxf" | "flat_svg" | "flat_json" => {
                         let kind = match fmt.as_str() {
@@ -1604,7 +1700,7 @@ impl GeometryService for OcctGeometry {
                         gc_features::regen::sheet::export::flat_file(&rg, bid, kind)
                     }
                     other => Err(format!(
-                        "unsupported export format `{other}` (step, stl, dxf, flat_svg, flat_json)"
+                        "unsupported export format `{other}` (step, stl, glb, dxf, flat_svg, flat_json, dwg)"
                     )),
                 }
             })

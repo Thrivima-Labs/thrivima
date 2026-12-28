@@ -13,16 +13,22 @@
 //! Units: mm, N, MPa (N/mm²), tonnes/mm³ inside; g/cm³ and m/s² at the API.
 //! Pure Rust with no kernel dependency, so it runs (and is tested) without OCCT.
 
+pub mod beam;
 pub mod cancel;
+pub mod cfd;
 pub mod elastic;
+pub mod fatigue;
 pub mod field;
 pub mod linalg;
 pub mod material;
 pub mod mesh;
+pub mod modal;
+pub mod nonlinear;
 pub mod print;
 pub mod run;
 pub mod shapes;
 pub mod solve;
+pub mod thermal;
 pub mod trisoup;
 pub mod trust;
 

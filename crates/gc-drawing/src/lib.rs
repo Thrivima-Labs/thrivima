@@ -18,6 +18,7 @@ pub mod boltcircle;
 pub mod breaks;
 pub mod cutpath;
 pub mod display;
+pub mod dwg;
 pub mod dxf;
 pub mod font;
 pub mod format;
@@ -34,6 +35,7 @@ pub mod svg;
 
 pub use autodim::{auto_dimension_with, AutoDimOptions, HoleGroup};
 pub use display::{Anchor, DisplayList, Group, Item, LineStyle};
+pub use dwg::{is_valid_dwg_header, write_dwg, write_dwg_r12};
 pub use dxf::{to_dxf, to_dxf_blocks};
 pub use geom::{BendLine, ImageClip, Polyline, ShadeImage, ViewFace, ViewGeometry, P2};
 pub use layout::{auto_dimension, auto_layout, projected_position, AutoLayout};

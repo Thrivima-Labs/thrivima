@@ -208,7 +208,7 @@ interface Props {
   /** Why exporting is not permitted (shown on disabled export actions when canExport is false). */
   exportBlockedReason?: string | null;
   /** Server STEP / high-quality STL of one body. Missing in local mode. */
-  onExactExport?: (opts: { format: "stl" | "step" | "dxf" | "flat_svg" | "flat_json"; bodyId?: string; quality?: "print" | "fine"; fileName?: string }) => Promise<void>;
+  onExactExport?: (opts: { format: "stl" | "step" | "glb" | "dxf" | "flat_svg" | "flat_json"; bodyId?: string; quality?: "print" | "fine"; fileName?: string }) => Promise<void>;
   /** Why onExactExport cannot run (no server, no permission). */
   exactExportReason?: string | null;
 }

@@ -75,6 +75,8 @@ export * from "./cmfPresets";
 export * from "./holes";
 // R8-B: thread representation levels and modeled-thread info.
 export { threadTools, THREAD_LEVELS, PART_THREAD_KEY, type ThreadLevel, type ThreadModelView } from "./threadTools";
+// Parametric configurator SDK, icLogic design rules, and assembly manual cards.
+export * from "./configurator";
 // Where parts sit relative to each other: gaps, contact, facing and coaxial faces (the assistants' layout and get_relations).
 export {
   assemblyLayout,

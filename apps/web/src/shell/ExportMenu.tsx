@@ -34,11 +34,12 @@ export function exportMenuItems(commands: readonly Command[]): MenuItem[] {
   });
 }
 
-export type ServerExportFormat = "step" | "stl" | "dxf";
+export type ServerExportFormat = "step" | "stl" | "glb" | "dxf";
 
 const PART_STUDIO_FORMATS: [ServerExportFormat, string][] = [
   ["step", "STEP (AP214)"],
   ["stl", "STL"],
+  ["glb", "glTF Binary (.glb)"],
   ["dxf", "DXF (flat pattern)"],
 ];
 

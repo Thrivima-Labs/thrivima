@@ -47,6 +47,12 @@ import { urlMcpTools } from "./urlTools";
 import { viewMcpTools } from "./viewTools";
 import { feaViewMcpTools } from "./feaViewTools";
 import { motionMcpTools } from "./motionTools";
+import { multiphysicsMcpTools } from "./multiphysicsTools";
+import { printMcpTools } from "./printTools";
+import { interopMcpTools } from "./interopTools";
+import { verificationMcpTools } from "./verificationTools";
+import { configuratorMcpTools, type ConfiguratorHost } from "./configuratorTools";
+import { assemblyAdaptiveMcpTools, type AdaptiveAssemblyHost } from "./assemblyAdaptiveTools";
 import { transactionMcpTools } from "./transactionTools";
 import { kernel } from "./kernel";
 import { localFilesEnabled, localPath, readMemoryFile } from "./localFiles";
@@ -264,8 +270,8 @@ function documentTools(rest: Rest): ToolDef[] {
     },
     {
       name: "export",
-      description: "Export a Component's parts to a file: step (STEP AP214), stl, or dxf (sheet-metal flat pattern). Writes it to path on this machine, or, on the hosted endpoint, attaches it to the result (up to 20 MB). A STEP carries modeled threads as plain cylinders and cones (the pre-thread solid) unless thread_geometry is true; an STL keeps them.",
-      parameters: obj({ ...DOC_ARGS, format: { type: "string", enum: ["step", "stl", "dxf"] }, path: { type: "string", minLength: 1, description: "File to write (absolute, or relative to the working directory); leave out on the hosted endpoint to get the file attached" }, thread_geometry: { type: "boolean", description: "STEP only: include the real geometry of modeled threads (default false)" } /* R8-B */ }, ["document_id", "format"]),
+      description: "Export a Component's parts to a file: step (STEP AP214), stl, glb (glTF 2.0 binary with PBR materials), or dxf (sheet-metal flat pattern). Writes it to path on this machine, or, on the hosted endpoint, attaches it to the result (up to 20 MB). A STEP carries modeled threads as plain cylinders and cones (the pre-thread solid) unless thread_geometry is true; an STL keeps them.",
+      parameters: obj({ ...DOC_ARGS, format: { type: "string", enum: ["step", "stl", "glb", "dxf"] }, path: { type: "string", minLength: 1, description: "File to write (absolute, or relative to the working directory); leave out on the hosted endpoint to get the file attached" }, thread_geometry: { type: "boolean", description: "STEP only: include the real geometry of modeled threads (default false)" } /* R8-B */ }, ["document_id", "format"]),
       async run(args) {
         const inline = !localFilesEnabled();
         if (!inline && typeof args.path !== "string") return { ok: false, error: "path: say where to write the file." };
@@ -277,7 +283,8 @@ function documentTools(rest: Rest): ToolDef[] {
         const file = await rest.exportFile(document, branch, tab, format, undefined, { thread_geometry: args.thread_geometry === true });
         const facts = { bytes: file.bytes.byteLength, format, server_filename: file.filename, ...(format === "step" ? { thread_geometry: args.thread_geometry === true } : {}) };
         if (inline) {
-          const a = attached(file.filename || `part.${format}`, format === "step" ? "model/step" : format === "stl" ? "model/stl" : "image/vnd.dxf", file.bytes);
+          const mime = format === "step" ? "model/step" : format === "stl" ? "model/stl" : format === "glb" ? "model/gltf-binary" : "image/vnd.dxf";
+          const a = attached(file.filename || `part.${format}`, mime, file.bytes);
           return "error" in a ? { ok: false, error: a.error } : { ok: true, ...facts, ...a };
         }
         mkdirSync(dirname(path), { recursive: true });
@@ -602,6 +609,46 @@ export function buildTools(rest: Rest): McpTools {
   tools.push(...sketchFileTools(rest));
   // Generative design studies on the server (genTools.ts; gc-gen).
   tools.push(...genMcpTools(rest));
+  // Multi-physics simulation (thermal, modal, buckling, fatigue, CFD, beam, nonlinear, drop-impact).
+  tools.push(...multiphysicsMcpTools(rest));
+  // 3D-printing slicer hand-off and timing belt/pulley calculator.
+  tools.push(...printMcpTools(rest));
+  // File interop: GLB export, KiCad PCB direct import, OBJ/3MF mesh import, Fusion/Inventor import, DWG export.
+  tools.push(...interopMcpTools(rest));
+  // Persistent design requirements, pre-edit impact analysis, and 1D tolerance stack-up calculator.
+  tools.push(...verificationMcpTools(rest));
+  // Parametric Configurator SDK + icLogic design rules, and associative in-context adaptive assembly references.
+  const loadDocForHost = async (documentId: string, branch?: string) => {
+    const info = await rest.document(documentId);
+    const br = branch ?? info.default_branch;
+    const head = await rest.head(documentId, br);
+    return { doc: head.doc, branch: br, role: info.role };
+  };
+  const applyOpForHost = async (documentId: string, branch: string, op: Op, label: string) => {
+    try {
+      const r = await rest.postOp(documentId, branch, op, label);
+      return { ok: true as const, seq: r.seq };
+    } catch (e) {
+      return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  const configuratorHost: ConfiguratorHost = {
+    loadDocument: loadDocForHost,
+    applyOp: applyOpForHost,
+    async executeStep(documentId, branch, tabId, step) {
+      const res = await call(step.tool, { document_id: documentId, branch, tab: tabId, ...step.args });
+      return res.ok ? { ok: true, result: res } : { ok: false, error: typeof res.error === "string" ? res.error : "step failed", result: res };
+    },
+  };
+  let adaptiveSeq = 0;
+  const adaptiveHost: AdaptiveAssemblyHost = {
+    loadDocument: loadDocForHost,
+    applyOp: applyOpForHost,
+    newId: (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(++adaptiveSeq).toString(36)}`,
+    orderKeyBetween: (a: string | null, b: string | null) => kernel.orderKeyBetween(a, b),
+  };
+  tools.push(...configuratorMcpTools(configuratorHost));
+  tools.push(...assemblyAdaptiveMcpTools(adaptiveHost));
   // `tab` on every per-tab tool, the older spellings kept (aliases.ts). In place: the electronics tools hold this array.
   for (let i = 0; i < tools.length; i++) tools[i] = withAliases(tools[i]);
   for (const t of tools) byName.set(t.name, t);

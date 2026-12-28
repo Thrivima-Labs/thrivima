@@ -134,6 +134,18 @@ pub fn drawing_dxf(
         .unwrap_or_else(drawing_err)
 }
 
+/// Sheet as AutoCAD binary DWG (R12 AC1009). Throws on invalid input.
+#[wasm_bindgen]
+pub fn drawing_dwg(
+    drawing_json: &str,
+    sheet_id: &str,
+    views_geometry_json: &str,
+    properties_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    gc_drawing::api::render_dwg(drawing_json, sheet_id, views_geometry_json, properties_json)
+        .map_err(|e| JsError::new(&e))
+}
+
 /// Multi-page vector PDF of the given sheets (`sheet_ids_json`: `[]` or ""
 /// for all). Throws on invalid input.
 #[wasm_bindgen]

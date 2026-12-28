@@ -10,7 +10,13 @@ pub mod sketch;
 pub mod assembly_step;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod glb;
+
+#[cfg(not(target_arch = "wasm32"))]
 pub mod import;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mesh_import;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod regen;

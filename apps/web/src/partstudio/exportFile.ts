@@ -1,7 +1,7 @@
 import { ApiError } from "../api/http";
 import { safeFileName } from "../tabs/exports";
 
-export type ExportFileFormat = "step" | "stl" | "dxf" | "flat_svg" | "flat_json";
+export type ExportFileFormat = "step" | "stl" | "glb" | "dxf" | "flat_svg" | "flat_json";
 
 function extForFormat(format: ExportFileFormat): string {
   if (format === "flat_svg") return "svg";

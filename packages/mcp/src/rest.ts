@@ -393,6 +393,9 @@ export class Rest {
   pmi = (id: string, branch: string, body: unknown) => this.request<Record<string, unknown>>("POST", `/documents/${id}/branches/${encodeURIComponent(branch)}/pmi`, body);
   /** Structural analysis (gc_features regen/fea.rs): the server answers within 60 s. */
   fea = (id: string, branch: string, body: unknown) => this.request<Record<string, unknown>>("POST", `/documents/${id}/branches/${encodeURIComponent(branch)}/fea`, body);
+  /** Multi-physics simulation (thermal, modal, buckling, fatigue, CFD, beam, nonlinear, drop-impact). */
+  multiphysics = (id: string, branch: string | undefined, body: Record<string, unknown>) =>
+    this.request<Record<string, unknown>>("POST", `/documents/${id}/branches/${encodeURIComponent(branch ?? "main")}/multiphysics`, body);
   // R7-I: design for manufacturing (run, or action: "catalog").
   dfm = (id: string, branch: string, body: unknown) => this.request<Record<string, unknown>>("POST", `/documents/${id}/branches/${encodeURIComponent(branch)}/dfm`, body);
   camGeometry = (id: string, branch: string, body: unknown) =>

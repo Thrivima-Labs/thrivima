@@ -887,6 +887,7 @@ pub fn catalog() -> Vec<FeatureDef> {
     .chain(catalog_r7_form()) // R7-E
     .chain(catalog_top_down())
     .chain(catalog_platform())
+    .chain(crate::print_catalog::specs())
     .collect()
 }
 

@@ -56,6 +56,12 @@ pub fn render_dxf(d: &str, sheet_id: &str, geometry: &str, props: &str) -> ApiRe
     Ok(to_dxf(&dl))
 }
 
+/// Sheet as binary AutoCAD DWG (R12 AC1009, or LibreDWG when available on native targets).
+pub fn render_dwg(d: &str, sheet_id: &str, geometry: &str, props: &str) -> ApiResult<Vec<u8>> {
+    let (dl, _) = render(d, sheet_id, geometry, props)?;
+    Ok(crate::dwg::write_dwg(&dl))
+}
+
 /// Several sheets (all when `sheet_ids_json` is empty or `[]`) as one PDF.
 pub fn render_pdf(
     d: &str,

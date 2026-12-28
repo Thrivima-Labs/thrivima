@@ -813,6 +813,7 @@ export function studioCommands(api: StudioApi): StudioCommand[] {
   for (const [format, label, description] of [
     ["step", "STEP (AP214)", "Exact geometry for other CAD tools."],
     ["stl", "STL", "A triangle mesh for 3D printing."],
+    ["glb", "glTF Binary (.glb)", "PBR 3D mesh for web, AR QuickLook, and presentations."],
     ["dxf", "DXF (flat pattern)", "The sheet-metal flat pattern with bend lines."],
   ] as const) {
     add({
