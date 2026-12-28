@@ -780,6 +780,9 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
         if (ac.signal.aborted) return;
         setSolveMs(performance.now() - t0);
         setSolve(r);
+        // Do not commit transforms from a conflicting solve: a stalled LM step can
+        // creep slightly on every call and trigger an infinite solve → commit loop.
+        if (r.status === "conflicting" || r.status === "error") return;
         const cur = live.current.instances;
         const moved = cur.filter((i) => r.transforms[i.id] && !sameTransform(r.transforms[i.id], i.transform));
         if (moved.length && !readOnly) live.current.setPoses(Object.fromEntries(moved.map((i) => [i.id, r.transforms[i.id]])));
@@ -1626,8 +1629,8 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
     for (const id of ids) if (subDraws.out.has(id)) return false;
     return true;
   };
-  const dragLive = useRef({ instances, asmJson, set, setPoses, entry, readOnly, mode, mating: !!draft, driving: !!driving, slides, slidesAll });
-  dragLive.current = { instances, asmJson, set, setPoses, entry, readOnly, mode, mating: !!draft, driving: !!driving, slides, slidesAll };
+  const dragLive = useRef({ instances, asmJson, set, setPoses, entry, readOnly, mode, mating: !!draft, driving: !!driving, slides, slidesAll, solveStatus: solve?.status ?? null });
+  dragLive.current = { instances, asmJson, set, setPoses, entry, readOnly, mode, mating: !!draft, driving: !!driving, slides, slidesAll, solveStatus: solve?.status ?? null };
   const sectionPickingRef = useRef(false);
   const measuringRef = useRef(false);
   useEffect(() => {
@@ -1674,6 +1677,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
       island: Set<string> | null;
       baseAsm: WholeAsm | null;
       canSlide: boolean;
+      wasOk: boolean;
       at: PointerEvent | null;
       frame: number;
       slid?: boolean;
@@ -1711,7 +1715,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
         // A fixed part is the ground for mates. The drag still places it; the flag is unchanged, so it stays put once released.
         baseAsm.instances = baseAsm.instances.map((i) => (i.id === press!.inst.id && i.fixed ? { ...i, fixed: false } : i));
         const canSlide = !!overlay.place && (island ? dragLive.current.slidesAll(island) : dragLive.current.slidesAll(baseAsm.instances.map((i) => i.id)));
-        drag = { last: null, island, baseAsm, canSlide, at: null, frame: 0 };
+        drag = { last: null, island, baseAsm, canSlide, wasOk: dragLive.current.solveStatus !== "conflicting", at: null, frame: 0 };
         dom.style.cursor = "grabbing";
       }
       // A mouse reports several moves between frames; only the last one is drawn, so only it is solved.
@@ -1741,6 +1745,8 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
             ? { ...drag.baseAsm, instances: drag.baseAsm.instances.map((i) => (prev[i.id] ? { ...i, transform: prev[i.id] } : i)) }
             : drag.baseAsm;
           const r = local.assemblyDrag<SolveResult>(asm, press.inst.id, { type: "transform", transform: next }, false);
+          // Reject a diverged drag step when the assembly started consistent so a drag cannot corrupt valid mates.
+          if (drag.wasOk && r.status === "conflicting") return;
           drag.last = { ...drag.last, ...r.transforms };
         }
         // Slide moved meshes directly in Three.js when possible: avoiding a full 1,600-body React/Viewport

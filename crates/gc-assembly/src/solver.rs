@@ -364,6 +364,9 @@ struct LimitSlot {
     q: usize,
     min: f64,
     max: f64,
+    /// True if `q` participates in a relation, link, Geneva, or path coupling
+    /// (where multi-turn winding must be preserved rather than wrapped mod 2π).
+    coupled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -449,10 +452,48 @@ fn measure(dof: Dof, r: &M3, p: &V3) -> f64 {
         Dof::Tx => p.x,
         Dof::Ty => p.y,
         Dof::Tz => p.z,
-        Dof::Rz => r[(1, 0)].atan2(r[(0, 0)]),
+        // Swing-twist Z angle: R = R_swing * R_z(theta) satisfies
+        // (r[1,0] - r[0,1], r[0,0] + r[1,1]) = (1 + r[2,2]) * (sin theta, cos theta).
+        // Invariant to tilting z_b off z_a, avoiding the 90° gimbal-lock singularity
+        // of atan2(r[1,0], r[0,0]) where LM can satisfy Measure by tipping the hinge.
+        Dof::Rz => {
+            let s = r[(1, 0)] - r[(0, 1)];
+            let c = r[(0, 0)] + r[(1, 1)];
+            if s.hypot(c) > 1e-12 {
+                s.atan2(c)
+            } else {
+                r[(1, 0)].atan2(r[(0, 0)])
+            }
+        }
         // Not measurable (no mate exposes them); kept total for robustness.
         Dof::Rx => r[(2, 1)].atan2(r[(1, 1)]),
         Dof::Ry => r[(0, 2)].atan2(r[(2, 2)]),
+    }
+}
+
+/// Map a raw angle `v` onto an equivalent angle `v + 2πk` inside `[min, max]`
+/// if one exists (so limits crossing ±180°, like [0°, 190°], do not misclassify
+/// valid poses as out of bounds); otherwise return `v` unchanged.
+fn unwrap_into_limit(v: f64, min: f64, max: f64) -> f64 {
+    if v >= min - 1e-9 && v <= max + 1e-9 {
+        return v;
+    }
+    let tau = std::f64::consts::TAU;
+    let anchor = if min.is_finite() && max.is_finite() {
+        0.5 * (min + max)
+    } else if min.is_finite() {
+        min + std::f64::consts::PI
+    } else if max.is_finite() {
+        max - std::f64::consts::PI
+    } else {
+        return v;
+    };
+    let k = ((anchor - v) / tau).round();
+    let cand = v + k * tau;
+    if cand >= min - 1e-9 && cand <= max + 1e-9 {
+        cand
+    } else {
+        v
     }
 }
 
@@ -1387,12 +1428,18 @@ fn compile(asm: &Assembly, driven: &[usize], collapse_fastened: bool) -> (System
                     ));
                     continue;
                 }
+                if l.dof.is_rotation() {
+                    let unwrapped = unwrap_into_limit(st.x[q], min, max);
+                    st.x[q] = unwrapped;
+                    sys.q_ref[q] = unwrapped;
+                }
                 sys.limits.push(LimitSlot {
                     mate: mi,
                     dof: l.dof,
                     q,
                     min,
                     max,
+                    coupled: false,
                 });
             } else {
                 sys.warnings.push(format!(
@@ -1547,6 +1594,14 @@ fn compile(asm: &Assembly, driven: &[usize], collapse_fastened: bool) -> (System
                 params,
             });
         }
+    }
+    for l in &mut sys.limits {
+        l.coupled = sys.eqns.iter().any(|e| {
+            matches!(
+                e.kind,
+                EqKind::Relation { .. } | EqKind::Link { .. } | EqKind::Geneva { .. }
+            ) && e.params.contains(&l.q)
+        });
     }
     (sys, st)
 }
@@ -1880,8 +1935,14 @@ fn eqn_jacobian(sys: &System, e: &Eqn, params: &[usize], st: &mut State, out: &m
         st.x[p] = orig - h;
         let fm = sys.eval(e, st, &st.x);
         st.x[p] = orig;
+        let wrap_res = matches!(e.kind, EqKind::Measure { dof, .. } if dof.is_rotation())
+            || matches!(
+                e.kind,
+                EqKind::Link { wrap_b: true, .. } | EqKind::Geneva { .. }
+            );
         for r in 0..e.rows.min(fp.n) {
-            out[r * k + j] = (fp.v[r] - fm.v[r]) / (2.0 * h);
+            let diff = fp.v[r] - fm.v[r];
+            out[r * k + j] = (if wrap_res { wrap(diff) } else { diff }) / (2.0 * h);
         }
     }
 }
@@ -2048,12 +2109,29 @@ impl System {
                     continue;
                 }
                 let v = st.x[l.q];
-                let target = if v < l.min - 1e-9 {
-                    l.min
-                } else if v > l.max + 1e-9 {
-                    l.max
-                } else {
+                if v >= l.min - 1e-9 && v <= l.max + 1e-9 {
                     continue;
+                }
+                let target = if !l.coupled
+                    && l.dof.is_rotation()
+                    && l.min.is_finite()
+                    && l.max.is_finite()
+                    && l.max - l.min < std::f64::consts::TAU - 1e-6
+                {
+                    let eq = unwrap_into_limit(v, l.min, l.max);
+                    if eq >= l.min - 1e-9 && eq <= l.max + 1e-9 {
+                        st.x[l.q] = eq;
+                        continue;
+                    }
+                    if wrap(v - l.min).abs() <= wrap(v - l.max).abs() {
+                        l.min
+                    } else {
+                        l.max
+                    }
+                } else if v < l.min - 1e-9 {
+                    l.min
+                } else {
+                    l.max
                 };
                 st.x[l.q] = target;
                 st.free[l.q] = false;

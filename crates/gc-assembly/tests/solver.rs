@@ -1779,3 +1779,95 @@ fn rotation_offset_backward_compat_json() {
     let ser = serde_json::to_string(&m).unwrap();
     assert!(!ser.contains("rotation_offset"));
 }
+
+#[test]
+fn revolute_limit_escapes_90_degree_tilt_singularity() {
+    // Reproduces the SO-101 Elbow flex gimbal-lock trap: z_b is tilted 90° off z_a
+    // so x_b aligns with z_a (R[0,0] = R[1,0] = 0), where atan2(R[1,0], R[0,0])
+    // had a branch-point singularity and stalled LM with status = conflicting.
+    let tilt = rot_axis(V3::new(0.0, -1.0, 0.0), std::f64::consts::FRAC_PI_2);
+    let twist = rot_axis(V3::z(), (-113.5_f64).to_radians());
+    let f = Frame {
+        r: tilt * twist,
+        o: V3::zeros(),
+    };
+    let mut asm = ground_and_part(MateKind::Revolute, f.to_transform());
+    asm.mates[0].limits.push(Limit {
+        dof: Dof::Rz,
+        min: Some(0.0),
+        max: Some(190.0),
+    });
+    let r = solve(&asm);
+    assert_eq!(r.status, Status::UnderConstrained, "{r:?}");
+    assert!(r.max_residual < 1e-6, "residual {}", r.max_residual);
+    let mr = r.mate("m").unwrap();
+    assert_eq!(mr.status, MateStatus::Satisfied);
+}
+
+#[test]
+fn revolute_limit_clamp_over_90_deg_away_does_not_tilt() {
+    // Clamping a revolute more than 90° away from its stop must rotate about Z,
+    // not tip the hinge axis 90° sideways to spoof atan2(R[1,0], R[0,0]).
+    let mut asm = ground_and_part(MateKind::Revolute, pose(-122.7, [0.0; 3]));
+    asm.mates[0].limits.push(Limit {
+        dof: Dof::Rz,
+        min: Some(0.0),
+        max: Some(90.0),
+    });
+    let r = solve(&asm);
+    assert_eq!(r.status, Status::UnderConstrained, "{r:?}");
+    assert!(r.max_residual < 1e-6, "residual {}", r.max_residual);
+    let mr = r.mate("m").unwrap();
+    assert_eq!(mr.status, MateStatus::Satisfied);
+    assert_eq!(mr.at_limit, vec![Dof::Rz]);
+    assert!((mr.values[0].value - 0.0).abs() < 1e-4, "{:?}", mr.values);
+}
+
+#[test]
+fn revolute_limit_crossing_180_preserves_valid_angle() {
+    // [0°, 190°] with part at +185° (raw atan2 = -175°): must stay at +185° unclamped.
+    let mut asm = ground_and_part(MateKind::Revolute, pose(185.0, [0.0; 3]));
+    asm.mates[0].limits.push(Limit {
+        dof: Dof::Rz,
+        min: Some(0.0),
+        max: Some(190.0),
+    });
+    let r = solve(&asm);
+    assert_eq!(r.status, Status::UnderConstrained, "{r:?}");
+    let mr = r.mate("m").unwrap();
+    assert_eq!(mr.status, MateStatus::Satisfied);
+    assert!(mr.at_limit.is_empty(), "should not clamp: {:?}", mr.at_limit);
+    assert!((mr.values[0].value - 185.0).abs() < 1e-4, "{:?}", mr.values);
+
+    // [-185°, 10°] with part at -182° (raw atan2 = +178°): must stay at -182° unclamped.
+    let mut asm2 = ground_and_part(MateKind::Revolute, pose(-182.0, [0.0; 3]));
+    asm2.mates[0].limits.push(Limit {
+        dof: Dof::Rz,
+        min: Some(-185.0),
+        max: Some(10.0),
+    });
+    let r2 = solve(&asm2);
+    assert_eq!(r2.status, Status::UnderConstrained, "{r2:?}");
+    let mr2 = r2.mate("m").unwrap();
+    assert_eq!(mr2.status, MateStatus::Satisfied);
+    assert!(mr2.at_limit.is_empty(), "should not clamp: {:?}", mr2.at_limit);
+    assert!((mr2.values[0].value + 182.0).abs() < 1e-4, "{:?}", mr2.values);
+}
+
+#[test]
+fn revolute_limit_clamps_to_nearest_stop_on_circle() {
+    // [0°, 190°] with part at -122.7°: 190° is 47.3° away on S¹, whereas 0° is 122.7° away.
+    let mut asm = ground_and_part(MateKind::Revolute, pose(-122.7, [0.0; 3]));
+    asm.mates[0].limits.push(Limit {
+        dof: Dof::Rz,
+        min: Some(0.0),
+        max: Some(190.0),
+    });
+    let r = solve(&asm);
+    assert_eq!(r.status, Status::UnderConstrained, "{r:?}");
+    assert!(r.max_residual < 1e-6, "residual {}", r.max_residual);
+    let mr = r.mate("m").unwrap();
+    assert_eq!(mr.status, MateStatus::Satisfied);
+    assert_eq!(mr.at_limit, vec![Dof::Rz]);
+    assert!((mr.values[0].value - 190.0).abs() < 1e-4, "{:?}", mr.values);
+}
