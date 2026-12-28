@@ -46,6 +46,13 @@ inline std::mutex &io_mutex() {
   return m;
 }
 
+// OCCT's fillet and chamfer builder (ChFi3d) is not reentrant across threads.
+// Shared between ops.cpp and platform_features.cpp.
+inline std::mutex &blend_mutex() {
+  static std::mutex m;
+  return m;
+}
+
 // Creates an XCAF document and closes it when done.
 struct XcafDoc {
   Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();

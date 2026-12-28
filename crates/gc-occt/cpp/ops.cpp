@@ -745,15 +745,8 @@ static bool repaired(BRepBuilderAPI_MakeShape &algo, const TopoDS_Shape &input, 
   return true;
 }
 
-// OCCT's fillet and chamfer builder (ChFi3d) is not reentrant: two worker
-// threads blending different shapes at once read each other's curve caches
-// and the process dies in BSplCLib_Cache::D0 or Geom_BSplineCurve::IsRational
-// (seen in production while an assembly loaded several filleted parts). One
-// blend at a time, process-wide; every other operation still runs in parallel.
-static std::mutex &blend_mutex() {
-  static std::mutex m;
-  return m;
-}
+// OCCT's fillet and chamfer builder (ChFi3d) is not reentrant: see
+// blend_mutex() in internal.h.
 
 OpOut op_fillet(const TopoDS_Shape &s, rust::Slice<const uint32_t> edges, double radius) {
   std::lock_guard<std::mutex> blend(blend_mutex());

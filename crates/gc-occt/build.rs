@@ -86,6 +86,7 @@ const SOURCES: &[&str] = &[
     "cpp/sweep_law.cpp",
     "cpp/check.cpp",
     "cpp/queries.cpp",
+    "cpp/platform_features.cpp",
 ];
 
 fn main() {

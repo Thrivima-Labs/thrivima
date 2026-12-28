@@ -172,4 +172,18 @@ describe("everyday tool list", () => {
       expect(r.tools, query).toEqual(expect.arrayContaining([expect.stringContaining("verify_geometry(")]));
     }
   });
+
+  it("search_tools discovers add_height_field_slab, add_full_round, and add_face_fillet", async () => {
+    const hf = await call(SEARCH_TOOL, { query: "height field slab terrain relief grid", include_schema: true });
+    expect(hf.ok).toBe(true);
+    expect(hf.tools).toEqual(expect.arrayContaining([expect.stringContaining("add_height_field_slab(")]));
+
+    const fr = await call(SEARCH_TOOL, { query: "full round fillet rib top tangent", include_schema: true });
+    expect(fr.ok).toBe(true);
+    expect(fr.tools).toEqual(expect.arrayContaining([expect.stringContaining("add_full_round(")]));
+
+    const ff = await call(SEARCH_TOOL, { query: "face fillet rolling ball across chamfer", include_schema: true });
+    expect(ff.ok).toBe(true);
+    expect(ff.tools).toEqual(expect.arrayContaining([expect.stringContaining("add_face_fillet(")]));
+  });
 });

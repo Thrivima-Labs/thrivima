@@ -45,6 +45,7 @@ mod merge;
 pub mod mesh_body; // generated mesh bodies (gc-gen candidates)
 pub mod output; // per-body output cache and content hashes (perf contract)
 mod pattern;
+mod platform; // height_field_slab, full_round, face_fillet, holed loft
 mod project;
 mod r6;
 mod recognize; // R7-D
@@ -1923,28 +1924,64 @@ impl Regen {
                 let mut names = propagate(&res, &[], &[], fid, "loft");
                 let mut shape = res.shape;
                 // A thin loft: the walls' inner loops lofted too and cut out, a hollow loft.
-                let inner = if thin {
-                    thin::inner_loops(&profiles)?
+                // A non-thin loft whose sections all share the same count of inner hole loops:
+                // loft each matched hole loop and cut them cleanly from the outer solid.
+                if thin {
+                    let inner = thin::inner_loops(&profiles)?;
+                    if !inner.is_empty() {
+                        let hole = loft(&inner)?;
+                        let hole_names: Vec<String> = (0..hole.shape.count(TopoKind::Face))
+                            .map(|i| format!("{fid}.thin.{i}"))
+                            .collect();
+                        let cut = occ(shape.boolean(
+                            BooleanOp::Cut,
+                            &[hole.shape],
+                            &BooleanOptions::default(),
+                        ))?;
+                        names = propagate(&cut, &[&names, &hole_names], &[], fid, "loft");
+                        shape = cut.shape;
+                    }
                 } else {
-                    Vec::new()
-                };
-                if !inner.is_empty() {
-                    let hole = loft(&inner)?;
-                    let hole_names: Vec<String> = (0..hole.shape.count(TopoKind::Face))
-                        .map(|i| format!("{fid}.thin.{i}"))
-                        .collect();
-                    let cut = occ(shape.boolean(
-                        BooleanOp::Cut,
-                        &[hole.shape],
-                        &BooleanOptions::default(),
-                    ))?;
-                    names = propagate(&cut, &[&names, &hole_names], &[], fid, "loft");
-                    shape = cut.shape;
+                    let (hole_chains, hole_warn) = platform::loft_hole_chains(&profiles)?;
+                    if let Some(msg) = hole_warn {
+                        note = Some(match note {
+                            Some(prev) => format!("{prev}; {msg}"),
+                            None => msg,
+                        });
+                    }
+                    if !hole_chains.is_empty() {
+                        let mut hole_solids = Vec::with_capacity(hole_chains.len());
+                        let mut hole_name_vecs: Vec<Vec<String>> =
+                            Vec::with_capacity(hole_chains.len());
+                        for (hi, chain) in hole_chains.iter().enumerate() {
+                            let hres = loft(chain)?;
+                            let hnames: Vec<String> = (0..hres.shape.count(TopoKind::Face))
+                                .map(|i| format!("{fid}.hole.{hi}.{i}"))
+                                .collect();
+                            hole_solids.push(hres.shape);
+                            hole_name_vecs.push(hnames);
+                        }
+                        let cut = occ(shape.boolean(
+                            BooleanOp::Cut,
+                            &hole_solids,
+                            &BooleanOptions::default(),
+                        ))?;
+                        let mut in_faces: Vec<&[String]> = Vec::with_capacity(1 + hole_name_vecs.len());
+                        in_faces.push(&names);
+                        for hn in &hole_name_vecs {
+                            in_faces.push(hn);
+                        }
+                        names = propagate(&cut, &in_faces, &[], fid, "loft");
+                        shape = cut.shape;
+                    }
                 }
                 self.apply_op(fid, p.choice("operation"), shape, names, &p.refs("merge_scope").to_vec())?;
                 Ok(note)
             }
             "fillet" | "chamfer" => self.edge_blend(fid, f, &p),
+            "height_field_slab" => self.height_field_slab(fid, &p),
+            "full_round" => self.full_round(fid, &p),
+            "face_fillet" => self.face_fillet(fid, &p),
             "shell" => {
                 let t = p.length("thickness").map_err(perr)?;
                 let t = if p.bool("outward") { -t } else { t };

@@ -50,6 +50,7 @@ pub mod pmi;
 pub mod thin;
 pub mod threads; // R8-B: modeled threads
 pub mod queries; // exact B-Rep queries
+pub mod platform_features; // height_field_slab, full_round_fillet, face_fillet
 
 pub use check::{CheckIssue, ShapeHealth};
 pub use curves::Curve3;

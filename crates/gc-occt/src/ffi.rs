@@ -1022,6 +1022,31 @@ pub(crate) mod bridge {
             b: &TopoDS_Shape,
         ) -> Result<ExactInterferenceOut>;
     }
+
+    // ---- platform solid features (platform_features.cpp, src/platform_features.rs)
+    unsafe extern "C++" {
+        include!("gc-occt/cpp/gc_occt.h");
+
+        fn make_height_field_slab(
+            width: f64,
+            depth: f64,
+            rows: u32,
+            cols: u32,
+            heights: &[f64],
+        ) -> Result<SharedPtr<TopoDS_Shape>>;
+        fn op_full_round_fillet(
+            s: &TopoDS_Shape,
+            side_a: u32,
+            middle: u32,
+            side_b: u32,
+        ) -> Result<OpOut>;
+        fn op_face_fillet(
+            s: &TopoDS_Shape,
+            face_a: u32,
+            face_b: u32,
+            radius: f64,
+        ) -> Result<OpOut>;
+    }
 }
 
 pub(crate) use bridge::*;

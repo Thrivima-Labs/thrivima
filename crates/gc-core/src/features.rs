@@ -883,6 +883,7 @@ pub fn catalog() -> Vec<FeatureDef> {
     .chain(catalog_r7_weld())
     .chain(catalog_r7_form()) // R7-E
     .chain(catalog_top_down())
+    .chain(catalog_platform())
     .collect()
 }
 
@@ -1836,6 +1837,53 @@ fn catalog_top_down() -> Vec<FeatureDef> {
         shortcut: None,
         params: vec![p("bodies", "Parts", refs(Select::Bodies, 1, None), empty_refs())],
     }]
+}
+
+/// Platform solid features: height-field slab, full-round fillet, face fillet.
+/// Detailed help lives in packages/ai-core/src/catalog.ts (gc_wasm size budget).
+fn catalog_platform() -> Vec<FeatureDef> {
+    vec![
+        FeatureDef {
+            kind: "height_field_slab",
+            label: "Height-field slab",
+            category: "Solid",
+            summary: "Build a solid slab with a smooth B-spline top from a 2D height grid.",
+            shortcut: None,
+            params: vec![
+                p("plane", "Plane", refs(Select::Plane, 0, Some(1)), ParamValue::Refs(vec!["plane:top".into()])),
+                p("width", "Width", ParamKind::Length, expr("50 mm")),
+                p("depth", "Depth", ParamKind::Length, expr("50 mm")),
+                p("heights", "Heights", ParamKind::Text, ParamValue::Text("[[10,12,10],[12,18,12],[10,12,10]]".into())),
+                p("operation", "Operation", opts(BODY_OPS), choice("new")),
+                p("merge_scope", "Merge with", refs(Select::Bodies, 0, None), empty_refs())
+                    .when("operation", &["add", "remove", "intersect"]),
+            ],
+        },
+        FeatureDef {
+            kind: "full_round",
+            label: "Full-round fillet",
+            category: "Solid",
+            summary: "Replace a middle face with a full-round fillet tangent to both side faces.",
+            shortcut: None,
+            params: vec![
+                p("side_a", "Side face A", refs(Select::Faces, 1, Some(1)), empty_refs()),
+                p("middle", "Middle face", refs(Select::Faces, 1, Some(1)), empty_refs()),
+                p("side_b", "Side face B", refs(Select::Faces, 1, Some(1)), empty_refs()),
+            ],
+        },
+        FeatureDef {
+            kind: "face_fillet",
+            label: "Face fillet",
+            category: "Solid",
+            summary: "Roll a constant-radius fillet between two faces, adjacent or bridged.",
+            shortcut: None,
+            params: vec![
+                p("face_a", "Face A", refs(Select::Faces, 1, Some(1)), empty_refs()),
+                p("face_b", "Face B", refs(Select::Faces, 1, Some(1)), empty_refs()),
+                p("radius", "Radius", ParamKind::Length, expr("3 mm")),
+            ],
+        },
+    ]
 }
 
 /// R7-G: the parameters a canvas and a decal share. `x`, `y` and `rotation`

@@ -287,5 +287,10 @@ double query_section_area(const TopoDS_Shape &s, const P3 &origin, const P3 &nor
 rust::Vec<BoundaryNormalOut> query_boundary_normals(const TopoDS_Shape &s,
                                                     rust::Slice<const P3> points, double tol);
 ExactInterferenceOut query_exact_interference(const TopoDS_Shape &a, const TopoDS_Shape &b);
+// ---- platform solid features (platform_features.cpp)
+SharedShape make_height_field_slab(double width, double depth, uint32_t rows, uint32_t cols,
+                                   rust::Slice<const double> heights);
+OpOut op_full_round_fillet(const TopoDS_Shape &s, uint32_t side_a, uint32_t middle, uint32_t side_b);
+OpOut op_face_fillet(const TopoDS_Shape &s, uint32_t face_a, uint32_t face_b, double radius);
 
 } // namespace gc_occt

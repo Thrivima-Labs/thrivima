@@ -29,7 +29,19 @@ describe("catalog → tools", () => {
       for (const p of d.params) if (p.kind.type === "refs" && p.kind.min > 0) sample[p.key] = Array(p.kind.min).fill("feature:x");
       expect(validate(s, sample), d.kind).toEqual([]);
     }
-    expect(generated.map((d) => featureToolName(d.kind))).toEqual(expect.arrayContaining(["add_extrude", "add_linear_pattern", "add_circular_pattern", "add_mirror", "add_hole", "add_fillet"]));
+    expect(generated.map((d) => featureToolName(d.kind))).toEqual(
+      expect.arrayContaining([
+        "add_extrude",
+        "add_linear_pattern",
+        "add_circular_pattern",
+        "add_mirror",
+        "add_hole",
+        "add_fillet",
+        "add_height_field_slab",
+        "add_full_round",
+        "add_face_fillet",
+      ]),
+    );
   });
 
   it("describes units, allowed values and references", () => {
