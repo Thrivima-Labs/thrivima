@@ -38,15 +38,23 @@ pub const ALLOWED_FEATURES: &[&str] = &[
     "loft",
     "fillet",
     "chamfer",
+    "full_round",
+    "face_fillet",
+    "height_field_slab",
     "shell",
     "offset",
     "draft",
     "thicken",
     "delete_face",
     "offset_face",
+    "move_face",
     "remove_parts",
     "canvas",
     "sheet_metal",
+    "ellipsoid",
+    "transition_loft",
+    "minkowski_sum",
+    "motion_sweep",
     "unify",
     "unify_same_domain",
 ];
@@ -222,12 +230,6 @@ pub fn is_studio_eligible(
     configuration: Option<&str>,
     sources: &Sources,
 ) -> Result<(), String> {
-    if rollback.is_some() {
-        return Err("rollback requested".to_string());
-    }
-    if configuration.is_some() {
-        return Err("configuration override requested".to_string());
-    }
     if !sources.is_empty() {
         return Err("external derived sources present".to_string());
     }
@@ -237,12 +239,18 @@ pub fn is_studio_eligible(
     let TabKind::PartStudio(ps) = &tab.kind else {
         return Err("tab is not a PartStudio".to_string());
     };
-    for feat in ps.features.values() {
-        if feat.suppressed {
-            continue;
+    if let Some(c) = configuration {
+        if !ps.configurations.contains_key(c) {
+            return Err(format!("configuration `{c}` does not exist"));
         }
-        if !ALLOWED_FEATURES.contains(&feat.kind.as_str()) {
+    }
+    let ps_eff = ps.configured(configuration);
+    for feat in ps_eff.ordered_features() {
+        if !feat.suppressed && !ALLOWED_FEATURES.contains(&feat.kind.as_str()) {
             return Err(format!("unsupported active feature `{}`", feat.kind));
+        }
+        if rollback == Some(feat.id.as_str()) {
+            break;
         }
     }
     Ok(())
@@ -305,21 +313,21 @@ async fn try_regenerate_with(
         );
         return None;
     }
-    let tab = doc.tabs.get(tab_id)?;
-    let studio_json = match serde_json::to_value(&tab.kind) {
+    let studio_json = match crate::shadow::prepare_studio_json(doc, tab_id, rollback, configuration)
+    {
         Ok(v) => v,
         Err(e) => {
             tracing::debug!(
                 doc_id = %doc.id,
                 tab_id = %tab_id,
                 error = %e,
-                "occt-rs canary failed to serialize studio; falling back to OCCT"
+                "occt-rs canary failed to prepare studio; falling back to OCCT"
             );
             return None;
         }
     };
 
-    let solved_sketches = crate::shadow::solve_studio_sketches(doc, tab_id);
+    let solved_sketches = crate::shadow::solve_studio_sketches_for(doc, tab_id, configuration);
 
     counters.attempts.fetch_add(1, Ordering::Relaxed);
     let url = format!("{}/worker/rebuild", cfg.base_url.trim_end_matches('/'));
@@ -487,7 +495,7 @@ async fn try_export_with(
 ) -> Option<(Vec<u8>, &'static str, &'static str)> {
     use base64::Engine as _;
 
-    if body_id.is_some() || thread_geometry {
+    if thread_geometry {
         return None;
     }
     let fmt_lc = format.to_ascii_lowercase();
@@ -503,7 +511,7 @@ async fn try_export_with(
         return None;
     }
     let tab = doc.tabs.get(tab_id)?;
-    let studio_json = serde_json::to_value(&tab.kind).ok()?;
+    let studio_json = crate::shadow::prepare_studio_json(doc, tab_id, None, None).ok()?;
     let solved_sketches = crate::shadow::solve_studio_sketches(doc, tab_id);
 
     let (lin_defl, ang_defl) = if quality == Some("fine") {
@@ -515,7 +523,7 @@ async fn try_export_with(
     counters.attempts.fetch_add(1, Ordering::Relaxed);
     let url = format!("{}/worker/export", cfg.base_url.trim_end_matches('/'));
     let timeout = Duration::from_millis(cfg.timeout_ms.max(1));
-    let payload = json!({
+    let mut payload = json!({
         "studio": studio_json,
         "solved_sketches": solved_sketches,
         "format": worker_fmt,
@@ -523,6 +531,9 @@ async fn try_export_with(
         "linear_deflection": lin_defl,
         "angular_deflection": ang_defl,
     });
+    if let Some(bid) = body_id.filter(|s| !s.is_empty()) {
+        payload["body_id"] = json!(bid);
+    }
     let started = Instant::now();
 
     let req_fut = async {
@@ -689,9 +700,34 @@ mod tests {
         );
         assert!(is_studio_eligible(&doc, "t1", None, None, &sources).is_ok());
 
-        // Rejects rollback and configuration overrides
-        assert!(is_studio_eligible(&doc, "t1", Some("f3"), None, &sources).is_err());
+        // Allows rollback (including rolling back before an unsupported feature) and known configurations
+        assert!(is_studio_eligible(&doc, "t1", Some("f3"), None, &sources).is_ok());
+        // Unknown configuration falls back cleanly to OCCT
         assert!(is_studio_eligible(&doc, "t1", None, Some("M5"), &sources).is_err());
+
+        // Eligible when an unsupported feature lies strictly after the rollback bar
+        let doc_with_late_import = make_doc_with_features(
+            "doc-rb",
+            vec![
+                make_feature("f1", "a", "sketch", false),
+                make_feature("f2", "b", "extrude", false),
+                make_feature("f3", "c", "import", false),
+            ],
+        );
+        assert!(is_studio_eligible(&doc_with_late_import, "t1", Some("f2"), None, &sources).is_ok());
+        assert!(is_studio_eligible(&doc_with_late_import, "t1", None, None, &sources).is_err());
+
+        // New mainstream features are allowed
+        let doc_mainstream = make_doc_with_features(
+            "doc-ms",
+            vec![
+                make_feature("f1", "a", "height_field_slab", false),
+                make_feature("f2", "b", "full_round", false),
+                make_feature("f3", "c", "face_fillet", false),
+                make_feature("f4", "d", "move_face", false),
+            ],
+        );
+        assert!(is_studio_eligible(&doc_mainstream, "t1", None, None, &sources).is_ok());
 
         // Rejects non-empty external derived sources
         let mut non_empty_sources = Sources::new();
@@ -1073,19 +1109,92 @@ mod tests {
         assert_eq!(ext, "stl");
         assert_eq!(stl_bytes, b"STL_BINARY_PAYLOAD");
 
-        // Filtered single-body or thread_geometry bypasses to OCCT
-        assert!(try_export_with(
+        // Single-body export is routed with body_id; thread_geometry still bypasses to OCCT
+        let (single_step, mime, ext) = try_export_with(
             &cfg, client, &counters, &doc, "t1", "step", Some("b1"), None, false, &sources,
             Some("hello@example.com"),
         )
         .await
-        .is_none());
+        .expect("single-body STEP export should succeed");
+        assert_eq!(mime, "model/step");
+        assert_eq!(ext, "step");
+        assert!(std::str::from_utf8(&single_step)
+            .unwrap()
+            .starts_with("ISO-10303-21;"));
+
         assert!(try_export_with(
             &cfg, client, &counters, &doc, "t1", "step", None, None, true, &sources,
             Some("hello@example.com"),
         )
         .await
         .is_none());
-        assert_eq!(counters.served.load(Ordering::Relaxed), 2);
+        assert_eq!(counters.served.load(Ordering::Relaxed), 3);
+    }
+
+    #[tokio::test]
+    async fn prepares_doc_variables_configuration_and_rollback_for_worker() {
+        let mut doc = make_doc_with_features(
+            "doc-vars",
+            vec![
+                make_feature("f1", "a", "sketch", false),
+                make_feature("f2", "b", "extrude", false),
+                make_feature("f3", "c", "fillet", false),
+            ],
+        );
+        doc.variables.insert("plate".to_string(), "12 mm".to_string());
+        doc.variables.insert("override_me".to_string(), "1 mm".to_string());
+        if let Some(TabKind::PartStudio(ps)) = doc.tabs.get_mut("t1").map(|t| &mut t.kind) {
+            ps.variables.insert("override_me".to_string(), "5 mm".to_string());
+            let mut cfg_m5 = BTreeMap::new();
+            cfg_m5.insert("override_me".to_string(), "9 mm".to_string());
+            ps.configurations.insert("M5".to_string(), cfg_m5);
+        }
+
+        let sources = Sources::new();
+        assert!(is_studio_eligible(&doc, "t1", Some("f2"), Some("M5"), &sources).is_ok());
+
+        let app = Router::new().route(
+            "/worker/rebuild",
+            post(|Json(req): Json<Value>| async move {
+                assert_eq!(req["studio"]["variables"]["plate"], "12 mm");
+                assert_eq!(req["studio"]["variables"]["override_me"], "9 mm");
+                let feats = req["studio"]["features"].as_object().unwrap();
+                assert!(feats.contains_key("f1"));
+                assert!(feats.contains_key("f2"));
+                assert!(!feats.contains_key("f3"), "f3 should be excluded by rollback=f2");
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "eligible": true,
+                        "result": { "bodies": [], "features": {}, "timings": { "kernel": "occt-rs" } }
+                    })),
+                )
+            }),
+        );
+        let url = spawn_mock_worker(app).await;
+        let cfg = CanaryConfig {
+            base_url: url,
+            percent: 100,
+            docs: vec![],
+            users: vec![],
+            timeout_ms: 1000,
+        };
+        let counters = CanaryCounters::new();
+        let client = http_client().expect("reqwest client");
+        let res = try_regenerate_with(
+            &cfg,
+            client,
+            &counters,
+            &doc,
+            "t1",
+            Some("f2"),
+            Some("M5"),
+            &sources,
+            "standard",
+            None,
+        )
+        .await;
+        assert!(res.is_some());
+        assert_eq!(counters.served.load(Ordering::Relaxed), 1);
     }
 }

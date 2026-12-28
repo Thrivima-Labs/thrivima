@@ -57,14 +57,24 @@ pub fn enabled() -> bool {
 /// fails to evaluate is omitted so the remote worker falls back cleanly to raw
 /// JSON parsing.
 pub fn solve_studio_sketches(doc: &Document, tab_id: &str) -> Value {
+    solve_studio_sketches_for(doc, tab_id, None)
+}
+
+/// Configuration-aware variant of [`solve_studio_sketches`].
+pub fn solve_studio_sketches_for(
+    doc: &Document,
+    tab_id: &str,
+    configuration: Option<&str>,
+) -> Value {
     let Some(tab) = doc.tabs.get(tab_id) else {
         return Value::Object(serde_json::Map::new());
     };
-    let TabKind::PartStudio(ps) = &tab.kind else {
+    let TabKind::PartStudio(raw_ps) = &tab.kind else {
         return Value::Object(serde_json::Map::new());
     };
+    let ps = raw_ps.configured(configuration);
 
-    let vars = Variables::evaluate_scoped(&doc.variables, &ps.variables_for(None));
+    let vars = Variables::evaluate_scoped(&doc.variables, &raw_ps.variables_for(configuration));
     let mut solved = serde_json::Map::new();
 
     for feat in ps.ordered_features() {
@@ -144,6 +154,46 @@ pub fn solve_studio_sketches(doc: &Document, tab_id: &str) -> Value {
     Value::Object(solved)
 }
 
+/// Serialize a `PartStudio` for the out-of-process `occt-shadow` worker with:
+/// - Document-level variables merged beneath PartStudio/configuration variables
+/// - Active `configuration` overrides (variable + `@feature.param` / suppression) applied
+/// - Optional `rollback` truncation (keeping only features up to and including `rollback`)
+pub fn prepare_studio_json(
+    doc: &Document,
+    tab_id: &str,
+    rollback: Option<&str>,
+    configuration: Option<&str>,
+) -> Result<Value, String> {
+    let Some(tab) = doc.tabs.get(tab_id) else {
+        return Err(format!("tab `{tab_id}` not found"));
+    };
+    let TabKind::PartStudio(ps) = &tab.kind else {
+        return Err("tab is not a PartStudio".to_string());
+    };
+    if let Some(c) = configuration {
+        if !ps.configurations.contains_key(c) {
+            return Err(format!("configuration `{c}` does not exist"));
+        }
+    }
+    let mut ps_eff = ps.configured(configuration).into_owned();
+    let mut merged_vars = doc.variables.clone();
+    for (k, v) in ps.variables_for(configuration) {
+        merged_vars.insert(k, v);
+    }
+    ps_eff.variables = merged_vars;
+    if let Some(rb) = rollback {
+        let mut keep = std::collections::HashSet::new();
+        for f in ps_eff.ordered_features() {
+            keep.insert(f.id.clone());
+            if f.id == rb {
+                break;
+            }
+        }
+        ps_eff.features.retain(|id, _| keep.contains(id));
+    }
+    serde_json::to_value(TabKind::PartStudio(ps_eff)).map_err(|e| e.to_string())
+}
+
 /// Enqueue a completed PartStudio regeneration for asynchronous shadow comparison.
 /// Never blocks and never fails the caller.
 pub fn submit_regen(doc: &Document, tab_id: &str, result: &Value) {
@@ -156,7 +206,7 @@ pub fn submit_regen(doc: &Document, tab_id: &str, result: &Value) {
     if !matches!(tab.kind, TabKind::PartStudio(_)) {
         return;
     }
-    let Ok(studio_json) = serde_json::to_value(&tab.kind) else {
+    let Ok(studio_json) = prepare_studio_json(doc, tab_id, None, None) else {
         return;
     };
     let solved_sketches = solve_studio_sketches(doc, tab_id);

@@ -547,6 +547,7 @@ async fn health(axum::extract::State(st): axum::extract::State<AppState>) -> Jso
         // Regenerations run at once (GC_GEOMETRY_JOBS): the web app sizes its background
         // queue from it before the first document opens.
         "geometry_workers": crate::geometry::geometry_jobs(),
+        "kernel_router": crate::canary::stats(),
     }) {
         Value::Object(m) => m,
         _ => unreachable!(),
