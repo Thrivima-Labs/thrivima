@@ -114,7 +114,9 @@ export function holeTools(host: HoleToolsHost): ToolDef[] {
         const warnings = Object.entries(rg.features ?? {})
           .filter(([id, s]) => names[id]?.kind === "hole" && s.status !== "ok" && s.message)
           .map(([id, s]) => ({ feature: id, feature_name: names[id]?.name ?? id, status: s.status, message: s.message }));
-        return { ok: true, tab: tab.id, holes, threads, ...(warnings.length ? { warnings } : {}) };
+        // Plain round cuts carry no callout of their own: say where they do show, so a caller does not stop here.
+        const note = holes.length ? undefined : "Only holes made with the Hole feature are listed here. Plain round cuts (an extrude cut, sheet metal, an imported part) still get callouts and rows in a drawing: add_hole_table and auto_dimension find them in the view; find_faces lists their cylindrical faces.";
+        return { ok: true, tab: tab.id, holes, threads, ...(warnings.length ? { warnings } : {}), ...(note ? { note } : {}) };
       },
     },
   ];

@@ -51,7 +51,7 @@ export interface Sheet {
   projection?: "first_angle" | "third_angle"; title_block?: TitleBlock; views: View[]; annotations: Annotation[];
   revision_table?: RevisionRow[];
 }
-export interface Settings { standard?: "iso" | "ansi"; units?: "mm" | "in"; default_precision?: number; font_height?: number; decimal_separator?: "point" | "comma" }
+export interface Settings { standard?: "iso" | "ansi"; units?: "mm" | "in"; default_precision?: number; font_height?: number; decimal_separator?: "point" | "comma"; trailing_zeros?: boolean }
 export interface Drawing extends Settings { sheets: Sheet[] }
 export interface ViewFace {
   id: string;

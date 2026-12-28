@@ -1235,13 +1235,21 @@ impl OcctViews<'_> {
             let Ok(frame) = gc_drawing::view_frame(sheet, &v.id, Some(geoms)) else {
                 continue;
             };
+            let is_assembly = matches!(
+                self.doc.tabs.get(&src.tab).map(|t| &t.kind),
+                Some(TabKind::Assembly(_))
+            );
+            // Before borrowing the regenerations: model() may regenerate.
+            let model = (!is_assembly).then(|| self.model(src, None).ok()).flatten();
             let regens = self.regens.borrow();
             let Some(rg) = regens.get(&(src.tab.clone(), src.configuration.clone())) else {
                 continue;
             };
             let mut groups: Vec<serde_json::Value> = Vec::new();
             let mut index: HashMap<String, usize> = HashMap::new();
-            for h in &rg.holes {
+            // A flat pattern is the sheet laid flat: the Hole features' axes are of the folded part.
+            let feature_holes: &[regen::HoleInfo] = if src.flat { &[] } else { &rg.holes };
+            for h in feature_holes {
                 if dot(h.axis, frame.dir).abs() < 0.999 {
                     continue;
                 }
@@ -1275,12 +1283,194 @@ impl OcctViews<'_> {
                     }
                 }
             }
+            if let Some(m) = &model {
+                let taken: Vec<[f64; 2]> = groups
+                    .iter()
+                    .flat_map(|gr| gr["centers"].as_array().cloned().unwrap_or_default())
+                    .filter_map(|c| Some([c[0].as_f64()?, c[1].as_f64()?]))
+                    .collect();
+                groups.extend(round_holes(m, &frame, g, &taken));
+            }
             if !groups.is_empty() {
                 out.insert(v.id.clone(), groups.into());
             }
         }
         out
     }
+}
+
+/// A round bore seen end-on: its centre in the view, radius, extent along
+/// the view direction and the circle edge a leader points at.
+struct RoundBore {
+    centre: [f64; 2],
+    r: f64,
+    range: (f64, f64),
+    edge: String,
+}
+
+/// Round holes a view looks down that no Hole feature made (a cut, a
+/// sheet-metal or flat-pattern hole, an imported part): a cylindrical face
+/// along the view, drawn as a whole ring, with empty space just inside its
+/// radius and material just outside (a boss is the other way round; the
+/// face's orientation flag cannot tell, as a cylinder's own axis may be
+/// left-handed). One group per diameter, so a hole table gives each size a letter.
+fn round_holes(
+    m: &Model,
+    frame: &ViewFrame,
+    g: &ViewGeometry,
+    taken: &[[f64; 2]],
+) -> Vec<serde_json::Value> {
+    use gc_core::standards::hole::{callout_lines, CalloutStyle, HoleSpec};
+    let Ok(faces) = m.shape.faces() else {
+        return Vec::new();
+    };
+    let whole = gc_drawing::autodim::whole_circles(g);
+    let span = |lo: V3, hi: V3| {
+        let ds: Vec<f64> = (0..8)
+            .map(|i| {
+                let p = [
+                    if i & 1 == 0 { lo[0] } else { hi[0] },
+                    if i & 2 == 0 { lo[1] } else { hi[1] },
+                    if i & 4 == 0 { lo[2] } else { hi[2] },
+                ];
+                dot(p, frame.dir)
+            })
+            .collect();
+        let min = ds.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = ds.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        (min, max)
+    };
+    let (part_lo, part_hi) = span(m.bbox.0, m.bbox.1);
+    // Any direction across the view direction: a whole ring is a full turn, so every angle is on the face.
+    let across = {
+        let t = if frame.dir[0].abs() < 0.9 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        let u = cross(frame.dir, t);
+        mul(u, 1.0 / dot(u, u).sqrt())
+    };
+    let mut cands: Vec<(RoundBore, [V3; 2])> = Vec::new();
+    for f in faces {
+        if f.surface != gc_occt::SurfaceType::Cylinder {
+            continue;
+        }
+        let (Some(ax), Some(r)) = (f.axis, f.radius) else {
+            continue;
+        };
+        if dot(ax.dir, frame.dir).abs() < 0.999 {
+            continue;
+        }
+        let c = frame.project(ax.origin, g.origin);
+        if taken
+            .iter()
+            .any(|t| (t[0] - c[0]).hypot(t[1] - c[1]) < 1e-3)
+        {
+            continue;
+        }
+        let ring = g.circles.iter().enumerate().find(|(i, (_, cc, cr))| {
+            (cc[0] - c[0]).hypot(cc[1] - c[1]) < 1e-3
+                && (cr - r).abs() < 1e-3
+                && whole.get(*i).copied().unwrap_or(true)
+        });
+        let Some((_, (edge, _, _))) = ring else {
+            continue;
+        };
+        let range = span(f.bbox.min, f.bbox.max);
+        let mid = add(
+            ax.origin,
+            mul(
+                frame.dir,
+                (range.0 + range.1) / 2.0 - dot(ax.origin, frame.dir),
+            ),
+        );
+        let eps = (r * 0.05).min(0.01);
+        let bore = RoundBore {
+            centre: c,
+            r,
+            range,
+            edge: edge.clone(),
+        };
+        cands.push((
+            bore,
+            [
+                add(mid, mul(across, r - eps)),
+                add(mid, mul(across, r + eps)),
+            ],
+        ));
+    }
+    if cands.is_empty() {
+        return Vec::new();
+    }
+    let probes: Vec<V3> = cands.iter().flat_map(|c| c.1).collect();
+    let Ok(cls) = m.shape.classify_points(&probes) else {
+        return Vec::new();
+    };
+    // One bore per centre: split halves and coaxial steps merge.
+    let mut found: Vec<RoundBore> = Vec::new();
+    for (k, (b, _)) in cands.into_iter().enumerate() {
+        // Empty just inside the radius, material just outside: a hole, not a boss.
+        if !(cls[2 * k] < 0 && cls[2 * k + 1] > 0) {
+            continue;
+        }
+        let near = |e: &&mut RoundBore| {
+            (e.centre[0] - b.centre[0]).hypot(e.centre[1] - b.centre[1]) < 1e-3
+        };
+        match found.iter_mut().find(near) {
+            Some(e) if (e.r - b.r).abs() < 1e-6 => {
+                e.range = (e.range.0.min(b.range.0), e.range.1.max(b.range.1));
+            }
+            // The smallest coaxial cylinder is the drill; a larger one is a counterbore.
+            Some(e) if b.r < e.r => *e = b,
+            Some(_) => {}
+            None => found.push(b),
+        }
+    }
+    let mut groups: Vec<serde_json::Value> = Vec::new();
+    for RoundBore {
+        centre: c,
+        r,
+        range: (lo, hi),
+        edge,
+    } in found
+    {
+        let d = (2.0 * r * 1000.0).round() / 1000.0;
+        // Through when the bore runs the part's whole depth along the view; otherwise only the
+        // diameter is said (the depth on a stepped part would read as a blind hole).
+        let through = lo <= part_lo + 1e-3 && hi >= part_hi - 1e-3;
+        let key = format!("round:{d}");
+        if let Some(gr) = groups.iter_mut().find(|gr| gr["feature"] == key.as_str()) {
+            let n = gr["count"].as_u64().unwrap_or(1) + 1;
+            gr["count"] = n.into();
+            if let Some(cs) = gr["centers"].as_array_mut() {
+                cs.push(serde_json::json!(c));
+            }
+            continue;
+        }
+        let spec = HoleSpec {
+            kind: "simple".into(),
+            fit: "normal".into(),
+            diameter: Some(d),
+            through,
+            ..Default::default()
+        };
+        let lines = callout_lines(&spec, 1, CalloutStyle::Iso);
+        groups.push(serde_json::json!({
+            "feature": key, "callout": lines.join(" · "), "spec": spec, "lines": lines,
+            "count": 1, "edge": edge, "center": c, "centers": [c], "from_geometry": true,
+        }));
+    }
+    // Counts are per diameter: repeat each group's callout with its count.
+    for gr in &mut groups {
+        let n = gr["count"].as_u64().unwrap_or(1) as u32;
+        if let Ok(spec) = serde_json::from_value::<HoleSpec>(gr["spec"].clone()) {
+            let lines = callout_lines(&spec, n, CalloutStyle::Iso);
+            gr["callout"] = lines.join(" · ").into();
+            gr["lines"] = lines.into();
+        }
+    }
+    groups
 }
 
 impl OcctViews<'_> {

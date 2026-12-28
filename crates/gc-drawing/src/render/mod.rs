@@ -373,6 +373,9 @@ pub fn render_sheet(
         cropped_out: pre.cropped_out,
     };
     let mut dl = DisplayList::default();
+    for v in &sheet.views {
+        dl.group(&shade_group(&v.id), |dl| draw_shade(dl, &ctx, v));
+    }
     dl.group("frame", |dl| {
         frame::draw_border(dl, sheet, drawing.standard);
         frame::draw_title_block(dl, &ctx, idx, drawing.sheets.len());
@@ -587,6 +590,37 @@ fn draw_bend_tag(dl: &mut DisplayList, a: P2, b: P2, h: f64, label: String) {
     text(dl, pos, bh, 0.0, Anchor::MiddleCenter, label);
 }
 
+/// Group id of a view's shaded picture (drawn under all line work).
+pub fn shade_group(view: &str) -> String {
+    format!("shade:{view}")
+}
+
+/// A shaded view's picture. Drawn for every view before any view's lines: the
+/// picture is opaque (PDF takes RGB without alpha), so drawn in view order a
+/// shaded view would hide the lines of a view next to it.
+fn draw_shade(dl: &mut DisplayList, ctx: &Ctx, v: &View) {
+    let Some(g) = ctx.geoms.get(&v.id) else {
+        return;
+    };
+    let show_shade = v.shaded || detail_parent_shaded(ctx.sheet, v);
+    if let (true, Some(img), true) = (show_shade, &g.shade, v.breaks.is_empty()) {
+        let (a, b) = (v.to_sheet(img.min), v.to_sheet(img.max));
+        let mut clip: Vec<geom::ImageClip> = g.shade_clips.iter().map(|c| map_clip(v, c)).collect();
+        if clip.is_empty() {
+            if let ViewKind::Detail { radius, rect, .. } = &v.kind {
+                let reg = detail_region([0.0, 0.0], *radius, *rect);
+                clip.push(map_clip(v, &geom::ImageClip::from_region(&reg)));
+            }
+        }
+        dl.push(Item::Image {
+            min: [a[0].min(b[0]), a[1].min(b[1])],
+            max: [a[0].max(b[0]), a[1].max(b[1])],
+            png: img.png.clone(),
+            clip,
+        });
+    }
+}
+
 fn draw_view(dl: &mut DisplayList, ctx: &Ctx, v: &View) {
     let s = v.effective_scale();
     let mut bottom = v.position;
@@ -614,26 +648,8 @@ fn draw_view(dl: &mut DisplayList, ctx: &Ctx, v: &View) {
                 }
             }
             let multi_body = g.hatch.len() > 1;
-            // The picture goes first: everything else (including section hatch
-            // lines and visible outlines) is drawn cleanly over it.
-            let show_shade = v.shaded || detail_parent_shaded(ctx.sheet, v);
-            if let (true, Some(img), true) = (show_shade, &g.shade, v.breaks.is_empty()) {
-                let (a, b) = (v.to_sheet(img.min), v.to_sheet(img.max));
-                let mut clip: Vec<geom::ImageClip> =
-                    g.shade_clips.iter().map(|c| map_clip(v, c)).collect();
-                if clip.is_empty() {
-                    if let ViewKind::Detail { radius, rect, .. } = &v.kind {
-                        let reg = detail_region([0.0, 0.0], *radius, *rect);
-                        clip.push(map_clip(v, &geom::ImageClip::from_region(&reg)));
-                    }
-                }
-                dl.push(Item::Image {
-                    min: [a[0].min(b[0]), a[1].min(b[1])],
-                    max: [a[0].max(b[0]), a[1].max(b[1])],
-                    png: img.png.clone(),
-                    clip,
-                });
-            }
+            // The picture was drawn before every view (draw_shade): this view's hatch and
+            // outlines, and its neighbours' lines, all go cleanly over it.
             for (i, region) in g.hatch.iter().enumerate() {
                 let loops: Vec<Polyline> = region
                     .iter()
@@ -1280,13 +1296,25 @@ mod tests {
         ]);
         let dl = render_sheet(&d, "s1", &geoms, &PropertyMap::new()).unwrap();
 
-        // Shaded section: Image drawn UNDER hatch and outlines.
+        // Shaded section: Image drawn UNDER hatch and outlines (pictures come before every view's lines).
         let sec_g = dl.groups.iter().find(|g| g.id == "secA").unwrap();
         let sec_items = &dl.items[sec_g.start..sec_g.end];
-        let img_idx = sec_items
+        assert!(!sec_items.iter().any(|i| matches!(i, Item::Image { .. })));
+        let shade_g = dl
+            .groups
+            .iter()
+            .find(|g| g.id == shade_group("secA"))
+            .unwrap();
+        assert!(
+            shade_g.end <= sec_g.start,
+            "picture before the section's lines"
+        );
+        let img_idx = dl.items[shade_g.start..shade_g.end]
             .iter()
             .position(|i| matches!(i, Item::Image { clip, .. } if clip.is_empty()))
             .expect("shaded image on section");
+        assert_eq!(img_idx, 0);
+        let img_idx = shade_g.start as isize - sec_g.start as isize;
         let hatch_idx = sec_items
             .iter()
             .position(|i| {
@@ -1311,10 +1339,14 @@ mod tests {
                 )
             })
             .expect("visible outline on section");
-        assert!(img_idx < hatch_idx && hatch_idx < vis_idx);
+        assert!(img_idx < hatch_idx as isize && hatch_idx < vis_idx);
 
         // Circular detail: clipped Image under hatch/lines with tight circle bbox.
-        let det_g = dl.groups.iter().find(|g| g.id == "detB").unwrap();
+        let det_g = dl
+            .groups
+            .iter()
+            .find(|g| g.id == shade_group("detB"))
+            .unwrap();
         let det_items = &dl.items[det_g.start..det_g.end];
         let det_img = det_items
             .iter()
@@ -1337,7 +1369,11 @@ mod tests {
         assert!((bb[0][0] - 284.0).abs() < 1e-6 && (bb[1][0] - 316.0).abs() < 1e-6);
 
         // Rectangular detail: clipped by polygon.
-        let rect_g = dl.groups.iter().find(|g| g.id == "detC").unwrap();
+        let rect_g = dl
+            .groups
+            .iter()
+            .find(|g| g.id == shade_group("detC"))
+            .unwrap();
         let rect_img = dl.items[rect_g.start..rect_g.end]
             .iter()
             .find(|i| matches!(i, Item::Image { .. }))

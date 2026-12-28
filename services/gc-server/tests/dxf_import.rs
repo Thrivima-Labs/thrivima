@@ -166,7 +166,10 @@ async fn dxf_import_report_plan_apply_and_refusals() {
         .collect();
     assert_eq!(names, ["Panel A · HOLES"]);
     let r = a
-        .ok_post(&url, json!({ "tab": tab, "layers": "single", "only_layers": ["OUTLINE"] }))
+        .ok_post(
+            &url,
+            json!({ "tab": tab, "layers": "single", "only_layers": ["OUTLINE"] }),
+        )
         .await;
     assert_eq!(r["plan"]["sketches"].as_array().unwrap().len(), 1);
     let (st, e) = a.post(&url, json!({ "only_layers": ["NOTES"] })).await;

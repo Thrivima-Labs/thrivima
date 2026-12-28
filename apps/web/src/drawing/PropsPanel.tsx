@@ -669,6 +669,10 @@ export function SheetProps({ sheet, settings, readOnly, props, source, onChange,
         <NumberInput size={28} integer min={0} max={6} value={settings.default_precision ?? 2} disabled={readOnly} onChange={() => {}}
           onCommit={(_t, v) => v != null && onSettings({ default_precision: v })} />
       </Field>
+      {(settings.units ?? "mm") === "mm" && (
+        <Checkbox label="Keep trailing zeros" description="5.50, not 5.5 (ISO and ASME drop them in millimetres)" checked={!!settings.trailing_zeros} disabled={readOnly}
+          onCheckedChange={(c) => onSettings({ trailing_zeros: c || undefined })} />
+      )}
       <h4>{phrase("Title block")}</h4>
       {TITLE_FIELDS.map(([k, label]) => (
         <Field key={k} label={label}>

@@ -104,7 +104,9 @@ pub async fn dxf(
             )));
         }
         if only.is_empty() {
-            return Err(ApiError::bad("only_layers is empty: name at least one layer"));
+            return Err(ApiError::bad(
+                "only_layers is empty: name at least one layer",
+            ));
         }
     }
     let mut v = serde_json::to_value(&imp).map_err(ApiError::internal)?;

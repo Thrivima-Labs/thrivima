@@ -9,6 +9,8 @@ pub struct NumFmt {
     pub units: Units,
     pub standard: Standard,
     pub separator: DecimalSeparator,
+    /// Keep millimetre trailing zeros to the precision (the drawing's choice).
+    pub trailing_zeros: bool,
 }
 
 impl NumFmt {
@@ -18,6 +20,7 @@ impl NumFmt {
             units: d.units,
             standard: d.standard,
             separator: d.decimal_separator,
+            trailing_zeros: d.trailing_zeros,
         }
     }
 
@@ -33,7 +36,7 @@ impl NumFmt {
 /// Formats a value already in drawing units.
 ///
 /// Millimetres (ISO 129-1, ASME Y14.5 metric): no trailing zeros, leading
-/// zero kept. Inches: trailing zeros kept to the precision; ASME also drops
+/// zero kept (unless the drawing asks for trailing zeros). Inches: trailing zeros kept to the precision; ASME also drops
 /// the leading zero (".500").
 pub fn fmt_value(v: f64, f: &NumFmt) -> String {
     let p = f.precision.min(8) as usize;
@@ -43,7 +46,7 @@ pub fn fmt_value(v: f64, f: &NumFmt) -> String {
     }
     match f.units {
         Units::Mm => {
-            if s.contains('.') {
+            if s.contains('.') && !f.trailing_zeros {
                 s = s.trim_end_matches('0').trim_end_matches('.').to_string();
             }
         }
@@ -404,6 +407,7 @@ mod tests {
             units: Units::Mm,
             standard: Standard::Iso,
             separator: DecimalSeparator::Point,
+            trailing_zeros: false,
         }
     }
 
@@ -419,6 +423,12 @@ mod tests {
             ..f
         };
         assert_eq!(fmt_value(12.5, &comma), "12,5");
+        let zeros = NumFmt {
+            trailing_zeros: true,
+            ..f
+        };
+        assert_eq!(fmt_value(5.5, &zeros), "5.50");
+        assert_eq!(fmt_value(20.0, &zeros), "20.00");
         let inch = NumFmt {
             precision: 3,
             units: Units::In,
@@ -533,6 +543,7 @@ mod tests {
             units: Units::In,
             standard: Standard::Ansi,
             separator: DecimalSeparator::Point,
+            trailing_zeros: false,
         };
         // 25.4 mm = 1.000 in; tolerances in model mm: 0.127 mm = 0.005 in, 0.254 mm = 0.010 in.
         assert_eq!(
@@ -585,6 +596,7 @@ mod tests {
             units: Units::Mm,
             standard: Standard::Ansi,
             separator: DecimalSeparator::Point,
+            trailing_zeros: false,
         };
         assert_eq!(
             dim_text("45", 45.0, &Tolerance::Symmetric { value: 0.5 }, &deg).single_line(),

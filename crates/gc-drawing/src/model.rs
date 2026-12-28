@@ -59,6 +59,10 @@ pub struct Drawing {
     pub font_height: f64,
     #[serde(default)]
     pub decimal_separator: DecimalSeparator,
+    /// Millimetre values keep trailing zeros to their precision ("5.50"), as
+    /// some shops print them; off by default (ISO 129-1, ASME Y14.5 metric).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trailing_zeros: bool,
 }
 
 impl Default for Drawing {
@@ -70,6 +74,7 @@ impl Default for Drawing {
             default_precision: default_precision(),
             font_height: default_font_height(),
             decimal_separator: DecimalSeparator::Point,
+            trailing_zeros: false,
         }
     }
 }

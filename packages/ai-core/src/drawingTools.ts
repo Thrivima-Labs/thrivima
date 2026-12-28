@@ -452,17 +452,33 @@ type DisplayListLike = {
 
 const TABLE_OR_STATIC_ANN = new Set(["bom_table", "center_mark", "centerline", "bolt_circle"]);
 
+/** A hole table's tag (note `ht_<view>_<tag>` beside its hole): meant to sit on its view, never moved off it. */
+function holeTagView(s: DrawingSheet, a: { id: string; type: string }): string | null {
+  if (a.type !== "note" || !a.id.startsWith("ht_")) return null;
+  const table = s.annotations.find((t) => t.type === "bom_table" && t.id.startsWith("ht_") && a.id.startsWith(`${t.id}_`));
+  return table ? table.id.slice(3) : null;
+}
+
 function annotationBoxes(s: DrawingSheet, dl?: DisplayListLike): { id: string; b: Box }[] {
   if (!dl) return [];
   const anns = new Map((s.annotations ?? []).map((a) => [a.id, a]));
   const out: { id: string; b: Box }[] = [];
+  // Ordinate dimensions from one origin each print its "0" (and any shared feature's value) on the same spot:
+  // one label on the sheet, so only the first that prints it counts it.
+  const ordinateLabels = new Set<string>();
   for (const g of dl.groups) {
     const a = anns.get(g.id);
     if (!a || TABLE_OR_STATIC_ANN.has(a.type)) continue;
+    const ordinate = a.type === "dimension" && (a.kind as { type?: string } | undefined)?.type === "ordinate";
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = g.start; i < g.end; i++) {
       const it = dl.items[i];
       if (!it || it.type !== "text" || !it.pos || !it.text) continue;
+      if (ordinate) {
+        const key = `${it.text}@${it.pos[0].toFixed(2)},${it.pos[1].toFixed(2)}`;
+        if (ordinateLabels.has(key)) continue;
+        ordinateLabels.add(key);
+      }
       const h = it.height ?? 3.5;
       const w = it.text.length * h * 0.62;
       x0 = Math.min(x0, it.pos[0] - w * 0.1);
@@ -513,7 +529,9 @@ export function layoutProblems(s: DrawingSheet, geo: DrawingGeometry, standard: 
     const a = annBoxes[i];
     if (boxesOverlap(a.b, title, -0.2)) out.push({ code: "annotation_on_title_block", views: [], annotations: [a.id], message: `${a.id} overlaps the title block.` });
     if (rev && boxesOverlap(a.b, rev, -0.2)) out.push({ code: "annotation_on_revision_table", views: [], annotations: [a.id], message: `${a.id} overlaps the revision table.` });
+    const tagOf = holeTagView(s, { id: a.id, type: s.annotations.find((x) => x.id === a.id)?.type ?? "" });
     for (const v of boxes) {
+      if (v.id === tagOf) continue;
       if (boxesOverlap(a.b, v.b, -0.5)) out.push({ code: "annotation_on_view", views: [v.id], annotations: [a.id], message: `${a.id} overlaps view ${v.id}.` });
     }
     for (const t of tables) {
@@ -1024,9 +1042,37 @@ export function drawingTools(ctx: DrawingToolsContext): ToolDef[] {
         if (!o.sheet.annotations.length) return { ok: true, summary: "No annotations to arrange", moved: [], crowded: [] };
         const geo = await geometry(o.drawing, o.sheet);
         const props = (await ctx.titleProps?.(o.sheet)) ?? {};
-        const r = ctx.arrange(o.drawing, o.sheet.id, geo.views, props);
-        const next = r.drawing.sheets.find((x) => x.id === o.sheet.id);
-        if (!next) return { ok: false, error: "The drawing kernel returned no sheet. Nothing was saved." };
+        // Tables the kernel leaves alone (a revision table grown into a bend or hole table, say) go first: each that
+        // overlaps the title block, the revision table, a view or another table moves to a free spot (as
+        // get_drawing_layout sees them), then the kernel clears the dimensions and notes around it.
+        let pre: DrawingSheet = o.sheet;
+        const tablesMoved: string[] = [];
+        {
+          const { title } = frameAndTitle(pre, o.drawing.standard);
+          const rev = revisionBox(pre, o.drawing.standard);
+          for (const t of tableBoxes(pre)) {
+            const others = [title, ...(rev ? [rev] : []), ...sheetBoxes(pre, geo).map((x) => x.b), ...tableBoxes(pre, t.id).map((x) => x.b)];
+            if (!others.some((b) => boxesOverlap(t.b, b, 0))) continue;
+            const size: P2 = [t.b[1][0] - t.b[0][0], t.b[1][1] - t.b[0][1]];
+            const spot = freeTablePosition(pre, geo, o.drawing.standard, size, t.id);
+            if (!spot) continue;
+            pre = { ...pre, annotations: pre.annotations.map((a) => (a.id === t.id ? { ...a, position: spot.position, anchor: spot.anchor } : a)) };
+            tablesMoved.push(t.id);
+          }
+        }
+        const r = ctx.arrange(withSheet(o.drawing, pre), o.sheet.id, geo.views, props);
+        const arranged = r.drawing.sheets.find((x) => x.id === o.sheet.id);
+        if (!arranged) return { ok: false, error: "The drawing kernel returned no sheet. Nothing was saved." };
+        let next: DrawingSheet = { ...pre, ...arranged, views: arranged.views ?? [], annotations: arranged.annotations ?? [] };
+        // Hole-table tags stay beside their holes: the kernel takes them for notes in the way.
+        const before = new Map(o.sheet.annotations.map((a) => [a.id, a]));
+        const tags = new Set(o.sheet.annotations.filter((a) => holeTagView(o.sheet, a)).map((a) => a.id));
+        if (tags.size) {
+          next = { ...next, annotations: next.annotations.map((a) => (tags.has(a.id) ? (before.get(a.id) ?? a) : a)) };
+          r.moved = r.moved.filter((m) => !tags.has(m));
+          r.crowded = r.crowded.filter((m) => !tags.has(m));
+        }
+        for (const t of tablesMoved) if (!r.moved.includes(t)) r.moved.push(t);
         if (!r.moved.length) return { ok: true, summary: "Nothing overlapped", moved: [], crowded: r.crowded };
         return save(o.tab, { ...next, ...(o.sheet.order && !next.order ? { order: o.sheet.order } : {}), views: next.views ?? [], annotations: next.annotations ?? [] }, `Arranged ${r.moved.length} annotation${r.moved.length > 1 ? "s" : ""} on ${o.tab.name}`, { moved: r.moved, crowded: r.crowded });
       }),
@@ -1641,11 +1687,12 @@ export function drawingTools(ctx: DrawingToolsContext): ToolDef[] {
     },
     {
       name: "set_title_block",
-      description: "Fill a sheet's title block (fields left out keep their value; an empty string clears one so the part's property shows again) and optionally add a revision row. Fields: title, part_number, revision, material, finish, mass, drawn_by, checked_by, approved_by, date, company, general_tolerances (e.g. \"ISO 2768-mK\").",
+      description: "Fill a sheet's title block (fields left out keep their value; an empty string clears one so the part's property shows again) and optionally add a revision row (a rev already in the table is updated, not added twice; delete_revisions removes rows). Fields: title, part_number, revision, material, finish, mass, drawn_by, checked_by, approved_by, date, company, general_tolerances (e.g. \"ISO 2768-mK\").",
       parameters: obj({
         tab: TAB, sheet: SHEET,
         fields: { type: "object", additionalProperties: { type: "string" }, description: "Field → value" },
         revision: obj({ rev: { type: "string", minLength: 1 }, description: { type: "string" }, date: { type: "string" }, author: { type: "string" } }, ["rev"]),
+        delete_revisions: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1, description: "Revision rows to remove from the revision table, by rev (\"A\", \"B\")" },
         all_sheets: { type: "boolean", description: "Apply to every sheet of the drawing" },
       }),
       mutates: true,
@@ -1666,15 +1713,98 @@ export function drawingTools(ctx: DrawingToolsContext): ToolDef[] {
           }
           if (Object.keys(custom).length) tb.custom = custom;
           const rev = args.revision as { rev: string; description?: string; date?: string; author?: string } | undefined;
-          const rows = [...(s.revision_table ?? [])];
+          const drop = new Set((args.delete_revisions as string[] | undefined) ?? []);
+          const rows = (s.revision_table ?? []).filter((r) => !drop.has(r.rev));
           if (rev) {
-            rows.push({ rev: rev.rev, description: rev.description ?? "", date: rev.date ?? "", author: rev.author ?? "" });
+            // A revision already in the table is updated in place (fields left out keep their value), not added twice.
+            const at = rows.findIndex((r) => r.rev === rev.rev);
+            const old = at >= 0 ? rows[at] : undefined;
+            const row = { rev: rev.rev, description: rev.description ?? old?.description ?? "", date: rev.date ?? old?.date ?? "", author: rev.author ?? old?.author ?? "" };
+            if (at >= 0) rows[at] = row;
+            else rows.push(row);
             if (!("revision" in fields)) tb.revision = rev.rev;
+          } else if (drop.size && !("revision" in fields) && typeof tb.revision === "string" && drop.has(tb.revision)) {
+            // The title block showed a revision just removed: it shows the latest one left.
+            tb.revision = rows.at(-1)?.rev ?? "";
           }
           ops.push({ op: "set_entry", tab: o.tab.id, collection: "sheets", id: s.id, value: { ...s, title_block: tb, revision_table: rows } } as Op);
         }
         return ctx.commit(ops.length === 1 ? ops[0] : ({ op: "batch", ops } as Op), `Updated the title block of ${o.tab.name}`, { sheets: targets.map((s) => s.id) });
       },
+    },
+    {
+      name: "list_annotations",
+      description: "Every annotation on a drawing sheet with its id (what delete_annotation, arrange_annotations and the other edits take), type, view, position and the text the sheet prints: a dimension's measured value with its tolerance, a note, a hole callout, a GD&T frame, a balloon's number, a table's cells (shortened). Filter by view or type. get_drawing gives only counts.",
+      parameters: obj({
+        tab: TAB, sheet: SHEET,
+        view: { type: "string", minLength: 1, description: "Only this view's annotations (view id)" },
+        type: { type: "string", minLength: 1, description: "Only this type: dimension, note, leader_note, gdt, datum, datum_target, surface_finish, balloon, hole_callout, bom_table (also hole, bend and cut-list tables), center_mark, centerline, bolt_circle, weld" },
+        limit: { type: "integer", minimum: 1, maximum: 1000, description: "At most this many (default 300)" },
+      }),
+      run: (args) => guarded(async () => {
+        const o = open(args);
+        if ("error" in o) return { ok: false, error: o.error };
+        const texts = new Map<string, string>();
+        if (ctx.displayList) {
+          const geo = await geometry(o.drawing, o.sheet);
+          const props = ctx.titleProps ? await ctx.titleProps(o.sheet).catch(() => ({} as Record<string, string>)) : {};
+          const dl = ctx.displayList(withSheet(o.drawing, o.sheet), o.sheet.id, geo.views, props);
+          for (const g of dl.groups) {
+            const t = dl.items.slice(g.start, g.end).filter((i) => i.type === "text" && i.text).map((i) => i.text!).join(" ").replace(/\s+/g, " ").trim();
+            if (t) texts.set(g.id, t.length > 160 ? `${t.slice(0, 157)}…` : t);
+          }
+        }
+        const viewOf = (a: DrawingSheet["annotations"][number]): string | undefined => {
+          if (typeof a.view === "string") return a.view;
+          const r = (a.refs as { view?: string }[] | undefined)?.[0]?.view;
+          return r ?? (a.attach as { view?: string } | undefined)?.view;
+        };
+        const all = o.sheet.annotations.filter((a) => (!args.view || viewOf(a) === args.view) && (!args.type || a.type === args.type));
+        const limit = (args.limit as number | undefined) ?? 300;
+        const rows = all.slice(0, limit).map((a) => {
+          const view = viewOf(a);
+          const at = (a.text_position ?? a.position) as P2 | undefined;
+          const text = texts.get(a.id) ?? (typeof a.text === "string" ? a.text : undefined);
+          return { id: a.id, type: a.type, ...(view ? { view } : {}), ...(Array.isArray(at) ? { position: at.map((v) => Math.round(v * 10) / 10) } : {}), ...(text ? { text } : {}) };
+        });
+        return {
+          ok: true,
+          sheet: o.sheet.id,
+          total: all.length,
+          annotations: rows,
+          ...(all.length > limit ? { more: `${all.length - limit} more: raise limit or filter by view or type` } : {}),
+        };
+      }),
+    },
+    {
+      name: "move_annotation",
+      description: "Move one annotation on a drawing sheet to a position in sheet mm (origin bottom left): a dimension's text, a note, a balloon, a GD&T frame or a table (a bend, hole, BOM or cut-list table; anchor says which of its corners position is). The id comes from list_annotations or get_drawing_layout. Returns any layout problems the move leaves.",
+      parameters: obj({
+        tab: TAB, sheet: SHEET,
+        id: { type: "string", minLength: 1, description: "Annotation id (list_annotations)" },
+        position: { ...PT, description: "Where it goes, sheet mm" },
+        anchor: { type: "string", enum: ["top_left", "top_right", "bottom_left", "bottom_right"], description: "Tables only: the corner at position (default the table's own)" },
+      }, ["id", "position"]),
+      mutates: true,
+      run: (args) => guarded(async () => {
+        const o = open(args);
+        if ("error" in o) return { ok: false, error: o.error };
+        const a = o.sheet.annotations.find((x) => x.id === args.id);
+        if (!a) return { ok: false, error: `id: no annotation ${show(args.id)} on ${o.sheet.name || o.sheet.id}; list_annotations lists them.` };
+        const p = args.position as P2;
+        const [W, H] = sheetSize(o.sheet);
+        if (p[0] < 0 || p[1] < 0 || p[0] > W || p[1] > H) return { ok: false, error: `position ${JSON.stringify(p)} is off the ${W} × ${H} mm sheet.` };
+        const isTable = a.type === "bom_table";
+        if (args.anchor && !isTable) return { ok: false, error: "anchor is for tables only." };
+        // A dimension keeps its value where its text sits; everything else has a position.
+        const key = "text_position" in a ? "text_position" : "position";
+        if (!(key in a)) return { ok: false, error: `${a.type} ${a.id} has no position of its own (it follows its view).` };
+        const moved = { ...a, [key]: p, ...(isTable && args.anchor ? { anchor: args.anchor } : {}) };
+        const next: DrawingSheet = { ...o.sheet, annotations: o.sheet.annotations.map((x) => (x.id === a.id ? moved : x)) };
+        const geo = await geometry(o.drawing, next);
+        const probs = layoutProblems(next, geo, o.drawing.standard);
+        return save(o.tab, next, `Moved ${a.id} on ${o.sheet.name || o.sheet.id}`, { id: a.id, position: p, ...(probs.length ? { layout_warnings: probs.map((x) => x.message) } : {}) });
+      }),
     },
     {
       name: "add_hole_table",

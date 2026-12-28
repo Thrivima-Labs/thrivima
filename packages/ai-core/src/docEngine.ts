@@ -61,6 +61,7 @@ import {
   asmDataIn, cycleMessage, expandSubassembly, isLinkedRef, linkedNeeded, mergeBodyViews, partConfigsUsed, subassemblyCycle, SUBCONN_PREFIX, type AsmReader, type SourceRef as AsmSource,
 } from "./subassembly";
 import type { ChangeInfo, ToolDef, ToolResult } from "./engine";
+import { bakeTitleProps, remapViewIds } from "./drawingExport";
 import { exprText, VARIABLE_NAME, type Evaluator } from "./expr";
 import { documentSheetProps, sheetProps, type PartInfo } from "./titleBlock";
 import { isLengthUnit, lengthUnitOf } from "./units";
@@ -2042,7 +2043,7 @@ export function createDocEngine(host: DocHost): DocEngine {
     },
     {
       name: "get_drawing",
-      description: "A drawing's sheets, their views (id, kind, orientation, position, scale) and annotations by kind (dimension texts included).",
+      description: "A drawing's sheets, their views (id, kind, orientation, position, scale) and how many annotations of each kind; list_annotations gives each annotation's id, view, position and printed text.",
       parameters: obj({ tab: TAB("Drawing") }),
       async run(args) {
         const { tab, drawing, error } = drawingTab(args.tab);
@@ -2056,6 +2057,32 @@ export function createDocEngine(host: DocHost): DocEngine {
             annotations: Object.entries(s.annotations.reduce<Record<string, number>>((m, a) => ({ ...m, [a.type]: (m[a.type] ?? 0) + 1 }), {})).map(([type, count]) => ({ type, count })),
           })),
         };
+      },
+    },
+    {
+      name: "set_drawing_options",
+      description: "A drawing's settings, for every sheet: standard (iso or ansi), units (mm or in), decimals (the default precision of dimensions), decimal_separator (point or comma), trailing_zeros (millimetre values keep zeros to the precision: 5.50, not 5.5; off by default, as ISO 129-1 and ASME Y14.5 metric drop them) and font_height (mm). Settings left out keep their value.",
+      parameters: obj({
+        tab: TAB("Drawing"),
+        standard: { type: "string", enum: ["iso", "ansi"] },
+        units: { type: "string", enum: ["mm", "in"] },
+        decimals: { type: "integer", minimum: 0, maximum: 6 },
+        decimal_separator: { type: "string", enum: ["point", "comma"] },
+        trailing_zeros: { type: "boolean" },
+        font_height: { type: "number", minimum: 1.8, maximum: 10 },
+      }),
+      mutates: true,
+      async run(args) {
+        const { tab, error } = drawingTab(args.tab);
+        if (!tab) return { ok: false, error: error! };
+        const cur = ((collectionsOf(tab).settings?.main ?? {}) as Record<string, unknown>);
+        const patch: Record<string, unknown> = {};
+        for (const k of ["standard", "units", "decimal_separator", "trailing_zeros", "font_height"] as const) if (args[k] !== undefined) patch[k] = args[k];
+        if (args.decimals !== undefined) patch.default_precision = args.decimals;
+        if (!Object.keys(patch).length) return { ok: false, error: "Give at least one setting: standard, units, decimals, decimal_separator, trailing_zeros or font_height." };
+        const value = { ...cur, ...patch };
+        if (value.trailing_zeros === false) delete value.trailing_zeros;
+        return commit({ op: "set_entry", tab: tab.id, collection: "settings", id: "main", value } as Op, `Drawing options of ${tab.name}`, { settings: value });
       },
     },
     {
@@ -2250,11 +2277,27 @@ export function createDocEngine(host: DocHost): DocEngine {
         const one = typeof args.sheet === "string" ? drawing.sheets.find((s) => s.id === args.sheet || s.name.toLowerCase() === String(args.sheet).toLowerCase()) : drawing.sheets[0];
         if (!one) return { ok: false, error: `No sheet ${show(args.sheet ?? "")}.` };
         const geometry: Record<string, unknown> = {};
-        for (const s of fmt === "pdf" ? drawing.sheets : [one]) if (s.views.length) Object.assign(geometry, (await host.drawingViews!(drawing, s.id, [])).views);
-        const props = await titleProps(fmt === "pdf" ? drawing.sheets.find((s) => s.views.some((v) => v.kind.type === "base")) ?? one : one);
         let bytes: Uint8Array;
-        if (fmt === "pdf") bytes = host.drawing!.pdf(drawing, [], geometry, props);
-        else {
+        if (fmt === "pdf") {
+          // As the Drawing tab exports: a view id another sheet already used is renamed (one geometry map for all
+          // sheets), and with several sheets each title block is filled from its own sheet's part.
+          const multi = drawing.sheets.length > 1;
+          const seen = new Set<string>();
+          const out: typeof drawing.sheets = [];
+          for (const s of drawing.sheets) {
+            const sv = s.views.length ? ((await host.drawingViews!(drawing, s.id, [])).views as Record<string, unknown>) : {};
+            const { sheet: re, renamed } = remapViewIds(s, seen);
+            for (const v of s.views) {
+              const id = renamed.get(v.id) ?? v.id;
+              seen.add(id);
+              if (sv[v.id] !== undefined) geometry[id] = sv[v.id];
+            }
+            out.push(multi ? bakeTitleProps(re, await titleProps(s)) : re);
+          }
+          bytes = host.drawing!.pdf({ ...drawing, sheets: out }, [], geometry, multi ? {} : await titleProps(one));
+        } else {
+          if (one.views.length) Object.assign(geometry, (await host.drawingViews!(drawing, one.id, [])).views);
+          const props = await titleProps(one);
           const f = fmt === "svg" ? host.drawing!.svg : host.drawing!.dxf;
           if (!f) return { ok: false, error: `${fmt} export is not available here.` };
           bytes = new TextEncoder().encode(f(drawing, one.id, geometry, props));

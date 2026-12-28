@@ -1065,7 +1065,10 @@ fn only_the_chosen_layers_come_in() {
     assert_eq!(one[0].layers, keep);
     assert_eq!(one[0].geometry.points.len(), 2);
     let per = sketches_of(&d, &imp, LayerMode::PerLayer, Some(&keep));
-    assert_eq!(per.iter().map(|p| p.layers.clone()).collect::<Vec<_>>(), vec![keep.clone()]);
+    assert_eq!(
+        per.iter().map(|p| p.layers.clone()).collect::<Vec<_>>(),
+        vec![keep.clone()]
+    );
     assert!(sketches_of(&d, &imp, LayerMode::Single, Some(&["NONE".to_string()])).is_empty());
     assert_eq!(sketches_of(&d, &imp, LayerMode::PerLayer, None).len(), 2);
 }

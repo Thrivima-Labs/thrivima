@@ -14,8 +14,10 @@ pub fn layout_frame(fr: &FeatureControlFrame, f: &NumFmt, h: f64) -> Vec<(String
     if fr.diameter_zone {
         tol.push('⌀');
     }
+    // The zone prints at least three decimals: trimmed, whatever the drawing's trailing-zero choice.
     let f = NumFmt {
         precision: f.precision.max(3),
+        trailing_zeros: false,
         ..*f
     };
     tol.push_str(&fmt_value(f.convert(fr.tolerance), &f));

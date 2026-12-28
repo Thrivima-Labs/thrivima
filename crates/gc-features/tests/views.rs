@@ -189,9 +189,10 @@ fn hole_callouts_come_from_hole_metadata() {
         &[],
     )
     .unwrap();
-    // Seen end-on in the top view only.
+    // Seen end-on in the top view only: the Hole feature, then the plate's plain Ø10 cut.
     let top = r["holes"]["top"].as_array().expect("holes in top view");
-    assert_eq!(top.len(), 1);
+    assert_eq!(top.len(), 2, "{top:?}");
+    assert_eq!(top[1]["feature"], "round:10");
     assert_eq!(top[0]["feature"], "ho");
     assert_eq!(top[0]["callout"], "⌀5.5 THRU · ⌴ ⌀10 ↧ 5.4");
     assert_eq!(top[0]["lines"], json!(["⌀5.5 THRU", "⌴ ⌀10 ↧ 5.4"]));
@@ -202,6 +203,38 @@ fn hole_callouts_come_from_hole_metadata() {
         "{}",
         top[0]["edge"]
     );
+    assert!(r["holes"].get("front").is_none());
+}
+
+#[test]
+fn plain_round_cuts_are_holes_too() {
+    // No Hole feature: the Ø10 circle is cut out of the extruded plate.
+    let d = doc(base_features("region:sk:l1+l2+l3+l4-c1"), "40 mm");
+    let r = gc_features::views::views_json(
+        &d,
+        &serde_json::to_value(drawing()).unwrap(),
+        Some("s1"),
+        &[],
+    )
+    .unwrap();
+    let top = r["holes"]["top"].as_array().expect("holes in top view");
+    assert_eq!(top.len(), 1, "{top:?}");
+    assert_eq!(top[0]["feature"], "round:10");
+    assert_eq!(top[0]["callout"], "⌀10 THRU");
+    assert_eq!(top[0]["count"], 1);
+    assert_eq!(top[0]["spec"]["kind"], "simple");
+    assert_eq!(top[0]["spec"]["through"], true);
+    let c = &top[0]["center"];
+    assert!(
+        (c[0].as_f64().unwrap() - 10.0).abs() < 1e-6 && c[1].as_f64().unwrap().abs() < 1e-6,
+        "{c}"
+    );
+    assert!(
+        top[0]["edge"].as_str().unwrap().contains("ex.side.c1"),
+        "{}",
+        top[0]["edge"]
+    );
+    // The front view sees the bore side-on: not a hole there.
     assert!(r["holes"].get("front").is_none());
 }
 
