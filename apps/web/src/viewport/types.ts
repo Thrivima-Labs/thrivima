@@ -52,6 +52,8 @@ export interface Highlight {
 }
 
 export type DisplayMode = "shaded-edges" | "shaded" | "wireframe" | "hidden-line" | "xray";
+export type { StageMode } from "./showcaseStage";
+import type { StageMode } from "./showcaseStage";
 
 /** "auto": perspective while orbiting, orthographic for face views, Normal to and sketches (D-6). */
 export type ProjectionMode = "auto" | "perspective" | "orthographic";
@@ -185,6 +187,9 @@ export interface ViewportProps {
   navPreset: NavPreset;
   theme: "dark" | "light";
   displayMode?: DisplayMode;
+  /** Showcase presentation stage: "cad" (default engineering mode), "studio" (seamless warm studio), or "desk" (maker oak desk). */
+  stageMode?: StageMode;
+  onStageMode?(m: StageMode): void;
   projection?: ProjectionMode;
   /**
    * The Top, Front and Right planes. "auto" (the default) shows them while
@@ -280,6 +285,10 @@ export interface ViewportHandle {
   /** Look straight at the selected face or origin plane. */
   lookAtSelection(): void;
   setProjection(p: ProjectionMode): void;
+  /** Switch showcase stage ("cad" | "studio" | "desk"). */
+  setStageMode?(m: StageMode): void;
+  /** Toggle gentle continuous turntable orbit (stops automatically on user pointer drag). */
+  setTurntable?(on: boolean): void;
   getCamera(): CameraState;
   setCamera(c: CameraState, animate?: boolean): void;
   /**

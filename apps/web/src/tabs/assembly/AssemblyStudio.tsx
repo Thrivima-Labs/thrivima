@@ -65,6 +65,8 @@ import { useInstanceSource } from "./useInstanceSource";
 import { opacityOf, opacityOp } from "../../appearance/opacity";
 import { sectionHides } from "../../viewport/section";
 import { Viewport, type OverlayContext, type ViewBody, type ViewportHandle } from "../../viewport/Viewport";
+import type { StageMode } from "../../viewport/showcaseStage";
+import { ShowcaseBar } from "./ShowcaseBar";
 import type { Appearance, PickHit, MateVisibility } from "../../viewport/types";
 import { presetFor } from "../../viewport/materials";
 import type { NavPreset } from "../../viewport/navigation";
@@ -311,6 +313,13 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
   const [flash, setFlash] = useState<[string, string] | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [explode, setExplode] = useState(0);
+  const [stageMode, setStageMode] = useState<StageMode>("cad");
+  const [turntable, setTurntable] = useState(false);
+  const [showcaseAnimId, setShowcaseAnimId] = useState<string | null>(null);
+  const animationsList = useMemo(
+    () => Object.values((data.trajectories ?? {}) as Record<string, { id: string; name: string }>).map((t) => ({ id: t.id, name: t.name })),
+    [data.trajectories],
+  );
   // R7-J: the follower drawn beside this leader, and its pose committed with the leader's.
   const [followerView, setFollowerView] = useState<ViewBody[] | null>(null);
   const teleopCommit = useRef<((leader: Record<string, number>) => Op[]) | null>(null);
@@ -4450,13 +4459,61 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
             onHover={onHover} onContextMenu={onCanvasMenu} onBoxSelect={mode === "move" ? undefined : onBoxSelect}
             onDoubleClick={draft || mode === "move" ? () => undefined : undefined}
             navPreset={navPreset} theme={theme} onReady={setOverlay} showViewControls insets={insets} originPlanes="never"
-            mateVisibility={mates.length ? labelMode : undefined} onMateVisibility={setMateLabels} />
+            stageMode={stageMode}
+            onStageMode={(m) => {
+              setStageMode(m);
+              if (m === "cad" && turntable) {
+                setTurntable(false);
+                viewport.current?.setTurntable?.(false);
+              }
+            }}
+            mateVisibility={mates.length ? (stageMode === "cad" ? labelMode : "none") : undefined} onMateVisibility={setMateLabels} />
+          {stageMode !== "cad" && !draft && !measuring && (
+            <ShowcaseBar
+              stageMode={stageMode}
+              onStageMode={(m) => {
+                setStageMode(m);
+                if (m === "cad" && turntable) {
+                  setTurntable(false);
+                  viewport.current?.setTurntable?.(false);
+                }
+              }}
+              poses={poses}
+              animations={animationsList}
+              posePlaying={!!posePlaying}
+              activeAnimId={showcaseAnimId}
+              hasExplode={explodeSteps.length > 0}
+              exploded={explode > 0.05}
+              turntable={turntable}
+              onPose={(id) => {
+                const p = poses.find((x) => x.id === id);
+                if (p) goToPose([p]);
+              }}
+              onPlayAnimation={(id) => {
+                setShowcaseAnimId(id);
+                window.dispatchEvent(new CustomEvent("graphicad:play-trajectory", { detail: { id, loop: true } }));
+              }}
+              onStopPlayback={() => {
+                setShowcaseAnimId(null);
+                stopPose();
+                window.dispatchEvent(new CustomEvent("graphicad:play-trajectory", { detail: { stop: true } }));
+              }}
+              onToggleExplode={() => showExploded(explode > 0.05 ? 0 : 1)}
+              onToggleTurntable={() => {
+                const next = !turntable;
+                setTurntable(next);
+                viewport.current?.setTurntable?.(next);
+              }}
+            />
+          )}
           {paired && <Suspense fallback={null}><TeleopLive host={teleopHost} /></Suspense>}
-          <MateMarkers overlay={overlay} markers={markers} onSelect={(id) => { setSelected(new Set()); setSelectedMate(id); }} onHover={setHoverMate} onEdit={editMate}
-            onMenu={(id, at) => {
-              const m = mateOf(id);
-              if (m) openContextMenuAt(at.x, at.y, mateMenu(m));
-            }} />
+          {stageMode === "cad" && (
+            <MateMarkers overlay={overlay} markers={markers} onSelect={(id) => { setSelected(new Set()); setSelectedMate(id); }} onHover={setHoverMate} onEdit={editMate}
+              onMenu={(id, at) => {
+                const m = mateOf(id);
+                if (m) openContextMenuAt(at.x, at.y, mateMenu(m));
+              }} />
+          )}
           {pickHint && pointer && (
             <div ref={hintRef} className={`dt-pick-hint${hoverFace?.valid ? "" : " is-invalid"}`} style={{ transform: hintTransform(pointer, hintSize.current, canvasRef.current) }} role="status">
               {pickHint}

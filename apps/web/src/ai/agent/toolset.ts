@@ -8,7 +8,8 @@
 import { orderedFeatures, type Tab } from "../../doc/types";
 import { asFunctionTool, classifyKernelFeedback, computeGeometryDelta, createDocEngine, createEngine, failureText, runTool, SIM_TOOL_NAMES, standardsKernel, withNamedRefs, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
 import { local } from "../../kernel/local";
-import { libraryTools } from "@graphicad/ai-core/src/library";
+import { cotsTools, libraryTools, type CotsFetchResponse, type ExternalCotsItem, type ExternalCotsSearchResponse, type SimReadyFetchResponse, type SimReadySearchResponse, type VendorInspectResponse, type VendorSearchResponse } from "@graphicad/ai-core/src/library";
+import { api } from "../../api/http";
 import { listCommands, normalizeParams, runCommand, type CommandInfo } from "../../ui/commands";
 import { runTool as runLegacyTool, TOOL_DEFS } from "../tools";
 import type { AgentTransaction } from "./transaction";
@@ -25,6 +26,8 @@ import { genTools } from "@graphicad/ai-core/src/gen/tools";
 import { parametricTools } from "@graphicad/ai-core/src/gen/parametricTools";
 import { genHostFor, parametricHostFor } from "./genHost";
 import { openTabTool } from "./openTabTool";
+import { meshViewTools } from "./meshViewsTool";
+import { showcaseSceneTools } from "./sceneTool";
 import { documentAway } from "./runs";
 import { readCanvasTool } from "./canvas/tools";
 import { requestAd } from "../ads/adRequest";
@@ -193,7 +196,7 @@ function legacyTools(tx: AgentTransaction, taken: Set<string>): ToolDef[] {
  */
 const DOC_TOOLS_HERE = new Set([
   "list_tabs", "create_tab", "rename_tab", "move_tab", "delete_tab",
-  "get_assembly", "get_relations", "insert_instance", "insert_subassembly", "set_instance", "add_mate_connector", "add_mate", "edit_mate", "delete_mate", "add_relation", "delete_relation", "drive_mate", "solve_assembly", "add_explode_step",
+  "get_assembly", "get_relations", "insert_instance", "insert_subassembly", "set_instance", "place_relative", "orient_instance", "match_holes", "add_mate_connector", "add_mate", "edit_mate", "delete_mate", "add_relation", "delete_relation", "drive_mate", "solve_assembly", "add_explode_step",
   "create_bom", "get_bom", "set_bom_properties",
   "list_document_variables", "set_document_variable", "delete_document_variable",
   // The Relationships view as tools (ai-core relationTools.ts).
@@ -331,6 +334,57 @@ export function libraryToolsFor(tx: AgentTransaction): ToolDef[] {
     between: tx.orderKeyBetween,
     readOnlyReason: tx.readOnlyReason,
     kernelReason: tx.kernelReason,
+    async apply(op, label) {
+      const out = await tx.apply(op, { kind: "other", label });
+      if (out.ok) return { ok: true, extra: out.warnings.length ? { warnings: out.warnings } : {} };
+      return { ok: false, error: out.failures?.length ? `The change was not kept because the rebuild failed: ${failureText(out.failures)}.` : out.error };
+    },
+  });
+}
+
+/** Off-the-shelf (COTS) sourcing, datasheets & 3D STEP import (search_cots_parts, get_cots_datasheet, import_cots_part). */
+export function cotsToolsFor(tx: AgentTransaction): ToolDef[] {
+  const hasServer = !tx.kernelReason();
+  return cotsTools({
+    doc: tx.doc,
+    currentTab: tx.tabId,
+    newId: (prefix) => `${prefix}${tx.newId()}`,
+    between: tx.orderKeyBetween,
+    readOnlyReason: tx.readOnlyReason,
+    kernelReason: tx.kernelReason,
+    ...(hasServer
+      ? {
+          searchExternal: (params) => {
+            const qs = new URLSearchParams();
+            if (params.q) qs.set("q", params.q);
+            if (params.category) qs.set("category", params.category);
+            if (params.family) qs.set("family", params.family);
+            if (params.page) qs.set("page", String(params.page));
+            if (params.page_size) qs.set("page_size", String(params.page_size));
+            return api<ExternalCotsSearchResponse>("GET", `/cots/search?${qs.toString()}`);
+          },
+          getExternalPart: (partId) => api<ExternalCotsItem>("GET", `/cots/parts/${encodeURIComponent(partId)}`),
+          inspectVendorUrl: (url) => api<VendorInspectResponse>("POST", "/cots/inspect-url", { url }),
+          searchVendors: (params) => {
+            const qs = new URLSearchParams({ q: params.q });
+            if (params.vendors?.length) qs.set("vendors", params.vendors.join(","));
+            if (params.limit) qs.set("limit", String(params.limit));
+            if (params.in_stock_only) qs.set("in_stock_only", "true");
+            return api<VendorSearchResponse>("GET", `/cots/vendors/search?${qs.toString()}`);
+          },
+          fetchCots: (req) => api<CotsFetchResponse>("POST", `/documents/${encodeURIComponent(tx.doc().id)}/cots/fetch`, req),
+          searchSimReady: (params) => {
+            const qs = new URLSearchParams();
+            if (params.q) qs.set("q", params.q);
+            if (params.oem) qs.set("oem", params.oem);
+            if (params.category) qs.set("category", params.category);
+            if (params.page) qs.set("page", String(params.page));
+            if (params.page_size) qs.set("page_size", String(params.page_size));
+            return api<SimReadySearchResponse>("GET", `/cots/simready/search?${qs.toString()}`);
+          },
+          fetchSimReady: (req) => api<SimReadyFetchResponse>("POST", `/documents/${encodeURIComponent(tx.doc().id)}/simready/fetch`, req),
+        }
+      : {}),
     async apply(op, label) {
       const out = await tx.apply(op, { kind: "other", label });
       if (out.ok) return { ok: true, extra: out.warnings.length ? { warnings: out.warnings } : {} };
@@ -490,7 +544,10 @@ export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAtt
       },
     }),
     ...imageTools(tx),
+    ...meshViewTools(tx),
+    ...showcaseSceneTools(tx),
     ...libraryToolsFor(tx),
+    ...cotsToolsFor(tx),
     ...attachmentTools(tx, attachments),
     ...accountTools(tx),
     readCanvasTool({ doc: () => tx.doc() }),

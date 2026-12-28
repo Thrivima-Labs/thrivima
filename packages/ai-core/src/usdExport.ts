@@ -17,6 +17,7 @@
  */
 import type { AssemblyData, AssemblySolve, M16 } from "./assembly";
 import type { Drive } from "./library/drivetrain/kinematics";
+import type { Document } from "./types";
 import {
   colorToRgba,
   compileAssemblyToMjcf,
@@ -174,6 +175,36 @@ function formatTriMesh(positionsMm: ArrayLike<number>, indices: ArrayLike<number
   };
 }
 
+export interface SimReadyUsdRef {
+  usdaUrl: string;
+  assetId: string;
+  oem: string;
+  license: string;
+}
+
+/** Extract native NVIDIA SimReady OpenUSD references (`collections.library.simready_usd_url`) for instances in `assembly`. */
+export function extractSimReadyRefs(doc: Document | null | undefined, assembly: AssemblyData): Record<string, SimReadyUsdRef> {
+  const out: Record<string, SimReadyUsdRef> = {};
+  if (!doc) return out;
+  for (const inst of Object.values(assembly.instances)) {
+    if (inst.suppressed || inst.kind !== "part" || !inst.source?.tab) continue;
+    const tab = doc.tabs[inst.source.tab];
+    if (tab?.kind.type !== "part_studio") continue;
+    const lib = (tab.kind as { collections?: { library?: Record<string, unknown> } }).collections?.library;
+    const usdaUrl = typeof lib?.simready_usd_url === "string" ? lib.simready_usd_url.trim() : "";
+    if (!usdaUrl) continue;
+    const meta = (lib?.meta ?? {}) as { designation?: string; source?: string };
+    const cfg = (lib?.["cfg:"] ?? {}) as { vendor?: string };
+    out[inst.id] = {
+      usdaUrl,
+      assetId: typeof lib?.simready_asset_id === "string" ? lib.simready_asset_id : (meta.designation ?? inst.name),
+      oem: typeof cfg.vendor === "string" && cfg.vendor ? cfg.vendor : "NVIDIA SimReady",
+      license: typeof lib?.simready_license === "string" ? lib.simready_license : "cc-by-4.0",
+    };
+  }
+  return out;
+}
+
 /**
  * Compile a Thrivima Assembly + Simulation setup into an NVIDIA Isaac Sim / OpenUSD
  * stage (`.usda`) and spec-compliant 64-byte-aligned `.usdz` package.
@@ -184,7 +215,7 @@ export function compileAssemblyToUsd(
   rawConfig?: Partial<SimConfig> | null,
   props: readonly SimProp[] = [],
   programs: readonly SimProgram[] = [],
-  options: SimCompileOptions & { solve?: AssemblySolve | null; drives?: Record<string, Drive> } = {},
+  options: SimCompileOptions & { solve?: AssemblySolve | null; drives?: Record<string, Drive>; simreadyRefs?: Record<string, SimReadyUsdRef> } = {},
 ): UsdExportOutput {
   const compiled = compileAssemblyToMjcf(assembly, partMeshes, rawConfig ?? {}, props, programs, {
     ...options,
@@ -330,8 +361,28 @@ export function compileAssemblyToUsd(
 
     let meshIdx = 0;
     for (const iid of body.instanceIds) {
-      const pm = partMeshes.get(iid);
+      const simRef = options.simreadyRefs?.[iid];
       const localM = body.localTransforms[iid];
+      if (simRef?.usdaUrl) {
+        const refUsd = usdId(`SimReady_${++meshIdx}`, "SimReadyAsset");
+        const lp: [number, number, number] = localM ? [localM[3] / 1000, localM[7] / 1000, localM[11] / 1000] : [0, 0, 0];
+        const lq = localM ? quatFromM16(localM) : ([1, 0, 0, 0] as [number, number, number, number]);
+        robotLines.push(`            def Xform "${refUsd}" (`);
+        robotLines.push(`                prepend references = @${simRef.usdaUrl}@`);
+        robotLines.push(`                customData = {`);
+        robotLines.push(`                    string simreadyAssetId = "${simRef.assetId.replace(/"/g, '\\"')}"`);
+        robotLines.push(`                    string oem = "${simRef.oem.replace(/"/g, '\\"')}"`);
+        robotLines.push(`                    string license = "${simRef.license.replace(/"/g, '\\"')}"`);
+        robotLines.push(`                }`);
+        robotLines.push(`            )`);
+        robotLines.push(`            {`);
+        robotLines.push(`                double3 xformOp:translate = (${f(lp[0])}, ${f(lp[1])}, ${f(lp[2])})`);
+        robotLines.push(`                quatf xformOp:orient = (${f(lq[0])}, ${f(lq[1])}, ${f(lq[2])}, ${f(lq[3])})`);
+        robotLines.push(`                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]`);
+        robotLines.push(`            }`);
+        continue;
+      }
+      const pm = partMeshes.get(iid);
       if (!pm || !pm.positions.length || !pm.indices || !pm.indices.length) continue;
       const mUsd = `Mesh_${++meshIdx}`;
       const matName = ensureMaterial(pm.color, [0.68, 0.72, 0.78, 1]);

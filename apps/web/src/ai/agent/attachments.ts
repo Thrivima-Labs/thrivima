@@ -295,7 +295,19 @@ export function attachmentTools(tx: AgentTransaction, attachments: readonly Chat
         }
         const out = await tx.apply(plan.op, { kind: "other", label: `Imported ${a.name}` });
         if (!out.ok) return { ok: false, error: out.error ?? "The import was not kept." };
-        return { ok: true, summary: `Imported ${a.name} (${mode}): ${parts.length} part${parts.length === 1 ? "" : "s"}.`, mode, studios: plan.studios, ...(plan.assembly ? { assembly: plan.assembly } : {}) };
+        return {
+          ok: true,
+          summary: `Imported ${a.name} (${mode}): ${parts.length} part${parts.length === 1 ? "" : "s"}.`,
+          mode,
+          studios: plan.studios,
+          ...(plan.assembly ? { assembly: plan.assembly } : {}),
+          ...(a.kind === "mesh"
+            ? {
+                stl_tip:
+                  "This is a faceted STL triangle mesh. If the user wants an editable parametric CAD / exact STEP clone, call capture_mesh_views on the imported Component to get 6-angle snapshots + exact millimeter blueprint, rebuild cleanly in a new Component, and verify with deviation_analysis.",
+              }
+            : {}),
+        };
       },
     },
   ];

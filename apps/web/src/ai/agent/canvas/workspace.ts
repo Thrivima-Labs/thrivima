@@ -14,7 +14,7 @@ import type { ContentPart } from "../llm";
 import type { AgentWorkspace } from "../loop";
 import { openTabTool } from "../openTabTool";
 import { tabFingerprint } from "../tabHost";
-import { docTools, libraryToolsFor, workInComponentTool } from "../toolset";
+import { cotsToolsFor, docTools, libraryToolsFor, workInComponentTool } from "../toolset";
 import { AgentTransaction } from "../transaction";
 import { canvasWriteTools, readCanvasTool } from "./tools";
 
@@ -47,6 +47,7 @@ const CORE_TOOLS = new Set([
   "read_canvas", "annotate_canvas", "link_canvas_to_cad",
   "list_tabs", "create_tab", "set_document_variable", "work_in_component",
   "create_sketch", "add_feature", "list_bodies", "insert_instance", "add_mate", "fix_instances", "open_tab",
+  "search_cots_parts", "get_cots_datasheet", "import_cots_part", "inspect_vendor_url", "search_india_vendors",
 ]);
 
 const CANVAS_SYSTEM = `You are Thrivima's Sketch-to-CAD Assistant working inside a free-space Canvas ideation board.
@@ -60,7 +61,7 @@ How to translate a user's drawing to real CAD:
 - When the user asks to build/design it:
   1. Put shared dimensions in document variables (set_document_variable).
   2. Create Components (create_tab type "part_studio"), switch into each with work_in_component, and model clean parametric sketches + features.
-  3. For multi-part concepts (e.g. a robotic arm, bracket + fasteners, mechanism), create an Assembly, insert the built parts and standard hardware (list_standard_parts / insert_standard_part), fix the base, and add mates/joints matching the Canvas connectors (revolute/slider/fastened).
+  3. For multi-part concepts (e.g. a robotic arm, bracket + fasteners, mechanism), create an Assembly, source off-the-shelf components via search_cots_parts + get_cots_datasheet + insert_standard_part / import_cots_part (never hand-model standard bearings, linear rails, SBCs, connectors, motors, fans, or fasteners), insert the custom parts, fix the base, and add mates/joints matching the Canvas connectors (revolute/slider/fastened).
   4. Place clickable link chips back onto the Canvas with link_canvas_to_cad so the designer can jump straight from sketch elements to CAD tabs.
   5. Open the finished Assembly or Component with open_tab.
 - Keep notes concise and practical. Never invent features that fail validation; check results and fix errors.
@@ -137,6 +138,7 @@ export async function canvasWorkspace(
     focusTool,
     ...modelling,
     ...libraryToolsFor(tx),
+    ...cotsToolsFor(tx),
     ...readAttachmentTools(o.attachments ?? []),
     ...accountTools(tx),
     openTabTool({ doc: () => tx.doc(), currentTabId: h.tabId, openTab: h.onOpenTab, after: afterCommit }),

@@ -58,4 +58,31 @@ describe("insert_standard_part placement", () => {
     expect(cs.find((c) => c.instance !== "plate1")!.origin.map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([0, 0, -1]);
     expect((await insert.run({ family: "iso4762", config: "M3x10", tab: "asm", count: 2, onto: { instance: "Plate", ref: "face:top" } })).error).toMatch(/onto places one part/);
   });
+
+  it("stamps vendor, SKU, unit_price, currency, and vendor_url onto the library config for BOM", async () => {
+    const h = host();
+    const [, insert] = libraryTools(h);
+    const r = await insert.run({
+      family: "ball-bearing",
+      config: "608",
+      tab: "asm",
+      count: 4,
+      vendor: "Robocraze",
+      sku: "BRG-608ZZ",
+      unit_price: 35,
+      currency: "INR",
+      vendor_url: "https://robocraze.com/products/608zz-bearing",
+    });
+    expect(r.ok).toBe(true);
+    const libTab = Object.values(h.working.tabs).find((t) => t.kind.type === "part_studio");
+    expect(libTab).toBeDefined();
+    const cfg = (libTab!.kind as { collections?: { library?: Record<string, Record<string, unknown>> } }).collections?.library?.["cfg:608"];
+    expect(cfg).toMatchObject({
+      vendor: "Robocraze",
+      part_number: "BRG-608ZZ",
+      cost: 35,
+      currency: "INR",
+      vendor_url: "https://robocraze.com/products/608zz-bearing",
+    });
+  });
 });

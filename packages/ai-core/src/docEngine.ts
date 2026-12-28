@@ -52,7 +52,23 @@ import {
   type Relation,
 } from "./assembly";
 import { followConnectors, resolveAttach, type ConnectorAttach } from "./connectorAttach";
-import { boxGap, placedPart, relatePair, relations, type SpatialPart } from "./spatial";
+import {
+  bodyFaceLandmarks,
+  boxGap,
+  computeOrientTransform,
+  computeRelativeDelta,
+  extractInstanceHoles,
+  parseDirection,
+  placedPart,
+  relatePair,
+  relations,
+  spatialRadarForInstance,
+  type HoleMatchType,
+  type RelativeAlign,
+  type RelativeSide,
+  type SpatialPart,
+} from "./spatial";
+import { PROJECTED_ORIGIN, sketchFrameOn, toSketchXY } from "./sketchFrame";
 import { camWhy, jointTools } from "./jointTools";
 import { assemblyExtraTools, driveJoints, IGNORES, isHardwareInstance, jointMates, jointValues, linkOfMap, pairKey, type AsmHostHooks } from "./assemblyTools";
 import { BOM_FIELDS, bomRows, type Bom } from "./bom";
@@ -66,7 +82,7 @@ import { exprText, VARIABLE_NAME, type Evaluator } from "./expr";
 import { documentSheetProps, sheetProps, type PartInfo } from "./titleBlock";
 import { isLengthUnit, lengthUnitOf } from "./units";
 import { didYouMean, show, type JsonSchema } from "./schema";
-import type { BodyView, Document, Op, RegenView, Tab, Vec3 } from "./types";
+import type { BodyView, Document, Feature, Frame, Op, ParamValue, PartStudio, RegenView, Sketch, Tab, Vec3 } from "./types";
 import { instanceBaseName, withPartNames } from "./verify";
 import { camTools, type CamHost, type CamKernel } from "./cam";
 // R7-C
@@ -1136,30 +1152,100 @@ export function createDocEngine(host: DocHost): DocEngine {
     // ------------------------------------------------------------ assemblies
     {
       name: "get_assembly",
-      description: "An assembly in full: instances (part, configuration, fixed, world position, DOF), connectors, mates (kind, limits, status, current values), relations, explode steps, and the solver's verdict (fully defined or how many degrees of freedom are left).",
-      parameters: obj({ tab: TAB("Assembly") }),
+      description: "An assembly in full: instances (part, configuration, fixed, world position, DOF), connectors, mates (kind, limits, status, current values), relations, explode steps, and the solver's verdict (fully defined or how many degrees of freedom are left). For large assemblies (> 30 instances), automatically summarises secondary rigid-group sub-parts and 4+ identical unjointed fastener arrays unless compact: false is passed.",
+      parameters: obj({
+        tab: TAB("Assembly"),
+        compact: { type: "boolean", description: "Summarise rigid-group sub-parts and 4+ identical unjointed fasteners on large assemblies (default: auto when > 30 instances). Pass false for every raw instance and connector." },
+      }),
       async run(args) {
         const { tab, data: d, error } = await liveAsm(args.tab);
         if (!tab || !d) return { ok: false, error: error! };
-        const r = Object.keys(d.instances).length ? solve(d) : null;
+        const allInsts = Object.values(d.instances);
+        const r = allInsts.length ? solve(d) : null;
         const res = r && !("error" in r) ? r : null;
         const doc = host.doc();
+
+        const useCompact = args.compact === true || (args.compact !== false && allInsts.length > 30);
+        const formatInst = (i: Instance) => ({
+          id: i.id, name: i.name,
+          ...(i.kind === "assembly"
+            ? { kind: "assembly", assembly: isLinkedRef(i.source as AsmSource) ? `${(i.source as AsmSource).document_name ?? i.source.document} › ${i.source.tab}` : doc.tabs[i.source.tab]?.name ?? i.source.tab, ...(isLinkedRef(i.source as AsmSource) ? { version: (i.source as AsmSource).version ?? "workspace" } : {}) }
+            : { part_studio: doc.tabs[i.source.tab]?.name ?? i.source.tab, part: i.source.part }),
+          ...(i.source.configuration ? { configuration: i.source.configuration } : {}),
+          fixed: i.fixed, ...(i.suppressed ? { suppressed: true } : {}),
+          position_mm: round3([i.transform[3], i.transform[7], i.transform[11]]),
+          z_axis: round3([i.transform[2], i.transform[6], i.transform[10]]),
+          ...(res && !i.fixed ? { dof: res.instance_dof?.[i.id] } : {}),
+        });
+
+        let shownInsts = allInsts;
+        let rigidGroupsOut: { id: string; name: string; primary_instance: string; member_count: number }[] | undefined;
+        let fastenerGroupsOut: { part_studio: string; part: string; configuration?: string; count: number; sample_ids: string[] }[] | undefined;
+        let shownConnectors = Object.values(d.connectors);
+
+        if (useCompact) {
+          const secondaryIds = new Set<string>();
+          const groupsSummary: { id: string; name: string; primary_instance: string; member_count: number }[] = [];
+          for (const raw of Object.values(d.groups ?? {})) {
+            const g = raw as { id?: string; name?: string; instances?: string[]; suppressed?: boolean } | null;
+            if (!g || g.suppressed || !Array.isArray(g.instances) || g.instances.length < 2) continue;
+            const active = g.instances.filter((id) => d.instances[id] && !d.instances[id].suppressed);
+            if (active.length < 2) continue;
+            groupsSummary.push({ id: g.id ?? active[0], name: g.name || active[0], primary_instance: active[0], member_count: active.length });
+            for (let k = 1; k < active.length; k++) secondaryIds.add(active[k]);
+          }
+          if (groupsSummary.length) rigidGroupsOut = groupsSummary;
+
+          // Identify instances attached to any movable (non-fastened) mate so they are NEVER rolled up.
+          const movableInsts = new Set<string>();
+          for (const m of Object.values(d.mates)) {
+            if (m.suppressed || m.kind === "fastened") continue;
+            const ca = d.connectors[m.a], cb = d.connectors[m.b];
+            if (ca) movableInsts.add(ca.instance);
+            if (cb) movableInsts.add(cb.instance);
+          }
+
+          const remaining = allInsts.filter((i) => !secondaryIds.has(i.id));
+          const bySource = new Map<string, Instance[]>();
+          const FASTENER_RE = /\b(ISO|DIN|ANSI|ASME)\s*\d|\bM\d+(?:\.\d+)?\s*[x×]\s*\d|\b(screw|bolt|nut|washer|rivet|spacer|standoff)\b/i;
+          for (const i of remaining) {
+            if (i.kind !== "part" || i.suppressed || movableInsts.has(i.id) || !FASTENER_RE.test(i.name)) continue;
+            const key = `${i.source.tab}::${i.source.part}::${i.source.configuration ?? ""}`;
+            const arr = bySource.get(key) ?? [];
+            arr.push(i);
+            bySource.set(key, arr);
+          }
+          const rolledFastenerIds = new Set<string>();
+          const fGroups: { part_studio: string; part: string; configuration?: string; count: number; sample_ids: string[] }[] = [];
+          for (const arr of bySource.values()) {
+            if (arr.length < 4) continue;
+            for (const i of arr) rolledFastenerIds.add(i.id);
+            const first = arr[0];
+            fGroups.push({
+              part_studio: doc.tabs[first.source.tab]?.name ?? first.source.tab,
+              part: first.source.part,
+              ...(first.source.configuration ? { configuration: first.source.configuration } : {}),
+              count: arr.length,
+              sample_ids: arr.slice(0, 3).map((x) => x.id),
+            });
+          }
+          if (fGroups.length) fastenerGroupsOut = fGroups;
+
+          shownInsts = remaining.filter((i) => !rolledFastenerIds.has(i.id));
+          const shownIds = new Set(shownInsts.map((i) => i.id));
+          shownConnectors = shownConnectors.filter((c) => shownIds.has(c.instance) || movableInsts.has(c.instance));
+        }
+
+        const didCompact = useCompact && (shownInsts.length < allInsts.length);
         return {
           ok: true,
           tab: { id: tab.id, name: tab.name },
           ...(res ? { solve: solveSummary(d, res) } : r && "error" in r ? { solve: { error: r.error } } : {}),
-          instances: Object.values(d.instances).map((i) => ({
-            id: i.id, name: i.name,
-            ...(i.kind === "assembly"
-              ? { kind: "assembly", assembly: isLinkedRef(i.source as AsmSource) ? `${(i.source as AsmSource).document_name ?? i.source.document} › ${i.source.tab}` : doc.tabs[i.source.tab]?.name ?? i.source.tab, ...(isLinkedRef(i.source as AsmSource) ? { version: (i.source as AsmSource).version ?? "workspace" } : {}) }
-              : { part_studio: doc.tabs[i.source.tab]?.name ?? i.source.tab, part: i.source.part }),
-            ...(i.source.configuration ? { configuration: i.source.configuration } : {}),
-            fixed: i.fixed, ...(i.suppressed ? { suppressed: true } : {}),
-            position_mm: round3([i.transform[3], i.transform[7], i.transform[11]]),
-            z_axis: round3([i.transform[2], i.transform[6], i.transform[10]]),
-            ...(res && !i.fixed ? { dof: res.instance_dof?.[i.id] } : {}),
-          })),
-          connectors: Object.values(d.connectors).map((c) => ({ id: c.id, instance: d.instances[c.instance]?.name ?? c.instance, origin: c.origin, z_axis: c.z_axis, ...(c.ref ? { ref: c.ref } : {}) })),
+          ...(didCompact ? { total_instances: allInsts.length, compacted: true, note: "Large assembly auto-compacted (rigid-group sub-parts & 4+ identical fasteners summarised). Pass compact: false for every raw instance and connector." } : {}),
+          instances: shownInsts.map(formatInst),
+          ...(rigidGroupsOut ? { rigid_groups: rigidGroupsOut } : {}),
+          ...(fastenerGroupsOut ? { fastener_groups: fastenerGroupsOut } : {}),
+          connectors: shownConnectors.map((c) => ({ id: c.id, instance: d.instances[c.instance]?.name ?? c.instance, origin: c.origin, z_axis: c.z_axis, ...(c.ref ? { ref: c.ref } : {}) })),
           mates: Object.values(d.mates).map((m) => mateRow(d, m, res)),
           relations: Object.values(d.relations).map((x) => ({ id: x.id, name: x.name, kind: x.kind, mate_a: d.mates[x.mate_a]?.name ?? x.mate_a, mate_b: d.mates[x.mate_b]?.name ?? x.mate_b, ...(x.reverse ? { reverse: true } : {}) })),
           explode_steps: Object.values(d.explode_steps).length,
@@ -1224,15 +1310,17 @@ export function createDocEngine(host: DocHost): DocEngine {
     },
     {
       name: "insert_instance",
-      description: "Insert a part from a Component into an assembly (optionally in a configuration). Without a position it goes at the assembly origin, exactly where its Component models it (so parts modelled in place assemble in place); placement \"beside\" puts it next to what is already there instead. The first instance is fixed in place unless fixed is false. Place it exactly with position plus rotate or x_axis/z_axis, or let mates move it. The result gives its position.",
+      description: "Insert one part — or ALL solid parts at once (`part: \"all\"` or `parts: [...]`) — from a Component into an assembly (optionally in a configuration). When inserting multiple parts at once, they are placed in ONE batch op and automatically locked into a rigid group (unless `rigid_group: false`) so multi-body assemblies (e.g. a Sport Body shell with windows/trim) insert in 1 call instead of 20. Without a position it goes at the assembly origin, exactly where its Component models it; placement \"beside\" puts it next to what is already there instead. The first instance is fixed in place unless fixed is false.",
       parameters: obj({
         tab: TAB("Assembly"),
-        part_studio: TAB("Component the part comes from (in `document` when given):"),
+        part_studio: TAB("Component the part(s) come from (in `document` when given):"),
         document: str("Another document's id (find_documents), to link its part; default this document"),
         version: str("With document: a version id to pin, or \"workspace\" (default) to follow its main branch"),
-        part: str("Part id or name in that Component (list_bodies, read_document); default its first part"),
+        part: str("Part id or name in that Component, OR \"all\" to insert every solid part from that Component in one step (default: its first part)"),
+        parts: { type: "array", items: str("Part id or name"), minItems: 1, description: "Explicit list of part ids/names to insert together in one step (alternative to `part: \"all\"`)" },
+        rigid_group: { type: "boolean", description: "When inserting multiple parts together: lock them into a rigid group automatically (default true)" },
         configuration: str("Configuration name of that Component"),
-        name: str("Instance name; default the part's name, numbered for copies"),
+        name: str("Instance name (or rigid-group name when inserting multiple parts); default the part's/Component's name"),
         fixed: { type: "boolean", description: "Fixed in place (mates move the others)" },
         placement: { type: "string", enum: ["origin", "beside"], description: "Without a position: origin (default, where the Component has it) or beside what is there" },
         ...POSE_ARGS,
@@ -1264,36 +1352,112 @@ export function createDocEngine(host: DocHost): DocEngine {
         const solids = allBodies.filter((b) => b.kind !== "surface");
         const bodies = solids.length ? solids : allBodies.filter((b) => (b.mesh?.positions.length ?? 0) >= 9 || !!b.bbox);
         if (!bodies.length) return { ok: false, error: `${ps.name} has no solid part yet; model one first.` };
-        let body = bodies[0];
-        if (typeof args.part === "string") {
+
+        // Resolve single part OR bulk ("all" / explicit parts[]) selection.
+        let selectedBodies = [bodies[0]];
+        const wantAll = typeof args.part === "string" && args.part.trim().toLowerCase() === "all";
+        if (Array.isArray(args.parts) && args.parts.length > 0) {
+          const pool = allBodies.length ? allBodies : bodies;
+          const resolved: typeof bodies = [];
+          for (const raw of args.parts as string[]) {
+            const k = String(raw).replace(/^body:/, "");
+            const hit = pool.find((b) => b.id === k) ?? pool.find((b) => b.name?.toLowerCase() === k.toLowerCase());
+            if (!hit) return { ok: false, error: `parts: ${ps.name} has no part ${show(raw)}; parts: ${pool.map((b) => `${b.name} (${b.id})`).join(", ")}.` };
+            if (!resolved.includes(hit)) resolved.push(hit);
+          }
+          selectedBodies = resolved;
+        } else if (wantAll) {
+          selectedBodies = bodies;
+        } else if (typeof args.part === "string") {
           const k = args.part.replace(/^body:/, "");
           const pool = allBodies.length ? allBodies : bodies;
           const hit = pool.find((b) => b.id === k) ?? pool.find((b) => b.name?.toLowerCase() === k.toLowerCase());
           if (!hit) return { ok: false, error: `part: ${ps.name} has no part ${show(args.part)}; parts: ${pool.map((b) => `${b.name} (${b.id})`).join(", ")}.` };
-          body = hit;
+          selectedBodies = [hit];
         }
-        // Without a position the part goes where its Component has it (the origin), so parts modelled in place
-        // assemble in place; placement "beside" puts it next to what is there, as the Assembly tab's Insert does.
+
+        // Compute combined bounding box for optional "beside" placement.
+        let combinedBox: Box | null = null;
+        for (const b of selectedBodies) if (b.bbox) combinedBox = unionBox(combinedBox, b.bbox);
         let base = IDENT;
         const placed = args.position || args.transform || args.rotate || args.x_axis || args.z_axis;
-        if (!placed && args.placement === "beside" && Object.keys(d.instances).length && body.bbox) {
+        if (!placed && args.placement === "beside" && Object.keys(d.instances).length && combinedBox) {
           let all: Box | null = null;
           for (const i of Object.values(d.instances)) all = unionBox(all, await worldBox(i));
-          base = besidePlacement(body.bbox, all);
+          base = besidePlacement(combinedBox, all);
         }
         const { pose, error: poseError } = poseFrom(args, base);
         if (!pose) return { ok: false, error: poseError! };
-        const id = nowId(host, "i");
-        const name = typeof args.name === "string" && args.name.trim() ? args.name.trim() : copyName(instanceBaseName(body.name, ps.name, bodies.length), Object.values(d.instances).map((i) => i.name));
-        const inst: Instance = {
-          id, name, kind: "part",
-          source: { ...src, part: body.id },
-          transform: pose, fixed: typeof args.fixed === "boolean" ? args.fixed : Object.keys(d.instances).length === 0, suppressed: false, hidden: false,
-        };
-        const box = body.bbox ? boxMoved(body.bbox, pose) : null;
-        return commit(entry(tab.id, "instances", id, inst), `Inserted ${name}${cfg ? ` (${cfg})` : ""}${otherId ? ` from ${doc.name}` : ""} into ${tab.name}`, {
-          instance: { id, name, part: body.id, part_studio: ps.name, ...(otherId ? { from_document: doc.name, linked: version ? `version ${version}` : "follows its main branch" } : {}), ...(cfg ? { configuration: cfg } : {}), fixed: inst.fixed, position_mm: round3([pose[3], pose[7], pose[11]]), ...(box ? { world_box_mm: { min: round3(box.min), max: round3(box.max) } } : {}) },
-        });
+
+        // Single-part fast path (exact original behavior & return shape, plus automatic Spatial Radar when other instances exist).
+        if (selectedBodies.length === 1) {
+          const body = selectedBodies[0];
+          const id = nowId(host, "i");
+          const name = typeof args.name === "string" && args.name.trim() ? args.name.trim() : copyName(instanceBaseName(body.name, ps.name, bodies.length), Object.values(d.instances).map((i) => i.name));
+          const inst: Instance = {
+            id, name, kind: "part",
+            source: { ...src, part: body.id },
+            transform: pose, fixed: typeof args.fixed === "boolean" ? args.fixed : Object.keys(d.instances).length === 0, suppressed: false, hidden: false,
+          };
+          const box = body.bbox ? boxMoved(body.bbox, pose) : null;
+          let radar: ReturnType<typeof spatialRadarForInstance> = null;
+          if (box && Object.keys(d.instances).length > 0) {
+            const d2 = { ...d, instances: { ...d.instances, [id]: inst } };
+            const boxes = new Map<string, Box | null>([[id, box]]);
+            for (const other of Object.values(d.instances)) boxes.set(other.id, await worldBox(other));
+            radar = spatialRadarForInstance(d2, id, (x) => boxes.get(x.id));
+          }
+          return commit(entry(tab.id, "instances", id, inst), `Inserted ${name}${cfg ? ` (${cfg})` : ""}${otherId ? ` from ${doc.name}` : ""} into ${tab.name}`, {
+            instance: { id, name, part: body.id, part_studio: ps.name, ...(otherId ? { from_document: doc.name, linked: version ? `version ${version}` : "follows its main branch" } : {}), ...(cfg ? { configuration: cfg } : {}), fixed: inst.fixed, position_mm: round3([pose[3], pose[7], pose[11]]), ...(box ? { world_box_mm: { min: round3(box.min), max: round3(box.max) } } : {}) },
+            ...(radar ? { spatial_radar: radar } : {}),
+          });
+        }
+
+        // Bulk multi-body path: insert every selected body in ONE batch op and optionally lock into a RigidGroup!
+        const takenNames = Object.values(d.instances).map((i) => i.name);
+        const existingEmpty = Object.keys(d.instances).length === 0;
+        const ops: Op[] = [];
+        const created: { id: string; name: string; part: string }[] = [];
+        for (let idx = 0; idx < selectedBodies.length; idx++) {
+          const b = selectedBodies[idx];
+          const id = nowId(host, "i");
+          const nm = copyName(instanceBaseName(b.name, ps.name, bodies.length), takenNames);
+          takenNames.push(nm);
+          const inst: Instance = {
+            id, name: nm, kind: "part",
+            source: { ...src, part: b.id },
+            transform: pose,
+            fixed: typeof args.fixed === "boolean" ? (args.fixed && idx === 0) : (existingEmpty && idx === 0),
+            suppressed: false, hidden: false,
+          };
+          ops.push(entry(tab.id, "instances", id, inst));
+          created.push({ id, name: nm, part: b.id });
+        }
+        let groupInfo: { id: string; name: string; primary_instance: string; member_count: number } | undefined;
+        if (args.rigid_group !== false) {
+          const gId = nowId(host, "g");
+          const takenGroups = Object.values(d.groups ?? {}).map((g) => (g as { name?: string })?.name ?? "").filter(Boolean);
+          const gName = copyName((typeof args.name === "string" && args.name.trim()) || ps.name, takenGroups);
+          ops.push(entry(tab.id, "groups", gId, { id: gId, name: gName, instances: created.map((c) => c.id), suppressed: false }));
+          groupInfo = { id: gId, name: gName, primary_instance: created[0].id, member_count: created.length };
+        }
+        const worldBoxMoved = combinedBox ? boxMoved(combinedBox, pose) : null;
+        return commit(
+          { op: "batch", ops },
+          `Inserted ${created.length} parts from ${ps.name}${groupInfo ? ` as rigid group ${groupInfo.name}` : ""} into ${tab.name}`,
+          {
+            instances_inserted: created.length,
+            primary_instance: {
+              id: created[0].id,
+              name: created[0].name,
+              part: created[0].part,
+              part_studio: ps.name,
+              position_mm: round3([pose[3], pose[7], pose[11]]),
+              ...(worldBoxMoved ? { world_box_mm: { min: round3(worldBoxMoved.min), max: round3(worldBoxMoved.max) } } : {}),
+            },
+            ...(groupInfo ? { rigid_group: groupInfo, note: "All parts locked into one rigid group; move or mate only primary_instance." } : { instances: created }),
+          },
+        );
       },
     },
     {
@@ -1416,7 +1580,620 @@ export function createDocEngine(host: DocHost): DocEngine {
           }
           extra = { solve: solveSummary(d2, r, [inst.id]), ...(moved.names.length ? { moved_by_mates: moved.names } : {}) };
         }
+        if (posed && Object.keys(d2.instances).length > 1) {
+          const finalInsts: Record<string, Instance> = { ...d2.instances };
+          for (const op of ops) {
+            if (op.op === "set_entry" && op.collection === "instances" && op.value) {
+              finalInsts[op.id] = op.value as Instance;
+            }
+          }
+          const boxes = new Map<string, Box | null>();
+          for (const cur of Object.values(finalInsts)) boxes.set(cur.id, await worldBox(cur));
+          const radar = spatialRadarForInstance({ ...d2, instances: finalInsts }, inst.id, (x) => boxes.get(x.id));
+          if (radar) extra = { ...extra, spatial_radar: radar };
+        }
         return commit(batch(ops), `${next.name}: ${what.join(", ")}`, extra);
+      },
+    },
+    {
+      name: "place_relative",
+      description:
+        "Seat an assembly instance semantically relative to another instance (top/bottom/left/right/front/back/center) with optional clearance, alignment overrides, fine offset, and automatic as-built mate — NO manual 3D coordinate arithmetic needed. Computes the exact flush bounding-box delta, solves against mates, optionally creates a fastened/planar mate, and returns spatial_radar confirming 0 mm contact and 0 clashes.",
+      parameters: obj(
+        {
+          tab: TAB("Assembly"),
+          instance: str("Instance id or name to move"),
+          target: str("Reference instance id or name to seat against"),
+          side: {
+            type: "string",
+            enum: ["top", "bottom", "left", "right", "front", "back", "center"],
+            description: "Which side of target to seat instance on: top (+Z), bottom (-Z), right (+X), left (-X), back (+Y), front (-Y), or center (align all 3 centres).",
+          },
+          align: {
+            type: "array",
+            items: { type: "string", enum: ["x", "y", "z", "min_x", "max_x", "min_y", "max_y", "min_z", "max_z"] },
+            description: "Optional alignment overrides on transverse axes (default centres the two transverse axes; use min_x/max_x/min_y/max_y/min_z/max_z to align edges flush).",
+          },
+          clearance_mm: { type: "number", description: "Gap along the placement normal in mm (default 0 = flush touching)." },
+          offset_mm: vec3("Optional fine [dx, dy, dz] shift in mm applied after semantic seating."),
+          mate: {
+            type: "string",
+            enum: ["none", "fastened", "planar"],
+            description: "Optionally lock instance to target with an as-built mate once seated (default 'none').",
+          },
+        },
+        ["instance", "target", "side"],
+      ),
+      mutates: true,
+      async run(args) {
+        const { tab, data: d, error } = await liveAsm(args.tab);
+        if (!tab || !d) return { ok: false, error: error! };
+        const { item: inst, error: e1 } = byIdOrName(d.instances, args.instance, "instance");
+        if (!inst) return { ok: false, error: e1! };
+        const { item: target, error: e2 } = byIdOrName(d.instances, args.target, "instance");
+        if (!target) return { ok: false, error: e2! };
+        if (inst.id === target.id) return { ok: false, error: "instance and target must be different instances." };
+        const [iBox, tBox] = await Promise.all([worldBox(inst), worldBox(target)]);
+        if (!iBox) return { ok: false, error: `Could not read bounding box of ${inst.name}.` };
+        if (!tBox) return { ok: false, error: `Could not read bounding box of ${target.name}.` };
+
+        const side = String(args.side) as RelativeSide;
+        const align = Array.isArray(args.align) ? (args.align as RelativeAlign[]) : [];
+        const clearance = typeof args.clearance_mm === "number" && Number.isFinite(args.clearance_mm) ? args.clearance_mm : 0;
+        const offset: [number, number, number] =
+          Array.isArray(args.offset_mm) && args.offset_mm.length === 3
+            ? [Number(args.offset_mm[0]) || 0, Number(args.offset_mm[1]) || 0, Number(args.offset_mm[2]) || 0]
+            : [0, 0, 0];
+
+        const delta = computeRelativeDelta(iBox, tBox, side, align, clearance, offset);
+        const nextTransform: M16 = [...inst.transform];
+        nextTransform[3] += delta[0];
+        nextTransform[7] += delta[1];
+        nextTransform[11] += delta[2];
+        const nextInst: Instance = { ...inst, transform: nextTransform };
+
+        const ops: Op[] = [entry(tab.id, "instances", inst.id, nextInst)];
+        const d2: AssemblyData = {
+          ...d,
+          instances: { ...d.instances, [inst.id]: nextInst },
+          connectors: { ...d.connectors },
+          mates: { ...d.mates },
+        };
+
+        const mateChoice = typeof args.mate === "string" ? args.mate : "none";
+        let addedMate: { id: string; name: string; kind: string } | undefined;
+        if (mateChoice === "fastened" || mateChoice === "planar") {
+          const zAxis: Vec3 =
+            side === "top" ? [0, 0, 1] : side === "bottom" ? [0, 0, -1] : side === "right" ? [1, 0, 0] : side === "left" ? [-1, 0, 0] : side === "back" ? [0, 1, 0] : side === "front" ? [0, -1, 0] : [0, 0, 1];
+          const xAxis = orthoX(zAxis);
+          const worldOrigin: Vec3 = [
+            (iBox.min[0] + iBox.max[0]) / 2 + delta[0],
+            (iBox.min[1] + iBox.max[1]) / 2 + delta[1],
+            (iBox.min[2] + iBox.max[2]) / 2 + delta[2],
+          ];
+          const toLocal = (m: M16, wP: Vec3, wX: Vec3, wZ: Vec3) => {
+            const inv = invRigid(m);
+            return { origin: applyM(inv, wP), x_axis: norm(rotateM(inv, wX)), z_axis: norm(rotateM(inv, wZ)) };
+          };
+          const cAId = nowId(host, "mc");
+          const cBId = nowId(host, "mc");
+          const locA = toLocal(target.transform, worldOrigin, xAxis, zAxis);
+          const locB = toLocal(nextInst.transform, worldOrigin, xAxis, zAxis);
+          const cA: Connector = { id: cAId, instance: target.id, ...locA };
+          const cB: Connector = { id: cBId, instance: nextInst.id, ...locB };
+          const mId = nowId(host, "m");
+          const mName = copyName(`${inst.name} on ${target.name}`, Object.values(d.mates).map((m) => m.name));
+          const mateVal = {
+            id: mId,
+            name: mName,
+            kind: mateChoice,
+            a: cAId,
+            b: cBId,
+            offset: 0,
+            angle: 0,
+            flip: false,
+            suppressed: false,
+          };
+          d2.connectors[cAId] = cA;
+          d2.connectors[cBId] = cB;
+          d2.mates[mId] = mateVal as unknown as AssemblyData["mates"][string];
+          ops.push(
+            entry(tab.id, "connectors", cAId, cA),
+            entry(tab.id, "connectors", cBId, cB),
+            entry(tab.id, "mates", mId, mateVal),
+          );
+          addedMate = { id: mId, name: mName, kind: mateChoice };
+        }
+
+        const r = solve(d2);
+        let extra: Record<string, unknown> = {
+          moved_mm: round3(delta),
+          position_mm: round3([nextTransform[3], nextTransform[7], nextTransform[11]]),
+          ...(addedMate ? { mate: addedMate } : {}),
+        };
+        if (!("error" in r)) {
+          if (r.status === "conflicting") {
+            return { ok: false, error: `Could not seat ${inst.name} on ${side} of ${target.name}: mates conflict (${solveWords(r)}).` };
+          }
+          const moved = movedOps(tab.id, d2, r);
+          for (const op of moved.ops) {
+            const id = (op as { id: string }).id;
+            if (id === inst.id) ops[0] = op;
+            else ops.push(op);
+          }
+          extra = { ...extra, solve: solveSummary(d2, r, [inst.id]), ...(moved.names.length ? { moved_by_mates: moved.names } : {}) };
+        }
+
+        const finalInsts: Record<string, Instance> = { ...d2.instances };
+        for (const op of ops) {
+          if (op.op === "set_entry" && op.collection === "instances" && op.value) {
+            finalInsts[op.id] = op.value as Instance;
+          }
+        }
+        const boxes = new Map<string, Box | null>();
+        for (const cur of Object.values(finalInsts)) boxes.set(cur.id, await worldBox(cur));
+        const radar = spatialRadarForInstance({ ...d2, instances: finalInsts }, inst.id, (x) => boxes.get(x.id));
+        if (radar) extra = { ...extra, spatial_radar: radar };
+
+        return commit(
+          batch(ops),
+          `Seated ${inst.name} on ${side} of ${target.name}${addedMate ? ` (${addedMate.kind} mate)` : ""}`,
+          extra,
+        );
+      },
+    },
+    {
+      name: "orient_instance",
+      description:
+        "Rotate an assembly instance cleanly in place about its visual bounding-box centre using semantic directions — NO Euler angles or rotation matrices needed. Pick a face ('top'|'bottom'|'front'|'back'|'left'|'right'|'largest'|'hole' or 'face:...') and point it toward '+x'|'-x'|'+y'|'-y'|'+z'|'-z'|'up'|'down'|'left'|'right'|'front'|'back' (with optional secondary up_face/up roll control), OR pass align_hole_with { instance, ref?, coaxial?: true } to align its bore axis with another part's hole. Solves mates and returns spatial_radar.",
+      parameters: obj(
+        {
+          tab: TAB("Assembly"),
+          instance: str("Instance id or name to rotate"),
+          face: str("Face or axis on this instance: 'top'|'bottom'|'front'|'back'|'left'|'right'|'largest'|'hole' or exact 'face:...' ref (default 'top', or 'hole' when align_hole_with is given)"),
+          point_toward: {
+            anyOf: [
+              { type: "string", enum: ["+x", "-x", "+y", "-y", "+z", "-z", "right", "left", "back", "front", "top", "bottom", "up", "down"] },
+              vec3("Target world direction [x, y, z]"),
+            ],
+            description: "World direction to point the chosen face/axis toward.",
+          },
+          up_face: str("Optional secondary face landmark ('top'|'bottom'|'front'|'back'|'left'|'right'|'face:...') to keep aligned with `up`."),
+          up: {
+            anyOf: [
+              { type: "string", enum: ["+x", "-x", "+y", "-y", "+z", "-z", "right", "left", "back", "front", "top", "bottom", "up", "down"] },
+              vec3("Secondary world up direction [x, y, z]"),
+            ],
+            description: "World direction for up_face (or the part's local +Z if up_face is omitted) after the primary alignment.",
+          },
+          align_hole_with: obj(
+            {
+              instance: str("Target instance whose hole/bore axis to align with"),
+              ref: str("Optional specific cylindrical face ref on the target instance (default: its largest hole/cylinder)"),
+              coaxial: { type: "boolean", description: "If true, also translate perpendicular to the axis so the two hole axes become strictly coaxial (default false)." },
+            },
+            ["instance"],
+          ),
+        },
+        ["instance"],
+      ),
+      mutates: true,
+      async run(args) {
+        const { tab, data: d, error } = await liveAsm(args.tab);
+        if (!tab || !d) return { ok: false, error: error! };
+        const { item: inst, error: e1 } = byIdOrName(d.instances, args.instance, "instance");
+        if (!inst) return { ok: false, error: e1! };
+        const pb = await partBody(inst);
+        if (!pb.body || !pb.body.bbox) return { ok: false, error: pb.error ?? `Could not read geometry of ${inst.name}.` };
+        const instBox = boxMoved(pb.body.bbox, inst.transform);
+
+        const resolveAxisOnBody = (
+          m: M16,
+          body: BodyView,
+          spec: string,
+        ): { dir: Vec3; origin?: Vec3; label: string } | { error: string } => {
+          const s = spec.trim();
+          const faces = body.faces ?? [];
+          // Direct face ref
+          if (s.startsWith("face:")) {
+            const f = faces.find((x) => x.ref === s);
+            if (!f) return { error: `Face ${show(s)} not found on ${body.name ?? body.id}.` };
+            if (f.normal) return { dir: norm(rotateM(m, f.normal)), origin: f.origin ? applyM(m, f.origin) : undefined, label: s };
+            if (f.axis) return { dir: norm(rotateM(m, f.axis.dir)), origin: applyM(m, f.axis.origin), label: s };
+            return { error: `Face ${show(s)} has no normal or axis.` };
+          }
+          const low = s.toLowerCase();
+          if (low === "hole" || low === "bore" || low === "axis") {
+            const holeFaces = faces
+              .filter((f) => f.type === "cylinder" && f.axis && f.radius != null && f.radius > 0)
+              .sort((a, b) => {
+                const ah = a.class === "hole" || a.concave ? 1 : 0;
+                const bh = b.class === "hole" || b.concave ? 1 : 0;
+                return bh - ah || (b.radius ?? 0) - (a.radius ?? 0);
+              });
+            if (!holeFaces.length) return { error: `${body.name ?? body.id} has no cylindrical hole or shaft axis.` };
+            const hf = holeFaces[0];
+            return { dir: norm(rotateM(m, hf.axis!.dir)), origin: applyM(m, hf.axis!.origin), label: hf.ref };
+          }
+          if (low === "largest") {
+            const pf = faces
+              .filter((f) => f.type === "plane" && f.normal)
+              .sort((a, b) => (b.area ?? 0) - (a.area ?? 0))[0];
+            if (!pf) return { error: `${body.name ?? body.id} has no planar faces.` };
+            return { dir: norm(rotateM(m, pf.normal!)), origin: pf.origin ? applyM(m, pf.origin) : undefined, label: pf.ref };
+          }
+          // Semantic landmark in CURRENT world coordinates (or part local cardinal normal if no planar face)
+          const wantDir = parseDirection(low);
+          if (wantDir) {
+            const worldPlanes = faces
+              .filter((f) => f.type === "plane" && f.normal)
+              .map((f) => ({ f, wn: norm(rotateM(m, f.normal!)) }));
+            const best = worldPlanes
+              .filter((x) => dot(x.wn, wantDir) > 0.7)
+              .sort((a, b) => dot(b.wn, wantDir) - dot(a.wn, wantDir) || (b.f.area ?? 0) - (a.f.area ?? 0))[0];
+            if (best) return { dir: best.wn, origin: best.f.origin ? applyM(m, best.f.origin) : undefined, label: `${low} (${best.f.ref})` };
+            // Fallback to rotated local cardinal axis if the part has no planar face on that side
+            return { dir: norm(rotateM(m, wantDir)), label: `local ${low}` };
+          }
+          return { error: `Unknown face specifier ${show(spec)}. Use 'top'|'bottom'|'front'|'back'|'left'|'right'|'largest'|'hole' or a 'face:...' ref.` };
+        };
+
+        const alignHole = args.align_hole_with as { instance: string; ref?: string; coaxial?: boolean } | undefined;
+        let fromAxis: Vec3;
+        let fromOrigin: Vec3 | undefined;
+        let toAxis: Vec3;
+        let targetOrigin: Vec3 | undefined;
+        let whatLabel = "";
+
+        if (alignHole) {
+          const { item: target, error: e2 } = byIdOrName(d.instances, alignHole.instance, "instance");
+          if (!target) return { ok: false, error: e2! };
+          const tb = await partBody(target);
+          if (!tb.body) return { ok: false, error: tb.error ?? `Could not read geometry of ${target.name}.` };
+
+          const srcSpec = typeof args.face === "string" && args.face.trim() ? args.face : "hole";
+          const srcRes = resolveAxisOnBody(inst.transform, pb.body, srcSpec);
+          if ("error" in srcRes) return { ok: false, error: srcRes.error };
+
+          const tgtSpec = typeof alignHole.ref === "string" && alignHole.ref.trim() ? alignHole.ref : "hole";
+          const tgtRes = resolveAxisOnBody(target.transform, tb.body, tgtSpec);
+          if ("error" in tgtRes) return { ok: false, error: tgtRes.error };
+
+          fromAxis = srcRes.dir;
+          fromOrigin = srcRes.origin;
+          // Choose the sign of target axis closest to current fromAxis to avoid unnecessary 180° flips
+          toAxis = dot(fromAxis, tgtRes.dir) < 0 ? ([-tgtRes.dir[0], -tgtRes.dir[1], -tgtRes.dir[2]] as Vec3) : tgtRes.dir;
+          targetOrigin = tgtRes.origin;
+          whatLabel = `aligned ${srcRes.label} with ${target.name} (${tgtRes.label})`;
+        } else {
+          if (args.point_toward === undefined) {
+            return { ok: false, error: "Provide point_toward (e.g. '+z', '-y') or align_hole_with." };
+          }
+          const parsedTo = parseDirection(args.point_toward);
+          if (!parsedTo) return { ok: false, error: `Invalid point_toward direction ${show(args.point_toward)}.` };
+          const srcSpec = typeof args.face === "string" && args.face.trim() ? args.face : "top";
+          const srcRes = resolveAxisOnBody(inst.transform, pb.body, srcSpec);
+          if ("error" in srcRes) return { ok: false, error: srcRes.error };
+          fromAxis = srcRes.dir;
+          toAxis = parsedTo;
+          whatLabel = `pointed ${srcRes.label} toward ${typeof args.point_toward === "string" ? args.point_toward : JSON.stringify(args.point_toward)}`;
+        }
+
+        let upFrom: Vec3 | undefined;
+        let upTo: Vec3 | undefined;
+        if (args.up !== undefined) {
+          const parsedUp = parseDirection(args.up);
+          if (!parsedUp) return { ok: false, error: `Invalid up direction ${show(args.up)}.` };
+          upTo = parsedUp;
+          if (typeof args.up_face === "string" && args.up_face.trim()) {
+            const upRes = resolveAxisOnBody(inst.transform, pb.body, args.up_face);
+            if ("error" in upRes) return { ok: false, error: upRes.error };
+            upFrom = upRes.dir;
+          } else {
+            upFrom = norm(rotateM(inst.transform, [0, 0, 1]));
+          }
+        }
+
+        let nextTransform = computeOrientTransform(inst.transform, instBox, fromAxis, toAxis, upFrom, upTo);
+
+        // Optional coaxial shift perpendicular to the target hole axis
+        if (alignHole?.coaxial && fromOrigin && targetOrigin) {
+          // Find where the local hole origin landed after rotation
+          const invOld = invRigid(inst.transform);
+          const localHoleOrigin = applyM(invOld, fromOrigin);
+          const newWorldHoleOrigin = applyM(nextTransform, localHoleOrigin);
+          const diff: Vec3 = [
+            targetOrigin[0] - newWorldHoleOrigin[0],
+            targetOrigin[1] - newWorldHoleOrigin[1],
+            targetOrigin[2] - newWorldHoleOrigin[2],
+          ];
+          const along = dot(diff, toAxis);
+          const perp: Vec3 = [diff[0] - toAxis[0] * along, diff[1] - toAxis[1] * along, diff[2] - toAxis[2] * along];
+          nextTransform = [...nextTransform];
+          nextTransform[3] += perp[0];
+          nextTransform[7] += perp[1];
+          nextTransform[11] += perp[2];
+          whatLabel += " (coaxial)";
+        }
+
+        const nextInst: Instance = { ...inst, transform: nextTransform };
+        const d2: AssemblyData = { ...d, instances: { ...d.instances, [inst.id]: nextInst } };
+        const ops: Op[] = [entry(tab.id, "instances", inst.id, nextInst)];
+        let extra: Record<string, unknown> = {
+          oriented: whatLabel,
+          position_mm: round3([nextTransform[3], nextTransform[7], nextTransform[11]]),
+        };
+
+        const r = solve(d2);
+        if (!("error" in r)) {
+          if (r.status === "conflicting") {
+            return { ok: false, error: `Could not orient ${inst.name}: mates conflict (${solveWords(r)}).` };
+          }
+          const moved = movedOps(tab.id, d2, r);
+          for (const op of moved.ops) {
+            const id = (op as { id: string }).id;
+            if (id === inst.id) ops[0] = op;
+            else ops.push(op);
+          }
+          extra = { ...extra, solve: solveSummary(d2, r, [inst.id]), ...(moved.names.length ? { moved_by_mates: moved.names } : {}) };
+        }
+
+        const finalInsts: Record<string, Instance> = { ...d2.instances };
+        for (const op of ops) {
+          if (op.op === "set_entry" && op.collection === "instances" && op.value) {
+            finalInsts[op.id] = op.value as Instance;
+          }
+        }
+        const boxes = new Map<string, Box | null>();
+        for (const cur of Object.values(finalInsts)) boxes.set(cur.id, await worldBox(cur));
+        const radar = spatialRadarForInstance({ ...d2, instances: finalInsts }, inst.id, (x) => boxes.get(x.id));
+        if (radar) extra = { ...extra, spatial_radar: radar };
+
+        return commit(batch(ops), `Oriented ${inst.name}: ${whatLabel}`, extra);
+      },
+    },
+    {
+      name: "match_holes",
+      description:
+        "Extract exact cylindrical mounting hole coordinates from one or more placed COTS/assembly instances (in world mm, transformed into the target Component's coordinate frame), compute ISO mating diameters (clearance, tap drill, H7 press/slip, or same), and — when apply: true — automatically create a native parametric Sketch + through-Hole feature(s) on target_part_studio with 0.00 mm coaxial precision.",
+      parameters: obj(
+        {
+          tab: TAB("Assembly"),
+          source_instances: {
+            type: "array",
+            items: { type: "string", minLength: 1 },
+            minItems: 1,
+            description: "Assembly instance ids or names whose cylindrical holes to project (e.g. ['Raspberry Pi Pico H', 'Servo Bracket']).",
+          },
+          target_part_studio: str("Target Component tab id or name onto which holes should be projected (required when apply: true)."),
+          hole_type: {
+            type: "string",
+            enum: ["clearance", "tap", "press", "same"],
+            description: "Diameter rule for mating holes: 'clearance' (ISO 273 medium, default), 'tap' (metric tap drill), 'press' (+0.02 mm H7 slip/press), or 'same'.",
+          },
+          clearance_mm: { type: "number", description: "Optional explicit diameter offset in mm overriding the ISO table." },
+          axis_filter: {
+            type: "string",
+            enum: ["z", "x", "y", "all"],
+            description: "Filter holes by world axis direction (default 'z' when apply: true, else 'all').",
+          },
+          plane_ref: str("Optional sketch plane ref in target_part_studio (e.g. 'plane:top' or 'face:...'); defaults to the target body's top planar face, or 'plane:top'."),
+          apply: {
+            type: "boolean",
+            description: "If true, atomically add a native parametric Sketch + drilled Hole feature(s) to target_part_studio (default false = inspect & return exact sketch coordinates).",
+          },
+        },
+        ["source_instances"],
+      ),
+      mutates: true,
+      async run(args) {
+        const { tab, data: d, error } = await liveAsm(args.tab);
+        if (!tab || !d) return { ok: false, error: error! };
+
+        const apply = args.apply === true;
+        const holeType = (typeof args.hole_type === "string" ? args.hole_type : "clearance") as HoleMatchType;
+        const clearanceOverride = typeof args.clearance_mm === "number" && Number.isFinite(args.clearance_mm) ? args.clearance_mm : undefined;
+        const axisFilter = (typeof args.axis_filter === "string" ? args.axis_filter : apply ? "z" : "all") as "z" | "x" | "y" | "all";
+
+        const rawSources = Array.isArray(args.source_instances) ? (args.source_instances as string[]) : [];
+        if (!rawSources.length) return { ok: false, error: "source_instances must name at least one instance." };
+
+        const extracted = [];
+        for (const sKey of rawSources) {
+          const { item: inst, error: e } = byIdOrName(d.instances, sKey, "instance");
+          if (!inst) return { ok: false, error: e! };
+          const pb = await partBody(inst);
+          if (!pb.body) return { ok: false, error: pb.error ?? `Could not read geometry of ${inst.name}.` };
+          const found = extractInstanceHoles(inst, pb.body, holeType, clearanceOverride, axisFilter);
+          extracted.push(...found);
+        }
+
+        if (!extracted.length) {
+          return {
+            ok: false,
+            error: `No cylindrical holes matching axis_filter='${axisFilter}' found on ${rawSources.join(", ")}.`,
+          };
+        }
+
+        // Resolve optional target_part_studio and transform world coordinates into its local frame
+        let targetTab: Tab | undefined;
+        let targetInstTransform: M16 = IDENT;
+        let targetRegen: RegenView | null = null;
+        if (typeof args.target_part_studio === "string" && args.target_part_studio.trim()) {
+          const ft = findTab(host.doc(), args.target_part_studio, "part_studio");
+          if (!ft.tab) return { ok: false, error: ft.error! };
+          targetTab = ft.tab;
+          // If the target Component is placed in this assembly, transform holes by inverse of its instance transform
+          const placedTarget = Object.values(d.instances).find(
+            (i) => !i.suppressed && i.kind !== "assembly" && i.source.tab === targetTab!.id && (!i.source.document || i.source.document === host.doc().id),
+          );
+          if (placedTarget) targetInstTransform = placedTarget.transform;
+          targetRegen = await regenOf(targetTab.id, null).catch(() => null);
+        } else if (apply) {
+          return { ok: false, error: "target_part_studio is required when apply: true." };
+        }
+
+        const invTarget = invRigid(targetInstTransform);
+
+        // Choose sketch plane & 2D frame on target_part_studio
+        let planeRef = typeof args.plane_ref === "string" && args.plane_ref.trim() ? args.plane_ref.trim() : "";
+        const PRINCIPAL_LOCAL: Record<string, Frame> = {
+          "plane:top": { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], n: [0, 0, 1] },
+          "plane:front": { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1], n: [0, -1, 0] },
+          "plane:right": { origin: [0, 0, 0], x: [0, 1, 0], y: [0, 0, 1], n: [1, 0, 0] },
+        };
+        if (!planeRef && targetRegen?.bodies?.length) {
+          const lm = bodyFaceLandmarks(targetRegen.bodies[0]);
+          if (axisFilter === "x" && lm?.right) planeRef = lm.right.ref;
+          else if (axisFilter === "y" && lm?.back) planeRef = lm.back.ref;
+          else if (lm?.top) planeRef = lm.top.ref;
+        }
+        if (!planeRef) {
+          planeRef = axisFilter === "x" ? "plane:right" : axisFilter === "y" ? "plane:front" : "plane:top";
+        }
+
+        const planeFrame: Frame =
+          PRINCIPAL_LOCAL[planeRef] ??
+          sketchFrameOn(planeRef, targetRegen?.planes?.[planeRef], true) ??
+          PRINCIPAL_LOCAL["plane:top"];
+
+        const r3Local = (n: number) => Math.round(n * 1000) / 1000 || 0;
+        const projected = extracted.map((h, idx) => {
+          const localCenter = applyM(invTarget, h.center_mm);
+          const xy = toSketchXY(planeFrame, localCenter);
+          return {
+            index: idx + 1,
+            point_id: `mh_${idx + 1}`,
+            source_instance: h.source_instance,
+            source_ref: h.ref,
+            world_center_mm: h.center_mm,
+            world_axis: h.axis,
+            local_center_mm: round3(localCenter),
+            sketch_xy_mm: [r3Local(xy[0]), r3Local(xy[1])] as [number, number],
+            source_diameter_mm: h.source_diameter_mm,
+            diameter_mm: h.recommended_diameter_mm,
+            ...(h.nominal_metric ? { nominal_metric: h.nominal_metric } : {}),
+          };
+        });
+
+        // Group by recommended diameter for clean per-size native Hole features
+        const byDiam = new Map<number, typeof projected>();
+        for (const p of projected) {
+          const list = byDiam.get(p.diameter_mm) ?? [];
+          list.push(p);
+          byDiam.set(p.diameter_mm, list);
+        }
+
+        const groups = [...byDiam.entries()].map(([diameter_mm, pts]) => ({
+          diameter_mm,
+          ...(pts[0].nominal_metric ? { nominal_metric: pts[0].nominal_metric } : {}),
+          count: pts.length,
+          points_xy_mm: pts.map((p) => p.sketch_xy_mm),
+        }));
+
+        if (!apply || !targetTab) {
+          return {
+            ok: true,
+            mode: "inspect",
+            hole_type: holeType,
+            ...(targetTab ? { target_part_studio: targetTab.name, plane_ref: planeRef } : {}),
+            count: projected.length,
+            groups,
+            holes: projected,
+            note: targetTab
+              ? `Call match_holes again with apply: true to automatically create the native Sketch + Hole features on ${targetTab.name}.`
+              : "Pass target_part_studio and apply: true to automatically create native Sketch + Hole features.",
+          };
+        }
+
+        // Apply: build native parametric Sketch (fixed points at exact XY) + one native Hole feature per diameter group
+        const ps = targetTab.kind as PartStudio;
+        const existingFeats = Object.values(ps.features ?? {}).sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id.localeCompare(b.id)));
+        let lastOrder: string | null = existingFeats.length ? existingFeats[existingFeats.length - 1].order : null;
+        const takenNames = existingFeats.map((f) => f.name);
+
+        const nextOrder = () => {
+          lastOrder = host.orderKeyBetween(lastOrder, null);
+          return lastOrder;
+        };
+
+        const sketchId = nowId(host, "sk");
+        const sketchName = nextName("Matched Holes Sketch", takenNames);
+        takenNames.push(sketchName);
+        const sketchGeom: Sketch = {
+          points: projected.map((p) => ({ id: p.point_id, x: p.sketch_xy_mm[0], y: p.sketch_xy_mm[1] })),
+          entities: [],
+          constraints: projected.map((p) => ({ type: "fix" as const, p: p.point_id, x: p.sketch_xy_mm[0], y: p.sketch_xy_mm[1] })),
+        };
+        const sketchFeat: Feature = {
+          id: sketchId,
+          name: sketchName,
+          order: nextOrder(),
+          kind: "sketch",
+          suppressed: false,
+          params: {
+            plane: { t: "refs", v: [planeRef] },
+            geometry: { t: "json", v: sketchGeom },
+            construction: { t: "json", v: [] },
+            origin: PROJECTED_ORIGIN,
+          },
+        };
+
+        const ops: Op[] = [{ op: "add_feature", tab: targetTab.id, feature: sketchFeat }];
+        const createdHoles: { id: string; name: string; diameter_mm: number; count: number; point_refs: string[] }[] = [];
+
+        for (const [diameter_mm, pts] of byDiam.entries()) {
+          const holeId = nowId(host, "ho");
+          const holeLabelBase = pts[0].nominal_metric
+            ? `Matched ${pts[0].nominal_metric} ${holeType} Hole`
+            : `Matched Ø${diameter_mm} Hole`;
+          const holeName = copyName(holeLabelBase, takenNames);
+          takenNames.push(holeName);
+          const pointRefs = pts.map((p) => `spoint:${sketchId}:${p.point_id}`);
+          const holeParams: Record<string, ParamValue> = {
+            points: { t: "refs", v: pointRefs },
+            style: { t: "choice", v: "simple" },
+            type: { t: "choice", v: "drilled" },
+            diameter: { t: "expr", v: `${diameter_mm} mm` },
+            end: { t: "choice", v: "through_all" },
+            flip: { t: "bool", v: false },
+          };
+          const holeFeat: Feature = {
+            id: holeId,
+            name: holeName,
+            order: nextOrder(),
+            kind: "hole",
+            suppressed: false,
+            params: holeParams,
+          };
+          ops.push({ op: "add_feature", tab: targetTab.id, feature: holeFeat });
+          createdHoles.push({ id: holeId, name: holeName, diameter_mm, count: pts.length, point_refs: pointRefs });
+        }
+
+        const op = batch(ops);
+        if (host.verifyTabs) {
+          const broken = await host.verifyTabs(op, [targetTab.id]);
+          if (broken.length) {
+            return {
+              ok: false,
+              error: `Matched holes failed rebuild on ${targetTab.name}: ${broken.map((b) => `${b.name}: ${b.message}`).join("; ")}`,
+              failures: broken,
+            };
+          }
+        }
+
+        return commit(
+          op,
+          `Matched ${projected.length} hole(s) from ${rawSources.join(", ")} onto ${targetTab.name} (${createdHoles.length} native Hole feature${createdHoles.length === 1 ? "" : "s"})`,
+          {
+            mode: "applied",
+            target_part_studio: targetTab.name,
+            plane_ref: planeRef,
+            sketch: { id: sketchId, name: sketchName },
+            hole_features: createdHoles,
+            holes: projected,
+          },
+        );
       },
     },
     {

@@ -17,7 +17,9 @@ import type { StudioSnapshot } from "../../context";
 import { docFingerprint, summarizeChanges, type ChangeItem, type ChangeSummary } from "../changes";
 import type { AgentHost } from "../host";
 import type { AgentWorkspace } from "../loop";
-import { docTools, libraryToolsFor, workInComponentTool } from "../toolset";
+import { docTools, libraryToolsFor, cotsToolsFor, workInComponentTool } from "../toolset";
+import { meshViewTools } from "../meshViewsTool";
+import { showcaseSceneTools } from "../sceneTool";
 import { accountTools } from "../accountTools";
 import { readAttachmentTools, type ChatAttachment } from "../attachments";
 import { AgentTransaction } from "../transaction";
@@ -58,8 +60,9 @@ export interface AsmAgentHost {
 export const ASSEMBLY_TOOLS: ReadonlySet<string> = new Set([
   "list_tabs", "create_tab", "list_document_variables", "set_document_variable", "delete_document_variable",
   "get_relationships", "mark_scaffold", "waive_relation_issue",
-  "get_assembly", "get_relations", "insert_instance", "insert_subassembly", "set_instance", "add_mate_connector", "add_mate", "edit_mate", "delete_mate",
+  "get_assembly", "get_relations", "insert_instance", "insert_subassembly", "set_instance", "place_relative", "orient_instance", "match_holes", "add_mate_connector", "add_mate", "edit_mate", "delete_mate",
   "add_relation", "delete_relation", "drive_mate", "solve_assembly", "add_explode_step",
+  "create_bom", "get_bom", "set_bom_properties",
   "set_joints", "save_pose", "go_to_pose", "list_poses", "delete_pose", "create_animation", "list_animations", "delete_animation",
   "create_rigid_group", "edit_rigid_group", "dissolve_rigid_group", "fix_instances", "ignore_interference", "unignore_interference", "check_connectors", "repair_connectors",
   "add_cam_coupling", "set_cam_profile", "inspect_cam", "add_motion_link", "add_as_built_joint", "reach_pose", "find_joint_limits",
@@ -76,7 +79,7 @@ const COMPONENT_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** By voice: everything here except reshaping links and connectors and modelling parts, which want the typed assistant's longer answers. */
-const VOICE_OFF = /^(insert_subassembly|add_mate_connector|create_rigid_group|edit_rigid_group|dissolve_rigid_group|ignore_interference|unignore_interference|check_connectors|repair_connectors|list_tabs|create_tab|list_document_variables|set_document_variable|delete_document_variable|get_relationships|mark_scaffold|waive_relation_issue|list_standard_parts|insert_standard_part|list_attachments|read_attachment)$/;
+const VOICE_OFF = /^(insert_subassembly|add_mate_connector|create_rigid_group|edit_rigid_group|dissolve_rigid_group|ignore_interference|unignore_interference|check_connectors|repair_connectors|list_tabs|create_tab|list_document_variables|set_document_variable|delete_document_variable|get_relationships|mark_scaffold|waive_relation_issue|create_bom|get_bom|set_bom_properties|list_standard_parts|insert_standard_part|search_cots_parts|get_cots_datasheet|import_cots_part|inspect_vendor_url|search_india_vendors|search_simready_assets|import_simready_asset|capture_mesh_views|inspect_design_views|list_attachments|read_attachment)$/;
 export const assemblyVoiceTool = (name: string) => !VOICE_OFF.test(name) && !COMPONENT_TOOLS.has(name) && name !== "work_in_component" && name !== "instance_geometry";
 
 const TITLES: Record<string, string> = {
@@ -95,12 +98,28 @@ const TITLES: Record<string, string> = {
   add_explode_step: "Add an explode step",
   insert_instance: "Insert a part",
   set_instance: "Move a part",
+  place_relative: "Seat part relative to target",
+  orient_instance: "Orient part semantically",
+  match_holes: "Project & drill matching holes",
   play_animation: "Play the animation",
   stop_animation: "Stop the animation",
   show_exploded: "Show the exploded view",
   open_auto_mate: "Run Auto-Mate analysis",
   open_tab: "Open tab",
   generate_image: "Make a picture",
+  search_cots_parts: "Search off-the-shelf parts",
+  get_cots_datasheet: "Read component datasheet",
+  import_cots_part: "Import off-the-shelf STEP",
+  inspect_vendor_url: "Inspect vendor product link",
+  search_india_vendors: "Search Indian component stores",
+  search_simready_assets: "Search NVIDIA SimReady Central",
+  import_simready_asset: "Import NVIDIA SimReady asset",
+  capture_mesh_views: "Capture 6-angle mesh snapshots",
+  inspect_design_views: "Visual 6-angle design review",
+  set_showcase_scene: "Set custom showcase scene",
+  create_bom: "Create BOM",
+  get_bom: "Read BOM",
+  set_bom_properties: "Update BOM properties",
 };
 
 /**
@@ -184,6 +203,21 @@ export function assemblyContext(doc: Document, tabId: string, selection: readonl
   const c = ((tab?.kind as { collections?: Record<string, Record<string, unknown>> })?.collections ?? {}) as Record<string, Record<string, { name?: string; kind?: string }>>;
   const names = (k: string, max = 30) => {
     const all = Object.values(c[k] ?? {}).map((v) => v.name ?? "").filter(Boolean);
+    if (k === "instances" && all.length > max) {
+      // Collapse repeated numbered copies (e.g. "ISO 4762 M3x10 <1>", "<2>", …) into "ISO 4762 M3x10 (×28)" to save context tokens.
+      const counts = new Map<string, number>();
+      const order: string[] = [];
+      for (const raw of all) {
+        const base = raw.replace(/\s*(?:<\d+>|·\s*Part\s+\d+)$/, "").trim() || raw;
+        if (!counts.has(base)) order.push(base);
+        counts.set(base, (counts.get(base) ?? 0) + 1);
+      }
+      const folded = order.map((b) => {
+        const n = counts.get(b) ?? 1;
+        return n > 1 ? `${b} (×${n})` : b;
+      });
+      return folded.length > max ? [...folded.slice(0, max), `… ${folded.length - max} more groups`] : folded;
+    }
     return all.length > max ? [...all.slice(0, max), `… ${all.length - max} more`] : all;
   };
   const mates = Object.values(c.mates ?? {});
@@ -437,16 +471,16 @@ export async function assemblyWorkspace(h: AsmAgentHost, o: { signal?: AbortSign
       return ok.ok ? { ok: true } : { ok: false, error: ok.error };
     },
   });
-  const tools = [...docs.filter((t) => ASSEMBLY_TOOLS.has(t.name)), ...libraryToolsFor(tx), ...driveTools, geometry, focusTool, ...modelling, readCanvasTool({ doc: () => tx.doc() }), ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
+  const tools = [...docs.filter((t) => ASSEMBLY_TOOLS.has(t.name)), ...libraryToolsFor(tx), ...cotsToolsFor(tx), ...meshViewTools(tx), ...showcaseSceneTools(tx), ...driveTools, geometry, focusTool, ...modelling, readCanvasTool({ doc: () => tx.doc() }), ...readAttachmentTools(o.attachments ?? []), ...accountTools(tx), ...view];
   const byName = new Map(tools.map((t) => [t.name, t] as const));
   const coreTools = new Set<string>([
-    "get_assembly", "get_relations", "insert_instance", "set_instance", "add_mate", "edit_mate", "delete_mate",
+    "get_assembly", "get_relations", "insert_instance", "set_instance", "place_relative", "orient_instance", "match_holes", "add_mate", "edit_mate", "delete_mate",
     "drive_mate", "set_joints", "save_pose", "go_to_pose", "list_poses", "create_animation", "list_animations",
     "add_explode_step", "create_rigid_group", "fix_instances", "list_document_variables", "set_document_variable",
-    "get_relationships", "list_standard_parts", "insert_standard_part", "instance_geometry", "work_in_component",
+    "get_relationships", "create_bom", "get_bom", "set_bom_properties", "list_standard_parts", "insert_standard_part", "search_cots_parts", "get_cots_datasheet", "import_cots_part", "inspect_vendor_url", "search_india_vendors", "search_simready_assets", "import_simready_asset", "capture_mesh_views", "inspect_design_views", "instance_geometry", "work_in_component",
     "create_sketch", "edit_sketch", "add_feature", "edit_feature", "delete_feature", "set_variable",
     "list_features", "list_bodies", "find_faces", "find_edges", "measure", "list_variables",
-    "play_animation", "stop_animation", "show_exploded", "open_tab", "generate_image", "create_tab",
+    "play_animation", "stop_animation", "show_exploded", "open_tab", "generate_image", "set_showcase_scene", "create_tab",
   ]);
   const flush = () => {
     const list = after.splice(0);

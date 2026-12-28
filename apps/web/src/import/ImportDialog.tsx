@@ -6,6 +6,8 @@
  * regenerated on the server, so a 20 MB assembly never looks frozen.
  */
 import { phrase } from "../i18n";
+import { askAssistant } from "../ai/ask";
+import { stlRebuildPrompt } from "../ai/agent/meshViews";
 import { type ImportMode, importableParts, planImport } from "@graphicad/ai-core";
 import { Boxes, FileUp, Layers, Package, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -86,6 +88,7 @@ export default function ImportDialog(p: ImportDialogProps) {
   const [colors, setColors] = useState(true);
   const [yUp, setYUp] = useState(false);
   const [stlUnit, setStlUnit] = useState<StlUnit>("mm");
+  const [rebuildParametric, setRebuildParametric] = useState(false);
   /** The placed parts' total volume, measured once the options show (null: not asked). */
   const [volume, setVolume] = useState<number | "busy" | "failed" | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -222,7 +225,16 @@ export default function ImportDialog(p: ImportDialogProps) {
           ? `${plural(plan.bodies.length, "part", "parts")} and ${plural(plan.instances, "instance", "instances")} in ${secs} s. Undo removes the whole import.`
           : `${plural(plan.bodies.length, "part", "parts")} in ${secs} s. Undo removes the whole import.`,
     });
+    const shouldRebuild = a.format === "stl" && rebuildParametric && plan.studios.length > 0;
+    const targetStudio = plan.studios[0];
     p.onClose();
+    if (shouldRebuild && targetStudio) {
+      askAssistant({
+        prompt: stlRebuildPrompt(file.name),
+        send: true,
+        target: { docId: p.docId, tabId: targetStudio },
+      });
+    }
   };
 
   const title = isReplace ? "Replace file" : isAssembly ? "Insert from file" : "Import file";
@@ -393,6 +405,15 @@ export default function ImportDialog(p: ImportDialogProps) {
               <Checkbox className="im-check-wide" checked={yUp} onCheckedChange={setYUp} label="Y axis points up in the file" description="Turns the assembly to stand on Z, as most exports from Fusion and SolidWorks need." />
             )}
             <Checkbox checked={heal} onCheckedChange={setHeal} label="Heal" description={a.format === "stl" ? "Weld vertices and merge coplanar triangles into planar faces." : "Close gaps, sew loose faces into solids."} />
+            {a.format === "stl" && (
+              <Checkbox
+                className="im-check-wide"
+                checked={rebuildParametric}
+                onCheckedChange={setRebuildParametric}
+                label="Rebuild as editable parametric CAD / STEP with AI"
+                description="Captures 6-angle snapshots + exact mm dimensions and hands off to the Assistant to build an editable parametric clone."
+              />
+            )}
             {a.format !== "stl" && (
               <Checkbox checked={colors} onCheckedChange={setColors} label="Keep colours" description="Parts take the file's colours." />
             )}

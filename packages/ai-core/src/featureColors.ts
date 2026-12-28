@@ -39,9 +39,13 @@ export const featureColorValue = (rgb: Rgb): { color: number[] } => ({ color: rg
 
 /** Words the model and people use, kept close to the Parts list palette where it has the colour. */
 export const NAMED_COLORS: Record<string, string> = {
-  red: "#d13d3d", orange: "#ed802e", yellow: "#edbf33", green: "#4d9e4d", teal: "#1a9994", cyan: "#2bb5d1",
+  red: "#d13d3d", orange: "#ed802e", yellow: "#edbf33", green: "#4d9e4d", teal: "#1f6c68", cyan: "#2bb5d1",
   blue: "#4078d9", purple: "#8a4fc7", magenta: "#c23ab0", pink: "#e88ab0", brown: "#8b5a2b",
   black: "#292b30", white: "#f2f2f2", grey: "#9ea6b0", gray: "#9ea6b0", silver: "#c0c4c8", gold: "#d4a52c",
+  // Curated editorial industrial-design tones
+  ivory: "#f1ede4", cream: "#f1ede4", charcoal: "#2f3338", graphite: "#43474d", slate: "#59626d",
+  sage: "#738a66", olive: "#627347", sky: "#5899b8", blush: "#dfa5aa", terracotta: "#c66b4c",
+  ochre: "#c99846", cobalt: "#2d5ea6", brass: "#cfa75c", copper: "#d99474", oak: "#b58d5e",
 };
 
 /** "#rrggbb", "rrggbb", "#rgb" or a colour name → sRGB 0..1; null when nothing is recognised. */

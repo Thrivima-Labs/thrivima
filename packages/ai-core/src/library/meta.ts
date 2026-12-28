@@ -23,6 +23,16 @@ export interface LibraryConfigInfo {
   designation: string;
   description: string;
   mass?: number;
+  /** Optional supplier / vendor name (e.g. "Robu.in", "Sharvi Electronics", "igus", "MISUMI"). */
+  vendor?: string;
+  /** Optional vendor SKU or manufacturer part number (MPN). */
+  part_number?: string;
+  /** Optional unit cost (numeric, in document/BOM currency). */
+  cost?: number;
+  /** Optional currency hint (e.g. "INR", "USD"). */
+  currency?: string;
+  /** Optional product page URL for procurement / BOM traceability. */
+  vendor_url?: string;
 }
 
 const studio = (t: Tab | undefined): (PartStudio & { type: "part_studio" }) | null => (t?.kind.type === "part_studio" ? (t.kind as PartStudio & { type: "part_studio" }) : null);

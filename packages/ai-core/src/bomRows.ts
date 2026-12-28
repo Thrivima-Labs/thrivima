@@ -278,6 +278,7 @@ export function bomRequest(doc: Document, bomTabId?: string, computed: BomComput
   const tree = subassemblyBom({ key: "root", name: asm.name, instances: instances as unknown as InstanceLike[], source: { document: doc.id, tab: asmId } }, readSync, (s) => bomPartKey(s));
   const parts: Record<string, Record<string, unknown>> = {};
   const hardwareKeys = new Set<string>();
+  const cotsSubBodyKeys = new Set<string>();
   for (const { key: base, source: src, instance: i } of tree.parts) {
     const cfg = src.configuration || null;
     // Configurations become their own lines (`key@config`); their properties
@@ -293,6 +294,14 @@ export function bomRequest(doc: Document, bomTabId?: string, computed: BomComput
     // Standard library parts are purchased hardware under their standard designation ("ISO 4762 M3×10", R5-E); imported
     // fasteners are hardware by their name ("M3 × 6 pan head screw", F30).
     const lib = d ? libraryInfo(d as never, src.tab, cfg) : null;
+    // Multi-body COTS STEP components (e.g. a 16-solid Raspberry Pi Pico STEP) count as ONE BOM line
+    // (their primary body), never 16 separate purchased rows.
+    if (d && lib?.family === "cots-step" && src.part) {
+      const cotsBodies = ((collections(d, src.tab).library as Record<string, unknown> | undefined)?.cots_bodies) as unknown;
+      if (Array.isArray(cotsBodies) && cotsBodies.length > 1 && typeof cotsBodies[0] === "string" && src.part !== cotsBodies[0]) {
+        cotsSubBodyKeys.add(key);
+      }
+    }
     const raw = own.name ?? i.name.replace(/ (?:<\d+>|\(\d+\))$/, "");
     // A name the user gave the part in its Component is as much theirs as one given in the BOM: relabelling it from
     // its words turned "Impeller Lock Nut", "Main Shaft Lock Nut" and "Exhaust Turbine 2 Lock Nut" into three
@@ -303,12 +312,12 @@ export function bomRequest(doc: Document, bomTabId?: string, computed: BomComput
     parts[key] = {
       name: (p.name != null && p.name !== "" ? String(p.name) : lib?.designation ?? hw.name) + (cfg && !lib && !props[key]?.name ? ` (${cfg})` : ""),
       type: hardware ? "Hardware" : "Part",
-      part_number: p.part_number ?? "",
+      part_number: p.part_number ?? lib?.part_number ?? "",
       description: p.description ?? lib?.description ?? hw.description,
       material: linkedPart ? (own.material ?? (typeof p.material === "string" ? p.material : "")) : partMaterial(doc, base, p).material,
       made_by: own.made_by ? processLabel(own.made_by) : "",
-      vendor: p.vendor ?? "",
-      cost: Number(p.cost ?? 0),
+      vendor: p.vendor ?? lib?.vendor ?? "",
+      cost: Number(p.cost ?? lib?.cost ?? 0),
       mass: massEntered(p) ? Number(p.mass) : (lib?.mass ?? computed.mass?.[key] ?? computed.mass?.[base] ?? 0),
       purchased: p.purchased != null ? Boolean(p.purchased) : !!lib?.purchased || hardware,
       // Not a column: the tab's tooltip on a relabelled hardware line.
@@ -366,9 +375,15 @@ export function bomRequest(doc: Document, bomTabId?: string, computed: BomComput
   const filter = settings.filter ?? "all";
   const byKind = filter === "hardware" || filter === "parts";
   // The other kind's lines are left out, with a reason gc-bom keeps in `excluded`.
-  const exclusions = byKind
-    ? Object.keys(parts).filter((k) => hardwareKeys.has(k) !== (filter === "hardware")).map((key) => ({ key, reason: filter === "hardware" ? "not hardware" : "hardware" }))
-    : [];
+  // Secondary sub-bodies of multi-body COTS STEP parts are always excluded so one board/connector = Qty 1.
+  const exclusions = [
+    ...[...cotsSubBodyKeys].map((key) => ({ key, reason: "sub-body of COTS component" })),
+    ...(byKind
+      ? Object.keys(parts)
+          .filter((k) => !cotsSubBodyKeys.has(k) && hardwareKeys.has(k) !== (filter === "hardware"))
+          .map((key) => ({ key, reason: filter === "hardware" ? "not hardware" : "hardware" }))
+      : []),
+  ];
   // gc-bom numbers only the lines it lists; number the left-out ones too, in
   // the order it would (first appearance), so numbers never depend on the filter.
   const item_numbers = { ...(settings.item_numbers ?? {}) };

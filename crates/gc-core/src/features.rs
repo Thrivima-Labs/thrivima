@@ -140,6 +140,7 @@ const BODY_OPS: &[(&str, &str)] = &[
     ("intersect", "Intersect"),
 ];
 const FILLET_TYPES: &[(&str, &str)] = &[("constant", "Constant"), ("variable", "Variable")];
+const FILLET_CORNER_STYLES: &[(&str, &str)] = &[("miter", "Miter"), ("ball", "Rolling ball")];
 const VARIABLE: &[&str] = &["variable"];
 const CHAMFER_TYPES: &[(&str, &str)] = &[
     ("equal", "Equal distance"),
@@ -328,6 +329,8 @@ pub fn catalog() -> Vec<FeatureDef> {
                 p("radius2", "End radius", ParamKind::Length, expr("4 mm")).when("type", VARIABLE),
                 p("radii", "Radii along edge", ParamKind::Text, ParamValue::Text(String::new())).when("type", VARIABLE),
                 p("flip", "Flip", ParamKind::Bool, ParamValue::Bool(false)).when("type", VARIABLE),
+                p("corner_style", "Inside corner", opts(FILLET_CORNER_STYLES), choice("miter"))
+                    .help("Where convex rounds meet a sharp inside edge: Miter trims them cleanly against each other; Rolling ball swings a smooth torus blend around the edge."),
                 p("skip_failing", "Skip edges that fail", ParamKind::Bool, ParamValue::Bool(false))
                     .help("Fillet the edges that take the radius and skip the others (a warning names them), instead of failing the whole feature."),
             ],

@@ -70,11 +70,40 @@ export { encodePng, lookIn, partLook, renderView, QUALITIES, type Framed, type R
 export { drawList, expandDrawList, focusLeaves, hiddenBy, leafPose, placeNormals, placePositions, type DrawLeaf, type DrawList, type DrawSkip } from "./drawList";
 // Material presets: the one table the app viewport and the headless renderer draw from.
 export * from "./materialPresets";
+export * from "./cmfPresets";
 // R8-A: thread and hole standards (lookup_thread, list_hole_sizes, get_hole_callouts).
 export * from "./holes";
 // R8-B: thread representation levels and modeled-thread info.
 export { threadTools, THREAD_LEVELS, PART_THREAD_KEY, type ThreadLevel, type ThreadModelView } from "./threadTools";
 // Where parts sit relative to each other: gaps, contact, facing and coaxial faces (the assistants' layout and get_relations).
-export { assemblyLayout, boxGap, coaxialFaces, facingFaces, matesOf, placedPart, placement, relatePair, relations, TOUCH_MM, type RelationOptions, type SpatialPart } from "./spatial";
+export {
+  assemblyLayout,
+  bodyFaceLandmarks,
+  boxGap,
+  coaxialFaces,
+  computeOrientTransform,
+  computeRelativeDelta,
+  extractInstanceHoles,
+  facingFaces,
+  matesOf,
+  parseDirection,
+  placedPart,
+  placement,
+  recommendedHoleDiameter,
+  relatePair,
+  relations,
+  spatialRadarForBodies,
+  spatialRadarForInstance,
+  TOUCH_MM,
+  type BodyLandmarks,
+  type ExtractedHole,
+  type FaceLandmark,
+  type HoleMatchType,
+  type InstanceRadar,
+  type RelationOptions,
+  type RelativeAlign,
+  type RelativeSide,
+  type SpatialPart,
+} from "./spatial";
 // The relationship graph of a document (Relationships view, get_relationships).
 export * from "./relations";

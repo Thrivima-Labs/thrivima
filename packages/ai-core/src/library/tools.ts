@@ -8,7 +8,7 @@ import type { JsonSchema } from "../schema";
 import type { Document, Op } from "../types";
 import { allPicks, customPick, familyById, LIBRARY, resolveItem, searchLibrary } from "./catalog";
 import type { M16 } from "./fasteners";
-import { configurationOf, instanceName, libraryMeta, planAssemblyInsert, planStudioInsert, type PlanContext } from "./plan";
+import { configurationOf, instanceName, libraryMeta, planAssemblyInsert, planStudioInsert, type BomProcurementMeta, type PlanContext } from "./plan";
 import type { LibraryPick } from "./types";
 
 export interface LibraryToolHost {
@@ -152,6 +152,11 @@ export function libraryTools(host: LibraryToolHost): ToolDef[] {
           x_axis: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Assembly: world direction of the part's X axis (with z_axis)" },
           z_axis: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Assembly: world direction of the part's Z axis (its frame's Z: a screw's shank points down −Z)" },
           transform: { type: "array", items: { type: "number" }, minItems: 16, maxItems: 16, description: "Assembly: the whole pose, row-major 4×4" },
+          vendor: str('Optional supplier/vendor name stamped onto the BOM, e.g. "Robocraze", "Sharvi Electronics"'),
+          sku: str("Optional vendor SKU or MPN stamped onto the BOM part_number column"),
+          unit_price: { type: "number", minimum: 0, description: "Optional unit price stamped onto the BOM cost column" },
+          currency: str('Optional currency code for unit_price, e.g. "INR", "USD"'),
+          vendor_url: str("Optional supplier product URL for BOM traceability"),
           onto: {
             type: "object", additionalProperties: false, required: ["instance", "ref"],
             properties: {
@@ -235,7 +240,17 @@ export function libraryTools(host: LibraryToolHost): ToolDef[] {
             local = mul([1, 0, 0, off[0], 0, 1, 0, off[1], 0, 0, 1, off[2], 0, 0, 0, 1], rotZ(o.angle ?? 0));
             transforms = [mul(onto.world, local)];
           }
-          const plan = planAssemblyInsert(ctx, t.id, pick, transforms);
+          const bomMeta: BomProcurementMeta | undefined =
+            args.vendor || args.sku || typeof args.unit_price === "number" || args.vendor_url
+              ? {
+                  ...(typeof args.vendor === "string" && args.vendor.trim() ? { vendor: args.vendor.trim() } : {}),
+                  ...(typeof args.sku === "string" && args.sku.trim() ? { part_number: args.sku.trim() } : {}),
+                  ...(typeof args.unit_price === "number" && Number.isFinite(args.unit_price) ? { cost: args.unit_price } : {}),
+                  ...(typeof args.currency === "string" && args.currency.trim() ? { currency: args.currency.trim() } : {}),
+                  ...(typeof args.vendor_url === "string" && args.vendor_url.trim() ? { vendor_url: args.vendor_url.trim() } : {}),
+                }
+              : undefined;
+          const plan = planAssemblyInsert(ctx, t.id, pick, transforms, bomMeta);
           if (typeof args.name === "string" && args.name.trim()) {
             const taken = Object.values(((doc.tabs[t.id].kind as { collections?: Record<string, Record<string, { name: string }>> }).collections?.instances ?? {})).map((i) => i.name);
             for (const inst of plan.instances) {

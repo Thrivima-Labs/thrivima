@@ -1,7 +1,7 @@
 import { cloud } from "./cloud/registry";
 import { phrase } from "./i18n";
 import { FolderOpen, KeyRound, RotateCw } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { forgetServer, probeServer, serverSeenBefore } from "./api/http";
 import { isLocalKernelReady, loadLocalKernel } from "./kernel/local";
 import type { LessonMeta as Lesson } from "./learn/content";
@@ -44,12 +44,17 @@ const PublicDocumentPage = lazy(part(() => import("./shell/public/PublicDocument
 /** The kernel for a page that can't open without it. */
 const neededKernel = part(loadLocalKernel, { any: true });
 
+const subscribePath = (cb: () => void) => {
+  window.addEventListener("popstate", cb);
+  return () => window.removeEventListener("popstate", cb);
+};
+
 export function App() {
+  const pathname = useSyncExternalStore(subscribePath, () => window.location.pathname);
   // Cloud site pages (/download, /contact, /feedback, /terms, /refunds) are plugged via `@cloud`.
-  const [site] = useState(() => cloud.sitePageFor?.(window.location.pathname) ?? null);
+  const site = cloud.sitePageFor?.(pathname) ?? null;
   const SiteApp = cloud.SiteApp;
-  // A component in state: the updater form keeps React from calling it.
-  const [Standalone] = useState(() => cloud.standaloneApp?.(window.location.pathname) ?? null);
+  const Standalone = cloud.standaloneApp?.(pathname) ?? null;
   if (site && SiteApp) {
     return (
       <Suspense fallback={<Splash stage="Opening…" />}>

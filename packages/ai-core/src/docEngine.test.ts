@@ -438,3 +438,81 @@ describe("instance names", () => {
     expect(instanceBaseName("Part 1", "Component 3", 1)).toBe("Part 1");
   });
 });
+
+describe("large-assembly token efficiency", () => {
+  it("insert_instance with part: 'all' inserts every solid in one batch and locks them into an automatic rigid group", async () => {
+    const h = docHost();
+    const baseRegen = h.regenTab.bind(h);
+    h.regenTab = async (tab, cfg) => {
+      if (tab === "ps1") {
+        return {
+          bodies: [
+            { id: "b_shell", name: "Body", kind: "solid", bbox: { min: [0, 0, 0], max: [180, 90, 40] }, faces: [] },
+            { id: "b_wing", name: "Rear Wing", kind: "solid", bbox: { min: [150, 10, 40], max: [180, 80, 55] }, faces: [] },
+            { id: "b_glass", name: "Windscreen", kind: "solid", bbox: { min: [50, 15, 25], max: [110, 75, 42] }, faces: [] },
+          ],
+          features: [],
+        };
+      }
+      return baseRegen(tab, cfg);
+    };
+    const run = runner(h);
+    const asmId = ((await run("create_tab", { type: "assembly", name: "RC Car" })).tab as { id: string }).id;
+    const opsBefore = h.ops.length;
+    const r = await run("insert_instance", { tab: asmId, part_studio: "Block", part: "all", name: "Sport Body" });
+    expect(r.ok).toBe(true);
+    expect(r.instances_inserted).toBe(3);
+    expect(r.rigid_group).toMatchObject({ name: "Sport Body", member_count: 3 });
+    expect(h.ops.length).toBe(opsBefore + 1); // ONE atomic batch op!
+
+    // Verify all 3 instances and the rigid group exist in the assembly document.
+    const colls = (h.working.tabs[asmId].kind as { collections: Record<string, Record<string, unknown>> }).collections;
+    expect(Object.keys(colls.instances)).toHaveLength(3);
+    expect(Object.keys(colls.groups)).toHaveLength(1);
+  });
+
+  it("get_assembly auto-compacts rigid-group sub-parts & 4+ identical fasteners when > 30 instances, and returns raw data when compact: false", async () => {
+    const ID_M = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const h = docHost();
+    const run = runner(h);
+    const asmId = ((await run("create_tab", { type: "assembly", name: "Big Asm" })).tab as { id: string }).id;
+    const ops: Op[] = [
+      {
+        op: "set_entry", tab: asmId, collection: "instances", id: "ch",
+        value: { id: "ch", name: "Chassis", kind: "part", source: { document: "d", tab: "ps1", part: "b1", configuration: null }, transform: ID_M, fixed: true, suppressed: false, hidden: false },
+      },
+    ];
+    // Add 30 identical M3 screws + 3-part rigid-grouped body = 34 instances total
+    for (let k = 1; k <= 30; k++) {
+      ops.push({
+        op: "set_entry", tab: asmId, collection: "instances", id: `sc${k}`,
+        value: { id: `sc${k}`, name: `ISO 4762 M3x10 <${k}>`, kind: "part", source: { document: "d", tab: "ps2", part: "b2", configuration: "M3x10" }, transform: ID_M, fixed: false, suppressed: false, hidden: false },
+      });
+    }
+    for (let k = 1; k <= 3; k++) {
+      ops.push({
+        op: "set_entry", tab: asmId, collection: "instances", id: `bd${k}`,
+        value: { id: `bd${k}`, name: `Pico · Part ${k}`, kind: "part", source: { document: "d", tab: "ps1", part: `b${k}`, configuration: null }, transform: ID_M, fixed: false, suppressed: false, hidden: false },
+      });
+    }
+    ops.push({
+      op: "set_entry", tab: asmId, collection: "groups", id: "g1",
+      value: { id: "g1", name: "Pico", instances: ["bd1", "bd2", "bd3"], suppressed: false },
+    });
+    h.working = docApply(h.working, { op: "batch", ops });
+
+    const compactRes = await run("get_assembly", { tab: asmId });
+    expect(compactRes.ok).toBe(true);
+    expect(compactRes.compacted).toBe(true);
+    expect(compactRes.total_instances).toBe(34);
+    expect((compactRes.instances as { id: string }[]).map((i) => i.id).sort()).toEqual(["bd1", "ch"]);
+    expect(compactRes.rigid_groups).toEqual([{ id: "g1", name: "Pico", primary_instance: "bd1", member_count: 3 }]);
+    expect(compactRes.fastener_groups).toMatchObject([{ count: 30, configuration: "M3x10" }]);
+
+    // Opt-out returns every single raw instance with zero data loss.
+    const fullRes = await run("get_assembly", { tab: asmId, compact: false });
+    expect(fullRes.ok).toBe(true);
+    expect(fullRes.compacted).toBeUndefined();
+    expect((fullRes.instances as unknown[]).length).toBe(34);
+  });
+});

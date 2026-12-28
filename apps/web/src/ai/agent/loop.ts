@@ -14,7 +14,9 @@ import { studioContext } from "../context";
 import type { FeaCardSummary } from "../../partstudio/analysis/feaStore";
 import { limitOf, type LimitInfo } from "../platform";
 import type { ChatAttachment } from "./attachments";
-import { summarizeChanges, type ChangeSummary } from "./changes";
+import { docFingerprint, summarizeChanges, type ChangeSummary } from "./changes";
+import { planAutoNameComponent } from "./autoName";
+import { displayPartName, partsMap } from "../../partstudio/partProps";
 import { gives, isOutline, onlyDraws } from "./delivered";
 import type { AgentHost } from "./host";
 import { everydayJob } from "./everyday";
@@ -334,10 +336,14 @@ export async function partStudioWorkspace(
     && tx.snapshot().features.every(isOutline)
     && tx.changes.every((c) => (c.op as { tab?: unknown }).tab === tx.originTabId());
   const everyday = !!o.everydayFor && !tx.readOnlyReason() && !tx.kernelReason() && everydayJob({ ...o.everydayFor, features: tx.snapshot().features, units });
+  let lastPrompt = o.everydayFor?.prompt ?? "";
   return {
     system: systemPrompt({ readOnly: !!tx.readOnlyReason(), noKernel: !!tx.kernelReason(), units, language: currentLanguageName(), plain: o.plain, everyday }),
     everyday,
-    context: (prompt) => contextMessage(tx, prompt, everyday),
+    context: (prompt) => {
+      lastPrompt = ownWords(prompt);
+      return contextMessage(tx, prompt, everyday);
+    },
     toolset: buildToolset(tx, o.attachments),
     syncExternal: () => tx.syncExternal(),
     rollback: () => tx.rollback(),
@@ -357,6 +363,22 @@ export async function partStudioWorkspace(
           return kind;
         }
       });
+      // Give any default-named Component ("Component 1", "Part Studio 1", …) an intelligent name
+      // inside this same single undo step, while strictly preserving any user-chosen tab name.
+      if (!tx.readOnlyReason()) {
+        const snap = tx.snapshot();
+        const bodyNames = (snap.result?.bodies ?? []).map((b) => displayPartName(b.name, partsMap(snap.ps)[b.id]));
+        const tabIds = [...new Set([tx.originTabId(), tx.tabId()])];
+        let renamed = false;
+        for (const tid of tabIds) {
+          const hit = planAutoNameComponent(tx.result, tid, {
+            prompt: lastPrompt,
+            partNames: tid === tx.tabId() ? bodyNames : undefined,
+          });
+          if (hit && tx.stageRenameTab(hit.tab, hit.name)) renamed = true;
+        }
+        if (renamed) summary.docFingerprint = docFingerprint(tx.result);
+      }
       // History and the change card say the same thing.
       return tx.commit(summary.title) ? summary : false;
     },
@@ -455,7 +477,10 @@ async function run(o: RunOptions): Promise<AgentOutcome> {
   const toolsChars = JSON.stringify(tiers.tools).length;
   // Tools whose full parameters the model has already been given in this request.
   const shown = new Set<string>();
+  const customTokenLimit = o.limits?.maxInputTokens !== undefined;
   let sentTokens = 0;
+  let effectiveTokens = 0;
+  let prevTurnChars = 0;
   // This request's own message: trimming never touches it or the system prompt.
   let mine = messages.length - 1;
   let failures = 0;
@@ -513,14 +538,30 @@ async function run(o: RunOptions): Promise<AgentOutcome> {
     for (let turn = 0; turn < limits.maxTurns; turn++) {
       let text = "";
       const before = messages.length;
-      trimMessages(messages, mine, limits.contextChars);
+      const trimmed = trimMessages(messages, mine, limits.contextChars);
       mine -= before - messages.length;
-      if (sentTokens > limits.maxInputTokens) {
-        const why = `Stopped: this request has sent about ${Math.round(sentTokens / 1e5) / 10}M tokens to the model.`;
+      // Prompt caching (Claude & Gemini): an untrimmed prefix from the prior turn is read from cache (~10% input cost).
+      // Enforce raw maxInputTokens when explicitly overridden by caller/tests; under the default 2M budget, weight
+      // cached prefix tokens at 0.15x while still capping raw volume at 3x so runaway loops always stop safely.
+      const overBudget = customTokenLimit
+        ? sentTokens > limits.maxInputTokens
+        : effectiveTokens > limits.maxInputTokens || sentTokens > limits.maxInputTokens * 3;
+      if (overBudget) {
+        const rawM = Math.round(sentTokens / 1e5) / 10;
+        const effK = Math.round(effectiveTokens / 1000);
+        const why = customTokenLimit
+          ? `Stopped: this request has sent about ${rawM}M tokens to the model.`
+          : `Stopped: this request has sent about ${rawM}M tokens (~${effK}k effective after prompt caching) to the model.`;
         if (worked()) return keep(`${why} The work so far is kept as one step — press Continue to carry on from here, or ask for one part at a time.`);
         return { ...finish(`${why} Nothing was changed. Try asking for one part at a time.`, why), noChangeHint: diagnoseNoChange(steps).tip };
       }
-      sentTokens += Math.round((messagesSize(messages) + toolsChars) / 4);
+      const turnChars = messagesSize(messages) + toolsChars;
+      const turnTokens = Math.round(turnChars / 4);
+      const cachedTokens = prevTurnChars > 0 && trimmed === 0 ? Math.round(Math.min(prevTurnChars, turnChars) / 4) : 0;
+      const uncachedTokens = Math.max(0, turnTokens - cachedTokens);
+      sentTokens += turnTokens;
+      effectiveTokens += uncachedTokens + Math.round(cachedTokens * 0.15);
+      prevTurnChars = turnChars;
       let ended = "";
       let waiting = true;
       let told = 0;

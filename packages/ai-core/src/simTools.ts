@@ -70,7 +70,7 @@ import {
   type SimTerrainPreset,
 } from "./simTerrain";
 import { encodeU8Base64 } from "./simTerrain";
-import { compileAssemblyToUsd } from "./usdExport";
+import { compileAssemblyToUsd, extractSimReadyRefs } from "./usdExport";
 import { generateRlBundle } from "./rlExport";
 import { freeJoint, guessForward, guessSpinJoint, pushReport, sceneryFor, type ModelExtent } from "./simScene";
 import type { Document, Op, RegenView, Tab } from "./types";
@@ -2220,6 +2220,7 @@ export function simTools(ctx: SimToolContext): ToolDef[] {
           robotName: asmTab.name,
           solve: solve ?? undefined,
           drives,
+          simreadyRefs: extractSimReadyRefs(host.doc(), asmData),
         });
         const format = args.format === "usdz" ? "usdz" : "usda";
         const includeContent = args.include_content !== false;

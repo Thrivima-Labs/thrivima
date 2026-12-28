@@ -28,6 +28,11 @@ import {
   acquireRenderer, backgroundTexture, environmentFor, gpuDone, isLowTierGpu, prepareEnvironment, resetEnvironment, transmissionScale, transmissionTargetOf, type RendererLease,
 } from "./renderer";
 import { SketchLayer, sketchEditedIn, sketchGridShown } from "./sketch/SketchLayer";
+import { lightingParamsFor, ShowcaseStage, showcaseBackgroundTexture, specForStage, type CustomSceneSpec, type StageMode } from "./showcaseStage";
+import { applyCustomShowcaseScene, generateCustomSceneWithAi, getShowcaseBusState, subscribeShowcaseBus, type ModelSceneContext } from "./customScene";
+import { SceneDialog } from "./SceneDialog";
+import { getActiveDocTitle } from "../shell/docTitle";
+import { toast } from "../ui";
 import { viewportPalette, type ThemeName, type ViewportPalette } from "./theme";
 import { captureThumbnail } from "./thumbnail";
 import { CornerTriad, TRIAD_MARGIN_PX, TRIAD_PX } from "./triad";
@@ -193,6 +198,12 @@ interface Ctx {
   model: THREE.Group;
   grid: Grid;
   shadow: ContactShadow;
+  stage: ShowcaseStage;
+  stageMode: StageMode;
+  customScene: CustomSceneSpec | null;
+  stageBackground: THREE.Texture | null;
+  turntable: boolean;
+  turntableLastMs: number;
   planes: OriginPlanes;
   triad: CornerTriad;
   theme: ThemeName;
@@ -326,13 +337,23 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
   const bridge = useRef({
     setProjection(_p: ProjectionMode) {},
     setDisplayMode(_m: DisplayMode) {},
+    setStageMode(_m: StageMode) {},
     setGrid(_on: boolean) {},
     setShowRoll(_on: boolean) {},
   });
   const [projection, setProjection] = useState<ProjectionMode>(props.projection ?? "auto");
   const [displayMode, setDisplayMode] = useState<DisplayMode>(props.displayMode ?? "shaded-edges");
+  const [stageMode, setStageModeState] = useState<StageMode>(props.stageMode ?? "cad");
+  const [customScene, setCustomScene] = useState<CustomSceneSpec>(() => getShowcaseBusState().customScene);
+  const [, setSceneRev] = useState(0);
+  const [sceneOpen, setSceneOpen] = useState(false);
+  const [autoSceneBusy, setAutoSceneBusy] = useState(false);
   const [gridOn, setGridOn] = useState(true);
   const [showRoll, setShowRoll] = useState(false);
+  const setStageMode = (m: StageMode) => {
+    setStageModeState(m);
+    propsRef.current.onStageMode?.(m);
+  };
   // The orientation block's frame (ViewControls) follows the camera and the pointer through here, with no render.
   const orient = useRef<OrientationSink>({ camera() {}, hover() {} });
   const [homePin, setHomePin] = useState(readHomePin);
@@ -340,6 +361,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
   const phoneView = usePhone();
   bridge.current.setProjection = setProjection;
   bridge.current.setDisplayMode = setDisplayMode;
+  bridge.current.setStageMode = setStageMode;
   bridge.current.setGrid = setGridOn;
   bridge.current.setShowRoll = setShowRoll;
 
@@ -426,6 +448,16 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
         x.projection = p;
         syncProjection(x);
         bridge.current.setProjection(p);
+      },
+      setStageMode: (mode) => {
+        bridge.current.setStageMode(mode);
+      },
+      setTurntable: (on) => {
+        const x = ctx.current;
+        if (!x) return;
+        x.turntable = on;
+        x.turntableLastMs = performance.now();
+        x.dirty = true;
       },
       getCamera: () => {
         const x = ctx.current;
@@ -558,7 +590,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
           }
         } finally {
           if (whole) x.nav.animateToState(view[0], view[1], view[2], view[3], 0, true, view[4]);
-          x.scene.background = x.background;
+          x.scene.background = x.stageBackground ?? x.background;
           x.grid.visible = furniture.grid;
           x.planes.group.visible = furniture.planes;
           r.setPixelRatio(prevRatio);
@@ -625,7 +657,8 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
     const palette = viewportPalette(theme);
     const grid = createGrid(palette);
     const shadow = new ContactShadow();
-    scene.add(grid, shadow.plane);
+    const stage = new ShowcaseStage();
+    scene.add(grid, stage.group, shadow.plane);
     const model = new THREE.Group();
     scene.add(model);
     const highlightEdgeMats = new EdgeMaterials();
@@ -642,7 +675,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
     const highlightEdgeMatsClip = new EdgeMaterials(section.kept);
 
     const c: Ctx = {
-      el, lease, renderer, labels, scene, persp, ortho, key, fill, rim, model, grid, shadow, planes, triad, cube, palette, section, sectionGizmo, sectionDragging: false, sectionInteractive: !!propsRef.current.onSectionSlide, highlightEdgeMatsClip,
+      el, lease, renderer, labels, scene, persp, ortho, key, fill, rim, model, grid, shadow, stage, stageMode: propsRef.current.stageMode ?? "cad", customScene: getShowcaseBusState().customScene, stageBackground: null, turntable: false, turntableLastMs: 0, planes, triad, cube, palette, section, sectionGizmo, sectionDragging: false, sectionInteractive: !!propsRef.current.onSectionSlide, highlightEdgeMatsClip,
       edgeMatsClip: new EdgeMaterials(section.kept),
       highlightMatsClip: new HighlightMaterials(() => c.palette, highlightEdgeMatsClip, section.kept),
       camera: persp,
@@ -689,6 +722,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       mode: propsRef.current.displayMode ?? "shaded-edges",
     };
     applyTheme(c, theme);
+    applyStage(c, c.stageMode);
     c.refreshAo = () => {
       const block = aoBlockFor({ lowTier: isLowTierGpu(renderer), triangles: c.triangles, mode: c.mode, phone: isPhoneScreen(), section: c.section.active }, AO_MAX_TRIANGLES);
       // The Views menu describes the view the user works in.
@@ -858,6 +892,18 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
     let rollWas = false;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
+      if (c.turntable) {
+        if (c.nav.isDragging || c.cubeDragging || c.sectionDragging) {
+          c.turntable = false;
+        } else {
+          const dt = Math.min(0.05, Math.max(0, (now - c.turntableLastMs) / 1000));
+          c.turntableLastMs = now;
+          c.nav.theta += dt * 0.35;
+          c.nav.apply();
+          c.dirty = true;
+          c.cameraMoved = true;
+        }
+      }
       const animating = c.nav.tick(now);
       syncProjection(c);
       const pole = isPoleView(c.nav.phi);
@@ -1950,6 +1996,8 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       c.grid.geometry.dispose();
       c.grid.material.dispose();
       c.shadow.dispose();
+      c.stage.dispose();
+      c.stageBackground?.dispose();
       c.planes.dispose();
       c.background?.dispose();
       c.triad.dispose();
@@ -2201,6 +2249,65 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [follow]);
 
+  useEffect(() => {
+    if (props.stageMode && props.stageMode !== stageMode) setStageModeState(props.stageMode);
+  }, [props.stageMode, stageMode]);
+
+  // Listen for custom scene updates from SceneDialog, ViewControls, or the AI Assistant (`set_showcase_scene`).
+  useEffect(() => {
+    const off = subscribeShowcaseBus((state) => {
+      setCustomScene(state.customScene);
+      setSceneRev(state.revision);
+      if (state.requestedMode) {
+        setStageModeState(state.requestedMode);
+        propsRef.current.onStageMode?.(state.requestedMode);
+      }
+    });
+    const onOpen = () => setSceneOpen(true);
+    window.addEventListener("graphicad:open-scene-dialog", onOpen);
+    return () => {
+      off();
+      window.removeEventListener("graphicad:open-scene-dialog", onOpen);
+    };
+  }, []);
+
+  const readModelSceneContext = (): ModelSceneContext => {
+    const c = ctx.current;
+    const b = c?.casterBounds();
+    const size = b && !b.isEmpty() ? b.getSize(new THREE.Vector3()) : null;
+    const partNames = (propsRef.current.bodies ?? []).map((x) => x.name).filter((n): n is string => !!n);
+    return {
+      title: getActiveDocTitle()?.getName() || undefined,
+      partNames,
+      sizeMm: size ? [size.x, size.y, size.z] : null,
+    };
+  };
+
+  const handleAutoScene = async () => {
+    if (autoSceneBusy) return;
+    setAutoSceneBusy(true);
+    try {
+      const { spec, source } = await generateCustomSceneWithAi({ modelContext: readModelSceneContext() });
+      applyCustomShowcaseScene(spec);
+      toast({
+        title: `Scene: ${spec.name}`,
+        description: spec.description || (source === "ai" ? "AI created a showcase environment matched to your model." : "Matched showcase scene to your model."),
+      });
+    } catch (e) {
+      toast({ tone: "danger", title: "Could not create scene", description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setAutoSceneBusy(false);
+    }
+  };
+
+  // Showcase stage ("cad" | "studio" | "desk" | "custom"): swaps lighting/backdrop/floor cleanly with zero impact on CAD mode.
+  useEffect(() => {
+    const c = ctx.current;
+    if (!c) return;
+    applyStage(c, stageMode, customScene);
+    styleBodies(c, propsRef.current);
+  }, [stageMode, customScene]);
+
   // The Views menu's display mode and grid. A passed `displayMode` still wins in styleBodies.
   useEffect(() => {
     const c = ctx.current;
@@ -2261,6 +2368,9 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
           insets={props.insets}
           projection={projection}
           displayMode={props.displayMode ?? displayMode}
+          stageMode={stageMode}
+          customScene={customScene}
+          autoSceneBusy={autoSceneBusy}
           grid={gridOn}
           originPlanes={props.onOriginPlanes ? ORIGIN_PLANE_REFS.some((r) => !props.hidden.has(r)) : undefined}
           onOriginPlanes={props.onOriginPlanes}
@@ -2281,6 +2391,10 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
           }}
           onProjection={(mode) => handle.setProjection(mode)}
           onDisplayMode={setDisplayMode}
+          onStageMode={setStageMode}
+          onSelectCustomScene={(spec) => applyCustomShowcaseScene(spec)}
+          onAutoScene={() => void handleAutoScene()}
+          onOpenSceneDialog={() => setSceneOpen(true)}
           onGrid={setGridOn}
           onRoll={(dir) => {
             const c = ctx.current;
@@ -2290,6 +2404,9 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
             c.dirty = true;
           }}
         />
+      )}
+      {props.showViewControls && (
+        <SceneDialog open={sceneOpen} onOpenChange={setSceneOpen} modelContext={readModelSceneContext} />
       )}
     </div>
   );
@@ -2422,6 +2539,7 @@ function drawFrame(c: Ctx, insets: Insets | undefined, furniture = true) {
   const r = c.renderer;
   r.toneMappingExposure = c.palette.params.exposure;
   placeGrid(c.grid, c.camera, c.nav.target, c.nav.radius);
+  c.stage.place(c.casterBounds());
   c.shadow.update(r, c.scene, c.casterBounds, c.camera.position, c.shadowOn);
   // Dashes keep their size on screen.
   c.highlightEdgeMats.setDashScale(c.overlay.worldPerPixel());
@@ -2436,7 +2554,8 @@ function drawFrame(c: Ctx, insets: Insets | undefined, furniture = true) {
   }
   // The sketch-plane grid replaces the world grid while a sketch shows one (plan §3.11).
   // The simple view's empty screen has words in the middle: no floor behind them.
-  const gridAside = c.grid.visible && (sketchGridShown(c.scene) || (c.plain && visibleBox(c).isEmpty()));
+  // Showcase stages ("studio" / "desk") replace the CAD floor grid with the studio floor / oak tabletop.
+  const gridAside = c.grid.visible && (c.stageMode !== "cad" || sketchGridShown(c.scene) || (c.plain && visibleBox(c).isEmpty()));
   if (gridAside) c.grid.visible = false;
   else if (c.grid.visible) setGridAxes(c.grid, !c.plain && !sketchEditedIn(c.scene));
   const aside = furniture && c.moving ? edgesAside(c) : null;
@@ -2628,6 +2747,45 @@ function applyTheme(c: Ctx, theme: ThemeName) {
   for (const m of edgeCaches(c)) m.clear();
   c.highlightMats.clear();
   c.highlightMatsClip.clear();
+  if (c.stageMode !== "cad") applyStage(c, c.stageMode, c.customScene);
+  c.dirty = true;
+}
+
+/** Apply showcase presentation stage ("cad" | "studio" | "desk" | "custom") without disturbing CAD theme tokens. */
+function applyStage(c: Ctx, mode: StageMode, custom: CustomSceneSpec | null = c.customScene) {
+  c.stageMode = mode;
+  c.customScene = custom;
+  c.stage.setMode(mode, custom);
+  c.stageBackground?.dispose();
+  c.stageBackground = null;
+  const p = c.palette;
+  if (mode === "cad") {
+    c.scene.background = c.background;
+    c.scene.environmentIntensity = p.params.envIntensity;
+    c.key.intensity = p.params.keyIntensity;
+    c.key.color.setHex(0xffffff);
+    c.fill.intensity = p.params.fillIntensity;
+    c.fill.color.setHex(0xffffff);
+    c.rim.intensity = p.params.rimIntensity;
+    c.rim.color.setHex(0xffffff);
+    c.shadow.setOpacity(p.params.contactShadowOpacity);
+  } else {
+    const spec = specForStage(mode, custom);
+    const lp = lightingParamsFor(spec);
+    c.stageBackground = showcaseBackgroundTexture(mode, custom);
+    c.scene.background = c.stageBackground;
+    c.scene.environmentIntensity = lp.envIntensity;
+    c.key.intensity = lp.keyIntensity;
+    c.key.color.setHex(lp.keyColor);
+    c.fill.intensity = lp.fillIntensity;
+    c.fill.color.setHex(lp.fillColor);
+    c.rim.intensity = lp.rimIntensity;
+    c.rim.color.setHex(lp.rimColor);
+    c.shadow.setOpacity(lp.shadowOpacity);
+    c.stage.place(c.casterBounds());
+  }
+  c.shadow.invalidate();
+  invalidateAo(c);
   c.dirty = true;
 }
 
@@ -2655,7 +2813,9 @@ function edgeLook(c: Ctx, look: BodyLook, kind: BodyObjects["edgeKind"], mode: D
 /** Materials, edges, highlights, shadow casters and origin planes for the current props. */
 function styleBodies(c: Ctx, p: ViewportComponentProps) {
   // A prop wins, so a harness can force a mode. Otherwise the Views menu's choice.
-  const mode: DisplayMode = p.displayMode ?? c.displayMode ?? "shaded-edges";
+  const rawMode: DisplayMode = p.displayMode ?? c.displayMode ?? "shaded-edges";
+  // Showcase stages hide harsh black B-rep seam edges automatically (still allowing explicit wireframe/xray).
+  const mode: DisplayMode = c.stageMode !== "cad" && rawMode === "shaded-edges" ? "shaded" : rawMode;
   // Before C1, `showEdges={false}` hid only the feature edges of plain meshes.
   const legacyNoEdges = p.displayMode === undefined && p.showEdges === false;
   const styles = resolveHighlights(p.selected, p.hover, p.highlights);
@@ -2745,6 +2905,11 @@ function styleBodies(c: Ctx, p: ViewportComponentProps) {
  * hovered, selected or highlighted, and while the consumer picks planes.
  */
 function showOriginPlanes(c: Ctx, p: ViewportComponentProps, styles: ReadonlyMap<string, HighlightStyle>) {
+  if (c.stageMode !== "cad") {
+    c.planes.setFeaturePlanes([]);
+    c.planes.update(new Set(), styles, originPlaneSize(null));
+    return;
+  }
   const mode = p.originPlanes ?? "auto";
   const filter = effectiveFilter(p);
   const picking = mode !== "never" && (p.pickingPlane ?? (filter !== "none" && filter.has("plane")));

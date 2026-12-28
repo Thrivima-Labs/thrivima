@@ -30,6 +30,7 @@ import {
 } from "./catalog";
 import { checkExpr, exprText, normalizeExpr, VARIABLE_NAME, type Evaluator } from "./expr";
 import { describeFaces, findEdges, measure, summarizeBodies } from "./geometry";
+import { bodyFaceLandmarks, spatialRadarForBodies } from "./spatial";
 import { directTools, FACE_PREDICATE_SCHEMA, findFacesBy } from "./directTools";
 import type { FacePredicate } from "./faceQuery";
 import { featureOfFace, PRINCIPAL_AXES, PRINCIPAL_PLANES, sketchOfRef } from "./refs";
@@ -62,6 +63,7 @@ import { colorFields, colorName } from "./colorName";
 import { partDeleteOps, planPartDelete } from "./partDelete";
 import { fixedParts, guardFixed, orientPose, poseParams, refOwner, TOWARD } from "./orient";
 import { FEATURE_COLORS, featureColorValue, NAMED_COLORS, parseColorText, parseFeatureColors, sameColor } from "./featureColors";
+import { CMF_FINISH_IDS, resolveCmfFinish } from "./cmfPresets";
 import { fromMm, isLengthUnit, lengthUnitOf, unitSentence, type LengthUnit } from "./units";
 import {
   orderedFeatures,
@@ -295,6 +297,9 @@ function modelingFeedback(
         out.push(`Solid body ${b.name ?? b.id} has zero volume; check profile closure or feature dimensions.`);
       }
     }
+  }
+  for (const note of spatialRadarForBodies(beforeBodies, afterBodies, touched)) {
+    out.push(note);
   }
   return out;
 }
@@ -681,7 +686,14 @@ export function createEngine(host: EngineHost, opts: EngineOptions = {}): Engine
         const page = regen.bodies.slice(offset, offset + limit);
         const ps0 = partStudio(host.doc(), host.tabId());
         const fixed = fixedParts(ps0?.collections?.parts);
-        const parts = summarizeBodies(withPartLooks(page, ps0), host.density).map((b) => (fixed.has(b.id) ? { ...b, fixed: true } : b));
+        const parts = summarizeBodies(withPartLooks(page, ps0), host.density).map((b, idx) => {
+          const landmarks = page.length <= 30 ? bodyFaceLandmarks(page[idx]) : undefined;
+          return {
+            ...b,
+            ...(fixed.has(b.id) ? { fixed: true } : {}),
+            ...(landmarks ? { landmarks } : {}),
+          };
+        });
         return offset + limit < total || offset > 0
           ? { ok: true, parts, total, offset, ...(offset + limit < total ? { next_offset: offset + limit } : {}) }
           : { ok: true, parts };
@@ -1101,14 +1113,15 @@ export function createEngine(host: EngineHost, opts: EngineOptions = {}): Engine
     },
     {
       name: "set_part",
-      description: `Name a part, set its material and density, colour it, or fix it in place, as the Parts list does. The name shows in list_bodies, assemblies, drawings and the BOM; a material gives the part a mass and its look; a colour paints the part over its material's look (in the view, captures and shaded drawing views). Materials: ${Object.keys(MATERIALS).join(", ")}.`,
+      description: `Name a part, set its material/finish and density, colour it, or fix it in place, as the Parts list does. The name shows in list_bodies, assemblies, drawings and the BOM; a material gives the part a mass and its look; a curated CMF finish sets both a realistic physical material and an editorial colour in one step (${CMF_FINISH_IDS.join(", ")}); a colour paints the part over its material's look. Materials: ${Object.keys(MATERIALS).join(", ")}.`,
       parameters: obj({
         part: str("The part: its id or body:<id> from list_bodies, or its current name"),
         name: str("New name"),
+        finish: str(`Curated industrial-design CMF finish (sets material + editorial colour together): ${CMF_FINISH_IDS.join(", ")}`),
         material: str("Material name (density follows unless density is given)"),
         density: { type: "number", exclusiveMinimum: 0, description: "Density in g/cm³, overriding the material's" },
         fixed: { type: "boolean", description: "Fix the part (true): it is not moved by drags, transforms or mates (a mate moves the other part); false unfixes" },
-        color: { type: ["string", "null"], description: "\"#rrggbb\" or a name (red, orange, yellow, green, teal, cyan, blue, purple, magenta, pink, brown, black, white, grey, silver, gold, also \"light …\"/\"dark …\"); null goes back to the material's look" },
+        color: { type: ["string", "null"], description: "\"#rrggbb\" or a name (ivory, charcoal, sage, olive, teal, sky, blush, terracotta, ochre, cobalt, orange, red, blue, green, black, white, grey, silver, gold, also \"light …\"/\"dark …\"); null goes back to the material's look" },
       }, ["part"]),
       mutates: true,
       async run(args) {
@@ -1125,6 +1138,17 @@ export function createEngine(host: EngineHost, opts: EngineOptions = {}): Engine
         if (typeof args.name === "string" && args.name.trim()) {
           value.name = args.name.trim();
           changed.push(`named ${value.name}`);
+        }
+        if (typeof args.finish === "string" && args.finish.trim()) {
+          const cmf = resolveCmfFinish(args.finish);
+          if (!cmf) return { ok: false, error: `Unknown finish ${show(args.finish)}; finishes: ${CMF_FINISH_IDS.join(", ")}.` };
+          value.material = cmf.material;
+          if (args.density == null) delete value.density;
+          value.color = [...cmf.rgb];
+          if (cmf.opacity !== undefined && cmf.opacity < 1) {
+            value.appearance = { opacity: cmf.opacity };
+          }
+          changed.push(`finish ${cmf.label}`);
         }
         if (typeof args.material === "string" && args.material.trim()) {
           const m = findMaterial(args.material);
@@ -1154,7 +1178,7 @@ export function createEngine(host: EngineHost, opts: EngineOptions = {}): Engine
             changed.push(`coloured ${String(args.color).trim()}`);
           }
         }
-        if (!changed.length) return { ok: false, error: "Nothing to change: give name, material, density, color or fixed." };
+        if (!changed.length) return { ok: false, error: "Nothing to change: give name, finish, material, density, color or fixed." };
         const label = `${body?.name ?? id}: ${changed.join(", ")}`;
         return commit({ op: "set_entry", tab: host.tabId(), collection: "parts", id, value }, { kind: "other", label: `Set part ${label}` }, { part: { id, ...value } });
       },

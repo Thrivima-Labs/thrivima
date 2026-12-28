@@ -7,6 +7,7 @@ pub mod ai_keys;
 pub mod audit;
 pub mod blobs;
 pub mod comments;
+pub mod cots_platforms;
 pub mod docs;
 pub mod fea_history;
 pub mod lessons;
@@ -61,6 +62,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0025_doc_thumbnails.sql"), // 25
     "",                                             // 26 (admin_totp -> cloud plugin)
     include_str!("migrations/0027_document_links.sql"), // 27
+    include_str!("migrations/0028_cots_platforms.sql"), // 28
 ];
 const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
 

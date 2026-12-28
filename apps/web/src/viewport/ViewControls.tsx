@@ -7,14 +7,16 @@
  * everything a keyboard and a screen reader use.
  */
 import { phrase, t as tr } from "../i18n";
-import { Box, Focus, Grid3x3, Layers, Link2, Maximize, Pin, PinOff, Rotate3d, RotateCcw, RotateCw, Slice, Square } from "lucide-react";
+import { Box, Focus, Grid3x3, Layers, Link2, Maximize, Pin, PinOff, Rotate3d, RotateCcw, RotateCw, Slice, SlidersHorizontal, Sparkles, Square, Wand2 } from "lucide-react";
 import { type KeyboardEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ariaKeyshortcuts, Button, effectiveShortcut, IconButton, Menu, runCommand, Tooltip, useCommandList, useCommands, useKeymap, type Command, type MenuItem } from "../ui";
+import { ariaKeyshortcuts, Button, disabledOf, effectiveShortcut, IconButton, Menu, runCommand, Tooltip, useCommandList, useCommands, useKeymap, type Command, type MenuItem } from "../ui";
 import type { ViewName } from "./navigation";
 import { publishLooking } from "./looking";
 import { orientationOf, parseOrientationInput } from "./orientation";
 import { aimOfAxes, type AxisTriple } from "./orientationGyro";
-import type { DisplayMode, MateVisibility, ProjectionMode, SketchVisibility } from "./types";
+import type { DisplayMode, MateVisibility, ProjectionMode, SketchVisibility, StageMode } from "./types";
+import { BUILT_IN_CUSTOM_SCENES, STAGE_MODES, type CustomSceneSpec } from "./showcaseStage";
+import { listSavedScenes } from "./customScene";
 import { featureKindIcon } from "../ui/icons/cad/core/catalog";
 
 const SketchGlyph = featureKindIcon("sketch");
@@ -90,6 +92,9 @@ export interface ViewControlsProps {
   insets?: { top: number; right: number; bottom: number; left: number };
   projection: ProjectionMode;
   displayMode: DisplayMode;
+  stageMode: StageMode;
+  customScene?: CustomSceneSpec | null;
+  autoSceneBusy?: boolean;
   grid: boolean;
   /** When set, Views includes Origin planes. Checked means at least one of Top, Front and Right is shown. */
   originPlanes?: boolean;
@@ -110,6 +115,10 @@ export interface ViewControlsProps {
   onHome: () => void;
   onProjection: (p: ProjectionMode) => void;
   onDisplayMode: (m: DisplayMode) => void;
+  onStageMode: (m: StageMode) => void;
+  onSelectCustomScene?: (spec: CustomSceneSpec) => void;
+  onAutoScene?: () => void;
+  onOpenSceneDialog?: () => void;
   onGrid: (on: boolean) => void;
   onRoll: (dir: 1 | -1) => void;
 }
@@ -124,8 +133,13 @@ export function ViewControls(p: ViewControlsProps) {
   const [inertia, setInertia] = useOrbitInertia();
   useViewModeCommands(p);
   const proj = PROJECTIONS.find((x) => x.id === p.projection) ?? PROJECTIONS[0];
+  const stage =
+    p.stageMode === "custom" && p.customScene
+      ? { id: "custom" as const, label: p.customScene.name, chip: p.customScene.name.slice(0, 14), description: p.customScene.description ?? "Custom showcase scene." }
+      : (STAGE_MODES.find((x) => x.id === p.stageMode) ?? STAGE_MODES[0]);
+  const savedScenes = listSavedScenes();
   // useCommands keeps the latest closures; the deps only refresh menus.
-  useCommands("tab", [...viewCommands(p), inertiaCommand(inertia, setInertia)], [p.projection, p.displayMode, p.grid, p.originPlanes, p.sketchVisibility, p.canNormalTo, inertia, p.homePinned]);
+  useCommands("tab", [...viewCommands(p), inertiaCommand(inertia, setInertia)], [p.projection, p.displayMode, p.stageMode, p.grid, p.originPlanes, p.sketchVisibility, p.canNormalTo, inertia, p.homePinned]);
   // Only studios with a section view register the command; the frame shows the control where it would do something.
   const [sectionCommand] = useCommandList(isSectionToggle);
 
@@ -256,6 +270,69 @@ export function ViewControls(p: ViewControlsProps) {
       onSelect: () => p.onDisplayMode(m.id),
     })),
   };
+  const stageMenuItems: MenuItem[] = [
+    ...STAGE_MODES.map((m) => ({
+      kind: "radio" as const,
+      label: m.label,
+      group: "stage",
+      value: m.id,
+      checked: p.stageMode === m.id,
+      onSelect: () => p.onStageMode(m.id),
+    })),
+    { kind: "separator" as const },
+    ...(p.onAutoScene
+      ? [{
+          kind: "item" as const,
+          label: p.autoSceneBusy ? "Matching scene to model…" : "Auto-create best scene for model",
+          icon: Wand2,
+          ...disabledOf({ disabled: !!p.autoSceneBusy, disabledReason: "Creating scene…" }),
+          onSelect: () => p.onAutoScene?.(),
+        }]
+      : []),
+    ...(p.onSelectCustomScene
+      ? [{
+          kind: "submenu" as const,
+          label: "Curated scenes",
+          icon: Sparkles,
+          items: BUILT_IN_CUSTOM_SCENES.map((s) => ({
+            kind: "radio" as const,
+            label: s.name,
+            group: "custom-scene",
+            value: s.id,
+            checked: p.stageMode === "custom" && p.customScene?.id === s.id,
+            onSelect: () => p.onSelectCustomScene?.(s),
+          })),
+        }]
+      : []),
+    ...(p.onSelectCustomScene && savedScenes.length > 0
+      ? [{
+          kind: "submenu" as const,
+          label: "My saved scenes",
+          items: savedScenes.map((s) => ({
+            kind: "radio" as const,
+            label: s.name,
+            group: "saved-scene",
+            value: s.id,
+            checked: p.stageMode === "custom" && p.customScene?.id === s.id,
+            onSelect: () => p.onSelectCustomScene?.(s),
+          })),
+        }]
+      : []),
+    ...(p.onOpenSceneDialog
+      ? [{
+          kind: "item" as const,
+          label: "Create / customize scene…",
+          icon: SlidersHorizontal,
+          onSelect: () => p.onOpenSceneDialog?.(),
+        }]
+      : []),
+  ];
+  const stageMenu: MenuItem = {
+    kind: "submenu",
+    label: "Showcase stage",
+    icon: Sparkles,
+    items: stageMenuItems,
+  };
   const grid: MenuItem = { kind: "checkbox", label: "Grid", checked: p.grid, onCheckedChange: p.onGrid };
   /** Orbit inertia, and what only some studios draw: origin planes, sketches, mates. */
   const drawn: MenuItem[] = [
@@ -313,6 +390,7 @@ export function ViewControls(p: ViewControlsProps) {
     { kind: "separator" as const },
     projection,
     display,
+    stageMenu,
     { kind: "separator" as const },
     aoItem,
     grid,
@@ -357,6 +435,7 @@ export function ViewControls(p: ViewControlsProps) {
           { kind: "separator" },
           { kind: "label", label: "Show" },
           { ...display, icon: undefined },
+          { ...stageMenu, icon: undefined },
           { ...projection, icon: undefined },
           ...drawn.map((i) => ("icon" in i ? { ...i, icon: undefined } : i)),
           ...("disabled" in aoItem && aoItem.disabled ? [] : [aoItem]),
@@ -480,6 +559,25 @@ export function ViewControls(p: ViewControlsProps) {
         <Menu
           align="end"
           side="bottom"
+          label="Showcase stage"
+          items={stageMenuItems}
+          returnFocusTo={sketchCanvas}
+          trigger={
+            <Button
+              size="sm"
+              variant={p.stageMode === "cad" ? "subtle" : "secondary"}
+              icon={Sparkles}
+              loading={!!p.autoSceneBusy}
+              aria-pressed={p.stageMode !== "cad"}
+              title={`Stage: ${stage.label} — pick Studio, Desk, AI Auto-Scene, or build a custom scene`}
+            >
+              {stage.chip}
+            </Button>
+          }
+        />
+        <Menu
+          align="end"
+          side="bottom"
           label="Views"
           items={items}
           // In a sketch, back to its canvas: focus left on Views made the next typed value's Enter reopen the menu.
@@ -527,6 +625,15 @@ function viewCommands(p: ViewControlsProps) {
       shortcut: v.shortcut,
       description: tr("cmd.lookFrom", { view: phrase(v.label).toLowerCase() }),
       run: () => p.onView(v.name),
+    })),
+    ...STAGE_MODES.map((m) => ({
+      id: `view.stage.${m.id}`,
+      label: `Stage: ${m.label}`,
+      group: "view" as const,
+      icon: Sparkles,
+      keywords: ["stage", "showcase", "studio", "desk", "presentation", "try it", m.id],
+      description: m.description,
+      run: () => p.onStageMode(m.id),
     })),
     {
       id: "view.fit",

@@ -15,6 +15,8 @@ mod attachments;
 mod blobs;
 pub mod cam;
 mod comments;
+pub mod cots;
+pub mod simready;
 mod derived;
 // R7-I: design for manufacturing.
 mod dfm;
@@ -230,6 +232,31 @@ pub fn router() -> Router<AppState> {
         .route("/documents/{id}/blobs/{hash}", get(blobs::download))
         .route("/documents/{id}/blobs/{hash}/analyze", post(blobs::analyze))
         .route("/documents/{id}/blobs/{hash}/dxf", post(dxf::dxf))
+        // Off-the-shelf (COTS) component catalog search, metadata, configurable platform registry, live vendor search, URL inspection, and cached STEP fetch
+        .route("/cots/search", get(cots::search))
+        .route("/cots/parts/{part_id}", get(cots::get_part))
+        .route("/cots/vendors/search", get(cots::search_vendors))
+        .route("/cots/inspect-url", post(cots::inspect_url))
+        .route(
+            "/cots/platforms",
+            get(cots::list_platforms).post(cots::create_platform),
+        )
+        .route("/cots/platforms/test", post(cots::test_platform))
+        .route(
+            "/cots/platforms/{id}",
+            patch(cots::update_platform).delete(cots::delete_platform),
+        )
+        .route(
+            "/documents/{id}/cots/fetch",
+            post(cots::fetch_into_document),
+        )
+        // NVIDIA SimReady Central OpenUSD Robotics & AI Factories catalog + cached OpenUSD->Mesh/UsdPhysics bridge
+        .route("/cots/simready/search", get(simready::search))
+        .route("/cots/simready/asset", get(simready::get_asset))
+        .route(
+            "/documents/{id}/simready/fetch",
+            post(simready::fetch_into_document),
+        )
         // R7-G: chat attachments and reference images
         .route(
             "/documents/{id}/blobs/{hash}/render",

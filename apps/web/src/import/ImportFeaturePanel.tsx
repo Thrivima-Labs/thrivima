@@ -4,7 +4,9 @@
  * The file's hash and name are parameters the user never types.
  */
 import { phrase } from "../i18n";
-import { Download, FileUp } from "lucide-react";
+import { Download, FileUp, Sparkles } from "lucide-react";
+import { askAssistant } from "../ai/ask";
+import { stlRebuildPrompt } from "../ai/agent/meshViews";
 import type { ParamValue } from "../doc/types";
 import { Button, Field, plural, Select } from "../ui";
 import { IMPORT_LOCAL_REASON, importDocument, requestImport } from "./bus";
@@ -81,6 +83,25 @@ export function ImportFeaturePanel(p: Props) {
         </Field>
       )}
       <div className="im-panel-actions">
+        {isStl && (
+          <Button
+            variant="primary"
+            size="sm"
+            icon={Sparkles}
+            disabled={!!off || !hash}
+            disabledReason={off ?? "No STL file yet"}
+            onClick={() =>
+              doc &&
+              askAssistant({
+                prompt: stlRebuildPrompt(name || "Imported STL"),
+                send: true,
+                target: { docId: doc.docId, tabId: p.tabId },
+              })
+            }
+          >
+            Rebuild as Parametric CAD
+          </Button>
+        )}
         <Button
           variant="secondary"
           size="sm"

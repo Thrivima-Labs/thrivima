@@ -129,24 +129,47 @@ export interface TabPlan {
 
 const lastTabOrder = (doc: Document) => Object.values(doc.tabs).reduce<string | null>((m, t) => (m == null || t.order > m ? t.order : m), null);
 
+export interface BomProcurementMeta {
+  vendor?: string;
+  part_number?: string;
+  cost?: number;
+  currency?: string;
+  vendor_url?: string;
+}
+
 /** Ops that make sure `pick`'s variant has a library tab with `pick`'s configuration. */
-export function planLibraryTab(ctx: PlanContext, pick: LibraryPick): TabPlan {
+export function planLibraryTab(ctx: PlanContext, pick: LibraryPick, bom?: BomProcurementMeta): TabPlan {
   const { family, variant, item } = pick;
   const configuration = configurationOf(item);
-  const cfgEntry: LibraryConfigInfo = { designation: item.designation, description: item.description, ...(item.mass != null ? { mass: item.mass } : {}) };
+  const bomExtras: Partial<LibraryConfigInfo> = {
+    ...(bom?.vendor ? { vendor: bom.vendor } : {}),
+    ...(bom?.part_number ? { part_number: bom.part_number } : {}),
+    ...(typeof bom?.cost === "number" && Number.isFinite(bom.cost) && bom.cost >= 0 ? { cost: bom.cost } : {}),
+    ...(bom?.currency ? { currency: bom.currency } : {}),
+    ...(bom?.vendor_url ? { vendor_url: bom.vendor_url } : {}),
+  };
+  const hasBom = Object.keys(bomExtras).length > 0;
+  const cfgEntry: LibraryConfigInfo = {
+    designation: item.designation,
+    description: item.description,
+    ...(item.mass != null ? { mass: item.mass } : {}),
+    ...bomExtras,
+  };
   const existing = findLibraryTab(ctx.doc, family.id, variant.key);
   if (existing) {
     const ps = studio(existing)!;
     const first = Object.values(ps.features).sort((a, b) => (a.order < b.order ? -1 : 1))[0];
     const ops: Op[] = [];
     let added = false;
+    const cfgKey = configuration ? `cfg:${configuration}` : "cfg:";
+    const prevCfg = ps.collections?.library?.[cfgKey] as LibraryConfigInfo | undefined;
     if (configuration && !ps.configurations?.[configuration]) {
       added = true;
       const entries = Object.entries(item.vars);
       for (const [name, expr] of entries) ops.push({ op: "set_config_value", tab: existing.id, configuration, name, expr });
-      ops.push({ op: "set_entry", tab: existing.id, collection: "library", id: `cfg:${configuration}`, value: cfgEntry });
-    } else if (configuration && !ps.collections?.library?.[`cfg:${configuration}`]) {
-      ops.push({ op: "set_entry", tab: existing.id, collection: "library", id: `cfg:${configuration}`, value: cfgEntry });
+      ops.push({ op: "set_entry", tab: existing.id, collection: "library", id: cfgKey, value: cfgEntry });
+    } else if (hasBom || (configuration && !prevCfg)) {
+      ops.push({ op: "set_entry", tab: existing.id, collection: "library", id: cfgKey, value: { ...(prevCfg ?? cfgEntry), ...bomExtras } });
     }
     return { ops, tabId: existing.id, partId: first?.id ?? "", configuration, createdTab: false, addedConfiguration: added };
   }
@@ -211,10 +234,16 @@ export interface AssemblyInsertPlan extends TabPlan {
  * `assemblyTab`. The first instance of an empty assembly is fixed, as a
  * manual insert would be.
  */
-export function planAssemblyInsert(ctx: PlanContext, assemblyTab: string, pick: LibraryPick, transforms: M16[] = [IDENTITY]): AssemblyInsertPlan {
+export function planAssemblyInsert(
+  ctx: PlanContext,
+  assemblyTab: string,
+  pick: LibraryPick,
+  transforms: M16[] = [IDENTITY],
+  bom?: BomProcurementMeta,
+): AssemblyInsertPlan {
   const tab = ctx.doc.tabs[assemblyTab];
   if (tab?.kind.type !== "assembly") throw new Error(`${tab?.name ?? assemblyTab} is not an assembly`);
-  const plan = planLibraryTab(ctx, pick);
+  const plan = planLibraryTab(ctx, pick, bom);
   const existing = Object.values(((tab.kind as { collections: Record<string, Record<string, unknown>> }).collections.instances ?? {}) as Record<string, { name: string }>);
   const names = existing.map((i) => i.name);
   const instances: AssemblyInsertPlan["instances"] = [];

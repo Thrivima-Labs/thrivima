@@ -143,4 +143,50 @@ describe("placements and assemblies", () => {
     expect((none.instances as unknown[]).length).toBe(2);
     expect(none.relative).toEqual([]);
   });
+
+  it("rolls up secondary rigid-group members and puts structural parts ahead of fastener arrays", () => {
+    const instances: AssemblyData["instances"] = {};
+    // 10 M3 screws added FIRST in map order
+    for (let k = 1; k <= 10; k++) {
+      instances[`s${k}`] = {
+        id: `s${k}`, name: `ISO 4762 M3x10 <${k}>`, kind: "part",
+        source: { document: "d", tab: "ps_screw", part: "p0", configuration: "M3x10" },
+        transform: [1, 0, 0, k * 10, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        fixed: false, suppressed: false, hidden: false,
+      };
+    }
+    // 1 structural chassis + 3-part rigid-grouped Sport Body added AFTER screws
+    instances.ch = {
+      id: "ch", name: "Chassis", kind: "part",
+      source: { document: "d", tab: "ps_ch", part: "p0", configuration: null },
+      transform: IDENT, fixed: true, suppressed: false, hidden: false,
+    };
+    for (let k = 1; k <= 3; k++) {
+      instances[`b${k}`] = {
+        id: `b${k}`, name: `Sport Body · Part ${k}`, kind: "part",
+        source: { document: "d", tab: "ps_body", part: `p${k}`, configuration: null },
+        transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 20, 0, 0, 0, 1],
+        fixed: false, suppressed: false, hidden: false,
+      };
+    }
+    const d: AssemblyData = {
+      instances,
+      connectors: {},
+      mates: {},
+      relations: {},
+      explode_steps: {},
+      groups: { g1: { id: "g1", name: "Sport Body", instances: ["b1", "b2", "b3"], suppressed: false } },
+      path_drives: {},
+    };
+    const out = assemblyLayout(d, (i) => ({ bbox: box(i.id, [0, 0, 0], [10, 10, 10]).box, faces: [] }), { maxInstances: 5 });
+    const rows = out.instances as { id: string; rigid_group?: { name: string; member_count: number } }[];
+    // Structural Chassis & Sport Body primary appear FIRST (never crowded out by screws), and b2/b3 are rolled up!
+    expect(rows.slice(0, 2).map((r) => r.id)).toEqual(["ch", "b1"]);
+    expect(rows[1].rigid_group).toEqual({ name: "Sport Body", member_count: 3 });
+    expect(out.rigid_group_subparts_rolled_up).toBe(2);
+    // Relative pairs should NOT contain fastener-to-fastener or intra-group pairs!
+    const rels = out.relative as { a: string; b: string }[];
+    expect(rels.some((r) => r.a.startsWith("ISO 4762") && r.b.startsWith("ISO 4762"))).toBe(false);
+    expect(rels.some((r) => r.a.startsWith("Sport Body") && r.b.startsWith("Sport Body"))).toBe(false);
+  });
 });

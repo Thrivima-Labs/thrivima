@@ -394,6 +394,23 @@ export class AgentTransaction implements EngineHost {
   setConfiguration = (configuration: string | null): void => this.host.setConfiguration?.(configuration);
 
   /**
+   * Append a `rename_tab` directly onto the staged transaction (no rebuild needed).
+   * Used for automatic naming of default-named Components ("Component 1" → "Bearing Housing")
+   * inside the same single undo step, keeping `docFingerprint` and Undo intact.
+   */
+  stageRenameTab(tab: string, name: string): boolean {
+    if (this.closed || this.readOnlyReason()) return false;
+    const op: Op = { op: "rename_tab", tab, name };
+    try {
+      this.working = local.docApply<Document, Op>(this.working, op).doc;
+    } catch {
+      return false;
+    }
+    this.staged.push({ op, change: { kind: "other", label: `Renamed component to ${name}` } });
+    return true;
+  }
+
+  /**
    * One batch op for the whole request, applied through the session and
    * named `label` in history. False when the session refused it.
    */

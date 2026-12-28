@@ -247,6 +247,45 @@ export class Rest {
   /** What is inside an uploaded STEP or IGES file (the import dialog's analysis). */
   analyzeBlob = (id: string, hash: string, heal = true) => this.request<ImportAnalysisResponse>("POST", `/documents/${id}/blobs/${hash}/analyze`, { heal });
 
+  /** Search the external COTS STEP catalog (`GET /api/cots/search`). */
+  searchCots = (params: { q?: string; category?: string; family?: string; page?: number; page_size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.category) qs.set("category", params.category);
+    if (params.family) qs.set("family", params.family);
+    if (params.page) qs.set("page", String(params.page));
+    if (params.page_size) qs.set("page_size", String(params.page_size));
+    return this.request<Record<string, unknown>>("GET", `/cots/search?${qs.toString()}`);
+  };
+  /** Fetch external COTS part metadata (`GET /api/cots/parts/{part_id}`). */
+  getCotsPart = (partId: string) => this.request<Record<string, unknown>>("GET", `/cots/parts/${encodeURIComponent(partId)}`);
+  /** Inspect a public vendor product URL (`POST /api/cots/inspect-url`). */
+  inspectVendorUrl = (url: string) => this.request<Record<string, unknown>>("POST", "/cots/inspect-url", { url });
+  /** Search live Indian electronics/robotics storefronts (`GET /api/cots/vendors/search`). */
+  searchVendors = (params: { q: string; vendors?: string[]; limit?: number; in_stock_only?: boolean }) => {
+    const qs = new URLSearchParams({ q: params.q });
+    if (params.vendors?.length) qs.set("vendors", params.vendors.join(","));
+    if (params.limit) qs.set("limit", String(params.limit));
+    if (params.in_stock_only) qs.set("in_stock_only", "true");
+    return this.request<Record<string, unknown>>("GET", `/cots/vendors/search?${qs.toString()}`);
+  };
+  /** Fetch and analyze a COTS STEP/IGES/STL file into a document's blob store (`POST /api/documents/{id}/cots/fetch`). */
+  fetchCots = (id: string, req: { part_id?: string; url?: string; file_name?: string; heal?: boolean }) =>
+    this.request<Record<string, unknown>>("POST", `/documents/${encodeURIComponent(id)}/cots/fetch`, req);
+  /** Search NVIDIA SimReady Central robotics & AI factory OpenUSD assets (`GET /api/cots/simready/search`). */
+  searchSimReady = (params: { q?: string; oem?: string; category?: string; page?: number; page_size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.oem) qs.set("oem", params.oem);
+    if (params.category) qs.set("category", params.category);
+    if (params.page) qs.set("page", String(params.page));
+    if (params.page_size) qs.set("page_size", String(params.page_size));
+    return this.request<Record<string, unknown>>("GET", `/cots/simready/search?${qs.toString()}`);
+  };
+  /** Fetch and convert an NVIDIA SimReady OpenUSD asset into a document (`POST /api/documents/{id}/simready/fetch`). */
+  fetchSimReady = (id: string, req: { asset_id: string; name?: string; allow_custom_license?: boolean; max_tris?: number }) =>
+    this.request<Record<string, unknown>>("POST", `/documents/${encodeURIComponent(id)}/simready/fetch`, req);
+
   me = () => this.request<{ user: { id: string; name: string; email: string }; orgs: { id: string; name: string }[] }>("GET", "/auth/me");
   projects = () => this.request<{ id: string; name: string; org_id: string; document_count: number }[]>("GET", "/projects");
   createProject = (org_id: string, name: string) => this.request<{ id: string; name: string }>("POST", "/projects", { org_id, name });
