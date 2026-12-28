@@ -286,6 +286,8 @@ interface Ctx {
   moving: boolean;
   /** The last frame left the model edges out (edgesAside): one more is owed once the camera rests. */
   edgesOwed: boolean;
+  /** Plane-label raycast occlusion was deferred while the camera moved: run once it rests. */
+  planeOcclusionOwed: boolean;
   /** When `overlay.place` last slid a body (performance.now()). */
   slidAt: number;
   /** The display mode last styled. */
@@ -682,6 +684,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       bodiesDrawnPending: false,
       moving: false,
       edgesOwed: false,
+      planeOcclusionOwed: false,
       slidAt: -Infinity,
       mode: propsRef.current.displayMode ?? "shaded-edges",
     };
@@ -916,7 +919,12 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       // After the frame, so overlays lay out against the camera just drawn.
       if (c.cameraMoved) {
         c.cameraMoved = false;
-        occludePlaneLabels(c);
+        if (c.moving) {
+          c.planeOcclusionOwed = true;
+        } else {
+          c.planeOcclusionOwed = false;
+          occludePlaneLabels(c);
+        }
         orient.current.camera(c.nav.theta, c.nav.phi);
         for (const cb of [...c.cameraListeners]) {
           try {
@@ -925,6 +933,9 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
             console.error("onCameraChange listener failed", err);
           }
         }
+      } else if (c.planeOcclusionOwed && !c.moving) {
+        c.planeOcclusionOwed = false;
+        occludePlaneLabels(c);
       }
     };
     raf = requestAnimationFrame(loop);
@@ -1252,7 +1263,13 @@ export const Viewport = forwardRef<ViewportHandle, ViewportComponentProps>(funct
       const dist = (p[0] - r.origin.x) * r.direction.x + (p[1] - r.origin.y) * r.direction.y + (p[2] - r.origin.z) * r.direction.z;
       // A point on a visible surface is not hidden by that surface.
       occlusionRay.far = Math.max(0, dist - Math.max(1e-3 * dist, 2 * pixelAt(dist)));
-      if (occlusionRay.intersectObjects(meshTargets(false, true), false).some(drawn)) return true;
+      // Short-circuit on the first occluding body instead of intersecting & sorting every mesh.
+      const hits: THREE.Intersection[] = [];
+      for (const mesh of meshTargets(false, true)) {
+        hits.length = 0;
+        occlusionRay.intersectObject(mesh, false, hits);
+        if (hits.some(drawn)) return true;
+      }
       return c.section.active && capsAlong(occlusionRay, pickPool(true)).length > 0;
     };
 
@@ -2458,7 +2475,7 @@ function drawFrame(c: Ctx, insets: Insets | undefined, furniture = true) {
 }
 
 /** Above this many edge segments on show, a moving camera draws the faces alone. */
-const EDGE_MOTION_SEGMENTS = 250_000;
+const EDGE_MOTION_SEGMENTS = 40_000;
 /** How long after the last camera input the edges come back. */
 const EDGE_REST_MS = 140;
 
@@ -2754,6 +2771,10 @@ function showOriginPlanes(c: Ctx, p: ViewportComponentProps, styles: ReadonlyMap
 /** Plane labels behind a part are hidden, not drawn through it (F16). */
 function occludePlaneLabels(c: Ctx) {
   if (!c.overlay) return;
+  if (!c.planes.group.visible) {
+    c.planes.occludeLabels(() => false);
+    return;
+  }
   c.planes.group.updateMatrixWorld(true);
   // No parts: nothing can cover a label (and one hidden before shows again).
   if (!c.objects.size) return c.planes.occludeLabels(() => false);
