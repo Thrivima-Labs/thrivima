@@ -85,15 +85,24 @@ describe("hosted MCP (--http)", () => {
     await expect(a.client.listTools()).rejects.toThrow();
   });
 
-  it("refuses tools that read or write local paths, saying what to do instead", async () => {
+  it("refuses tools that read local paths, saying what to do instead, and attaches exports to the result", async () => {
     const { client, transport } = await connect("gcp_alice");
     const doc = JSON.parse(((await client.callTool({ name: "create_document", arguments: { name: "Remote" } })).content as { text: string }[])[0].text);
     expect(doc.ok).toBe(true);
-    const r = await client.callTool({ name: "export", arguments: { document_id: doc.document.id, format: "step", path: "/tmp/out.step" } });
-    expect(r.isError).toBe(true);
-    expect((r.content as { text: string }[])[0].text).toContain(REMOTE_FILES_HINT.slice(0, 60));
+    // A path is never written on the server: the file comes back as an embedded resource, path or not.
+    for (const args of [{ format: "step", path: "/tmp/out.step" }, { format: "step" }]) {
+      const r = await client.callTool({ name: "export", arguments: { document_id: doc.document.id, ...args } });
+      expect(r.isError).toBe(false);
+      const [text, res] = r.content as [{ text: string }, { type: string; resource: { mimeType: string; blob: string; uri: string } }];
+      expect(JSON.parse(text.text)).toMatchObject({ ok: true, format: "step", file: { name: "part.step", media_type: "model/step" } });
+      expect(text.text).not.toContain("/tmp/out.step");
+      expect(res.type).toBe("resource");
+      expect(res.resource.mimeType).toBe("model/step");
+      expect(Buffer.from(res.resource.blob, "base64").toString()).toBe("ISO-10303-21; step");
+    }
     const imp = await client.callTool({ name: "import_file", arguments: { document_id: doc.document.id, path: "/etc/hostname" } });
     expect(imp.isError).toBe(true);
+    expect((imp.content as { text: string }[])[0].text).toContain(REMOTE_FILES_HINT.slice(0, 60));
     await transport.terminateSession();
   });
 

@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import {
+  attached,
   describeAnalysis,
   importableParts,
   planImport,
@@ -47,7 +48,7 @@ import { feaViewMcpTools } from "./feaViewTools";
 import { motionMcpTools } from "./motionTools";
 import { transactionMcpTools } from "./transactionTools";
 import { kernel } from "./kernel";
-import { localPath, readMemoryFile } from "./localFiles";
+import { localFilesEnabled, localPath, readMemoryFile } from "./localFiles";
 import type { ImportAnalysisResponse, Rest } from "./rest";
 
 /** Reads a local CAD file for upload: absolute or relative to the working directory. */
@@ -253,15 +254,22 @@ function documentTools(rest: Rest): ToolDef[] {
     },
     {
       name: "export",
-      description: "Export a Component's parts to a file: step (STEP AP214), stl, or dxf (sheet-metal flat pattern). Writes it to path on this machine. A STEP carries modeled threads as plain cylinders and cones (the pre-thread solid) unless thread_geometry is true; an STL keeps them.",
-      parameters: obj({ ...DOC_ARGS, format: { type: "string", enum: ["step", "stl", "dxf"] }, path: { type: "string", minLength: 1, description: "File to write (absolute, or relative to the working directory)" }, thread_geometry: { type: "boolean", description: "STEP only: include the real geometry of modeled threads (default false)" } /* R8-B */ }, ["document_id", "format", "path"]),
+      description: "Export a Component's parts to a file: step (STEP AP214), stl, or dxf (sheet-metal flat pattern). Writes it to path on this machine, or, on the hosted endpoint, attaches it to the result (up to 20 MB). A STEP carries modeled threads as plain cylinders and cones (the pre-thread solid) unless thread_geometry is true; an STL keeps them.",
+      parameters: obj({ ...DOC_ARGS, format: { type: "string", enum: ["step", "stl", "dxf"] }, path: { type: "string", minLength: 1, description: "File to write (absolute, or relative to the working directory); leave out on the hosted endpoint to get the file attached" }, thread_geometry: { type: "boolean", description: "STEP only: include the real geometry of modeled threads (default false)" } /* R8-B */ }, ["document_id", "format"]),
       async run(args) {
-        const path = localPath(String(args.path));
+        const inline = !localFilesEnabled();
+        if (!inline && typeof args.path !== "string") return { ok: false, error: "path: say where to write the file." };
+        const path = inline ? "" : localPath(String(args.path));
         const host = await RemoteHost.open(rest, String(args.document_id), args.branch as string | undefined, args.tab as string | undefined);
         const { document, branch, tab } = host.target;
         const format = String(args.format);
         await rest.exportAudit(document, { format, tab_id: tab, branch }).catch(() => undefined);
         const file = await rest.exportFile(document, branch, tab, format, undefined, { thread_geometry: args.thread_geometry === true });
+        const facts = { bytes: file.bytes.byteLength, format, server_filename: file.filename, ...(format === "step" ? { thread_geometry: args.thread_geometry === true } : {}) };
+        if (inline) {
+          const a = attached(file.filename || `part.${format}`, format === "step" ? "model/step" : format === "stl" ? "model/stl" : "image/vnd.dxf", file.bytes);
+          return "error" in a ? { ok: false, error: a.error } : { ok: true, ...facts, ...a };
+        }
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, file.bytes);
         return { ok: true, path, bytes: file.bytes.byteLength, format, server_filename: file.filename, ...(format === "step" ? { thread_geometry: args.thread_geometry === true } : {}) };

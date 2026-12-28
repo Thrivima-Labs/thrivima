@@ -25,7 +25,23 @@ export interface AnalysisHost {
   /** A tab exported by the server (STEP AP214 without PMI). */
   exportFile?(tab: string, format: string, opts?: { threadGeometry?: boolean }): Promise<Uint8Array>;
   writeFile?(path: string, bytes: Uint8Array): string;
+  /** Files cannot be written here (the hosted MCP endpoint): an export comes back attached to the result. */
+  inlineFiles?(): boolean;
 }
+
+/** The most an export is attached to a result: a tool result travels whole, base64, through the endpoint. */
+export const MAX_ATTACHED = 20 * 1024 * 1024;
+
+/** An export as a result's attachment, or why it is too big to be one. */
+export function attached(name: string, mediaType: string, bytes: Uint8Array): { file: { name: string; media_type: string; data: string }; note: string } | { error: string } {
+  if (bytes.byteLength > MAX_ATTACHED) return { error: `${name} is ${(bytes.byteLength / 1048576).toFixed(1)} MB, more than the ${MAX_ATTACHED / 1048576} MB a result can carry: export it from the app's Export menu, or run graphicad-mcp locally and give a path.` };
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { file: { name, media_type: mediaType, data: btoa(bin) }, note: `${name} is attached to this result: this endpoint cannot write to your computer.` };
+}
+
+/** A file name from a tab's name. */
+export const fileNameFor = (name: string, ext: string, fallback = "part") => `${name.replace(/[^\w .()-]+/g, "_").trim() || fallback}.${ext}`;
 
 export const NEEDS_KERNEL = "Analysis and PMI need a Thrivima server (its geometry kernel); this session has none.";
 
@@ -335,12 +351,15 @@ export function analysisTools(host: AnalysisHost): ToolDef[] {
     {
       name: "export_step",
       description:
-        "Export a Component's parts as STEP to a path on this machine. With pmi (the default when the Component has PMI, holes or threads) it is AP242 with semantic PMI: dimensions, tolerances and datums attached to the faces, and every hole's callout and thread's note (M6x1-6H ↧ 10) as a note on its face (roundtrip.notes) (surface finish and notes, which AP242 export here cannot carry semantically, are listed as skipped and go in a <path>.pmi.json side-car with every item's text and placement), and the file is read back to check they are there (roundtrip). Without, STEP AP214. thread_geometry (R8-B) puts modeled threads' real geometry in a plain STEP (AP214); by default every STEP carries the pre-thread solid.",
-      parameters: obj({ tab: TAB, path: str("File to write (absolute, or relative to the working directory)"), pmi: { type: "boolean", description: "Include semantic PMI (AP242); default true when there is PMI" }, ap: { type: "integer", enum: [214, 242], description: "Application protocol; 242 with PMI" }, part: PART, thread_geometry: { type: "boolean", description: "R8-B: include modeled threads' real geometry (AP214 only). Default false: the pre-thread solid." } }, ["path"]),
+        "Export a Component's parts as STEP to a path on this machine, or, where files cannot be written (the hosted MCP endpoint), attached to the result (up to 20 MB). With pmi (the default when the Component has PMI, holes or threads) it is AP242 with semantic PMI: dimensions, tolerances and datums attached to the faces, and every hole's callout and thread's note (M6x1-6H ↧ 10) as a note on its face (roundtrip.notes) (surface finish and notes, which AP242 export here cannot carry semantically, are listed as skipped and go in a <path>.pmi.json side-car with every item's text and placement), and the file is read back to check they are there (roundtrip). Without, STEP AP214. thread_geometry (R8-B) puts modeled threads' real geometry in a plain STEP (AP214); by default every STEP carries the pre-thread solid.",
+      parameters: obj({ tab: TAB, path: str("File to write (absolute, or relative to the working directory); leave out on the hosted endpoint to get the file attached"), pmi: { type: "boolean", description: "Include semantic PMI (AP242); default true when there is PMI" }, ap: { type: "integer", enum: [214, 242], description: "Application protocol; 242 with PMI" }, part: PART, thread_geometry: { type: "boolean", description: "R8-B: include modeled threads' real geometry (AP214 only). Default false: the pre-thread solid." } }),
       async run(a) {
         const { tab, error } = tabOf(host, a.tab);
         if (!tab) return { ok: false, error: error! };
-        if (!host.writeFile) return { ok: false, error: "Writing files is not available here; use the Export menu." };
+        const inline = host.inlineFiles?.() ?? false;
+        if (!host.writeFile && !inline) return { ok: false, error: "Writing files is not available here; use the Export menu." };
+        if (!inline && typeof a.path !== "string") return { ok: false, error: "path: say where to write the file." };
+        const name = fileNameFor(tab.name, "step");
         // R8-A: holes and threads go out as AP242 notes (their callouts), so they make it AP242 too.
         const hasNotes = tab.kind.type === "part_studio" && Object.values(tab.kind.features).some((f) => !f.suppressed && (f.kind === "hole" || f.kind === "thread"));
         const hasPmi = Object.keys(pmiItemsOf(tab)).length > 0 || hasNotes;
@@ -352,8 +371,12 @@ export function analysisTools(host: AnalysisHost): ToolDef[] {
           if (!host.exportFile) return { ok: false, error: NEEDS_KERNEL };
           if (a.ap === 242) return { ok: false, error: "AP242 here carries PMI: set pmi: true (the Component has no PMI yet? add some first), or leave ap out for AP214." };
           const bytes = await host.exportFile(tab.id, "step", { threadGeometry: a.thread_geometry === true });
-          const path = host.writeFile(String(a.path), bytes);
-          return { ok: true, path, bytes: bytes.byteLength, schema: "AP214", pmi: false, thread_geometry: a.thread_geometry === true };
+          const facts = { bytes: bytes.byteLength, schema: "AP214", pmi: false, thread_geometry: a.thread_geometry === true };
+          if (inline) {
+            const f = attached(name, "model/step", bytes);
+            return "error" in f ? { ok: false, error: f.error } : { ok: true, ...facts, ...f };
+          }
+          return { ok: true, path: host.writeFile!(String(a.path), bytes), ...facts };
         }
         if (!host.pmiRequest) return { ok: false, error: NEEDS_KERNEL };
         let out: Record<string, unknown>;
@@ -363,11 +386,16 @@ export function analysisTools(host: AnalysisHost): ToolDef[] {
           return { ok: false, error: e instanceof Error ? e.message : String(e) };
         }
         const bytes = base64Bytes(String(out.file_base64 ?? ""));
-        const path = host.writeFile(String(a.path), bytes);
+        const { file_base64: _f, ...report } = out;
+        if (inline) {
+          // One file per result: the side-car's items (finish and notes too) are what list_pmi shows.
+          const f = attached(name, "model/step", bytes);
+          return "error" in f ? { ok: false, error: f.error } : { ...report, ok: true, bytes: bytes.byteLength, pmi: true, ...f };
+        }
+        const path = host.writeFile!(String(a.path), bytes);
         // The side-car carries every item (finish and notes too) with its text and 3D placement.
         const ev = await evaluate(host, tab.id);
-        const sidecar = ev.rows ? host.writeFile(`${String(a.path)}.pmi.json`, new TextEncoder().encode(JSON.stringify({ format: "graphicad-pmi/1", document: host.doc().name, tab: tab.name, units: "mm", items: ev.rows, views: (tab.kind.type === "part_studio" ? tab.kind.collections?.[PMI_VIEWS] : undefined) ?? {} }, null, 1))) : undefined;
-        const { file_base64: _f, ...report } = out;
+        const sidecar = ev.rows ? host.writeFile!(`${String(a.path)}.pmi.json`, new TextEncoder().encode(JSON.stringify({ format: "graphicad-pmi/1", document: host.doc().name, tab: tab.name, units: "mm", items: ev.rows, views: (tab.kind.type === "part_studio" ? tab.kind.collections?.[PMI_VIEWS] : undefined) ?? {} }, null, 1))) : undefined;
         return { ...report, ok: true, path, bytes: bytes.byteLength, pmi: true, ...(sidecar ? { sidecar } : {}) };
       },
     },

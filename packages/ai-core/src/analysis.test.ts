@@ -203,6 +203,25 @@ describe("PMI tools", () => {
     expect(r.file_base64).toBeUndefined();
     expect(new TextDecoder().decode(h.files["b.step"])).toBe("ISO-10303-21;");
     expect((await call("export_step", { path: "c.step", ap: 214, pmi: true })).ok).toBe(false);
+    expect((await call("export_step", {})).error).toMatch(/path/);
+  });
+
+  it("export_step attaches the file where files cannot be written (the hosted endpoint)", async () => {
+    const h = host();
+    h.inlineFiles = () => true;
+    delete h.writeFile;
+    const call = tools(h);
+    const plain = await call("export_step", {});
+    expect(plain).toMatchObject({ ok: true, schema: "AP214", file: { name: `${h.working.tabs.ps.name}.step`, media_type: "model/step" }, note: expect.stringMatching(/attached/) });
+    expect(atob((plain.file as { data: string }).data)).toBe("ISO-10303-21; AP214");
+    await call("add_pmi", { type: "datum", refs: "face:ex.start" });
+    // A path given anyway writes nothing: the hosted endpoint has no disk of the caller's.
+    const r = await call("export_step", { path: "/tmp/x.step" });
+    expect(r).toMatchObject({ ok: true, schema: "AP242", pmi: true, roundtrip: { ok: true } });
+    expect(r.path).toBeUndefined();
+    expect(atob((r.file as { data: string }).data)).toBe("ISO-10303-21;");
+    h.exportFile = async () => new Uint8Array(21 * 1024 * 1024);
+    expect((await call("export_step", { pmi: false })).error).toMatch(/Export menu/);
   });
 });
 

@@ -39,7 +39,7 @@ export * from "./partDelete";
 export { fixedParts, guardFixed, orientPose, refOwner, poseOf, poseParams, thenPose, TOWARD, type OrientPose, type OrientRequest } from "./orient";
 // R7-F: analysis and 3D PMI.
 export * from "./pmi";
-export { analysisTools, savePmiItem, ANALYSIS_TOOL_NAMES, NEEDS_KERNEL, type AnalysisHost } from "./analysis";
+export { analysisTools, attached, savePmiItem, ANALYSIS_TOOL_NAMES, MAX_ATTACHED, NEEDS_KERNEL, type AnalysisHost } from "./analysis";
 export { feaTools, feaSetupOf, describeFeaItem, FEA_COLLECTION, FEA_MATERIALS, FEA_TOOL_NAMES, NEEDS_FEA_SERVER, type FeaHost, type FeaEntry } from "./fea";
 export * from "./feaField";
 export { buildDeformParams, checkDeformArgs, deformReport, deformTools, deformVerdict, DEFORM_PROPS, type DeformArgs, type DeformHost, type DeformMove, type LatticeMove } from "./deformTools";
