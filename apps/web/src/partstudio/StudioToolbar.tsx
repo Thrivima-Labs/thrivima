@@ -17,9 +17,11 @@
  * say "Requires a GraphiCAD server"; their dialogs open to show the settings
  * but cannot add the feature. Viewers see a "View only" chip.
  */
-import { Library, Lightbulb, Search, X } from "lucide-react";
+import { Library, Lightbulb, Search, Sparkles, X } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Badge, effectiveShortcut, Input, Kbd, Popover, runCommand, Toolbar, ToolbarButton, Tooltip, useCommandList, useDock, useDockStore, useKeymap, useMediaQuery, type MenuItem, type ToolbarGroup, type ToolbarItem } from "../ui";
+import { isVertical, useScreenLayout } from "../ui/layout/screenLayout";
+import { StudioRibbon, type CustomRibbonTool } from "./StudioRibbon";
 import type { ToolbarItemOwnProps } from "../ui/components/Toolbar";
 import { BooleanIntersect, BooleanSubtract, BooleanUnion, featureKindIcon } from "../ui/icons/cad/core";
 import { featureClass, featureClassName } from "../ui/icons/featureClass";
@@ -44,6 +46,10 @@ interface Props {
   full?: boolean;
   /** The one next step the state of the feature list suggests, or null; `run` is the suggested command itself. */
   hint?: (StripHint & { run(): void; dismiss(): void; /** Mark the tool only: something else on screen already says it in words. */ quiet?: boolean }) | null;
+  /** Pinned user Custom Tools surfaced in the Ribbon's Custom section and classic bar. */
+  customTools?: readonly CustomRibbonTool[];
+  /** Opens the Custom Tools Studio dock panel. */
+  onOpenCustomTools?: () => void;
 }
 
 /** The Mate button's menu: the Assembly tab's common mate types (tabs/assembly/model.ts MATE_KINDS). */
@@ -66,11 +72,14 @@ const PRIORITY: Record<string, 1 | 2 | 3 | 4> = {
   rib: 3, wrap: 3, coil: 3, spring: 3, // R7-E
 };
 
-export function StudioToolbar({ cmds, local, readOnly, inspect, full, hint }: Props) {
+export function StudioToolbar({ cmds, local, readOnly, inspect, full, hint, customTools, onOpenCustomTools }: Props) {
+  const layout = useScreenLayout();
   // Off: labels drop by priority as the row narrows (the S0 default). On: every tool keeps its name; groups move into More first.
   const [allLabels] = useLabelPref("toolbar");
   // Tooltips show the user's own keys (Preferences, Keyboard shortcuts).
   useKeymap();
+  const allToolsForFind = useMemo(() => [...cmds.values()].filter((c) => c.group === "feature"), [cmds]);
+  const wide = useMediaQuery("(min-width: 1280px)");
   const tool = (kind: string, over: Partial<ToolbarItemOwnProps> = {}): ToolbarItem => {
     const c = cmds.get(`feature.${kind}`);
     const server = local && needsKernel(kind);
@@ -229,13 +238,26 @@ export function StudioToolbar({ cmds, local, readOnly, inspect, full, hint }: Pr
 
   // The tables above are written in English; the strip shows them in the interface language.
   const groups = localizeGroups(full ? everyTool : clusters);
-  const wide = useMediaQuery("(min-width: 1280px)");
   const nextRef = useRef<HTMLSpanElement>(null);
   const showHint = !!hint && !hint.quiet;
   const room = useRoomAtEnd(nextRef, showHint);
   // The hint takes only what the tools leave (IA.md 2.2, stable positions): whole, cut short, its glyph, or nothing.
   const hintFit = room == null ? (wide ? "full" : "glyph") : room >= HINT_FULL ? "full" : room >= HINT_GLYPH ? "glyph" : "none";
-  const tools = useMemo(() => [...cmds.values()].filter((c) => c.group === "feature"), [cmds]);
+  const tools = allToolsForFind;
+  if (layout.toolbarStyle === "ribbon" && !isVertical(layout.toolbar)) {
+    return (
+      <StudioRibbon
+        cmds={cmds}
+        local={local}
+        readOnly={readOnly}
+        inspect={inspect}
+        hint={hint}
+        customTools={customTools}
+        onOpenCustomTools={onOpenCustomTools}
+        trailing={<FindTool tools={tools} compact={!wide || !!inspect?.length} />}
+      />
+    );
+  }
   return (
     <Toolbar
       aria-label={phrase("Component tools")}
@@ -244,6 +266,16 @@ export function StudioToolbar({ cmds, local, readOnly, inspect, full, hint }: Pr
       groups={groups}
       trailing={
         <>
+          {onOpenCustomTools && (
+            <ToolbarButton
+              label={customTools?.length ? `Custom (${customTools.length})` : "Custom tools"}
+              icon={Sparkles}
+              stopKey="custom-tools"
+              compact={!wide}
+              description="Open Custom Tools Studio to run or author your own parametric & face-selection tools"
+              onClick={onOpenCustomTools}
+            />
+          )}
           {readOnly && (
             <Tooltip content={phrase("View only")} description={phrase("You can look, measure and comment. Editing needs editor access.")}>
               <span className="ps-chip" tabIndex={0}>

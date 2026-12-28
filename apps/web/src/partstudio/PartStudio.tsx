@@ -27,7 +27,10 @@
  * its own from its menus (exportBody.ts), and the sketcher's Project tool
  * picks the model through this canvas (projectFromHit).
  */
-import { Eye as EyeIcon, FolderPlus, ListTree, Undo2, Redo2, Eraser, Maximize2, Check, X, Variable, MoreHorizontal, MousePointerClick, Play, Pause } from "lucide-react";
+import { Eye as EyeIcon, FolderPlus, ListTree, Undo2, Redo2, Eraser, Maximize2, Check, X, Variable, MoreHorizontal, MousePointerClick, Play, Pause, Sparkles } from "lucide-react";
+import { CUSTOM_TOOLS_COLLECTION, type CustomToolDef, type CustomToolPlanResult, type SelectionContext } from "@graphicad/ai-core";
+import { CustomToolsPanel } from "../panels/CustomToolsPanel";
+import { useCustomTools } from "../customTools/store";
 import { featureKindIcon } from "../ui/icons/cad/core/catalog";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -3395,6 +3398,89 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
     [JSON.stringify(ps.configurations ?? {}), JSON.stringify(ps.variables), ps.features, ps.collections, doc.variables, activeConfig, readOnly, isLocal],
   );
 
+  // Custom Tools Studio (user-authored macro pipelines, GraphiScript, and AI-created selection tools).
+  const customToolsState = useCustomTools(doc);
+  const [activeCustomToolId, setActiveCustomToolId] = useState<string | null>(null);
+  const customToolSelection = useMemo<SelectionContext>(() => {
+    const faces: string[] = [];
+    const edges: string[] = [];
+    const bodiesSel: string[] = [];
+    const planes: string[] = [];
+    for (const ref of selection) {
+      if (ref.startsWith("face:")) faces.push(ref);
+      else if (ref.startsWith("edge:")) edges.push(ref);
+      else if (ref.startsWith("body:")) bodiesSel.push(ref);
+      else if (ref.startsWith("plane:")) planes.push(ref);
+    }
+    return { faces, edges, bodies: bodiesSel, planes };
+  }, [selection]);
+  const dockStoreForCustom = useDock();
+  const pinnedCustomRibbonTools = useMemo(
+    () =>
+      customToolsState.pinnedTools.map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        icon: entry.icon,
+        description: entry.description,
+        onRun: () => {
+          setActiveCustomToolId(entry.id);
+          dockStoreForCustom.open("custom-tools");
+        },
+      })),
+    [customToolsState.pinnedTools, dockStoreForCustom],
+  );
+  const runCustomToolFromPanel = useCallback(
+    async (tool: CustomToolDef, plan: CustomToolPlanResult) => {
+      if (plan.aiPrompt) {
+        askAssistant({ prompt: plan.aiPrompt, send: true, target: { docId: doc.id, tabId } });
+        toast({ title: `Sent "${tool.name}" to the AI assistant` });
+        return;
+      }
+      if (plan.steps.length === 1 && plan.steps[0].tool.startsWith("add_")) {
+        const kind = plan.steps[0].tool.slice(4);
+        const cmd = cmdIndex.get(`feature.${kind}`);
+        if (cmd) {
+          cmd.run({ params: plan.steps[0].args });
+          toast({ title: `Opened "${tool.name}"` });
+          return;
+        }
+      }
+      const stepLines = plan.steps.map((s, i) => `${i + 1}. \`${s.tool}\` with ${JSON.stringify(s.args)}`).join("\n");
+      askAssistant({
+        prompt: `Run custom tool "${tool.name}" on the active Component by executing these exact steps:\n${stepLines}`,
+        send: true,
+        target: { docId: doc.id, tabId },
+      });
+      toast({ title: `Running "${tool.name}"`, description: `${plan.steps.length} step${plan.steps.length === 1 ? "" : "s"} sent to the AI assistant.` });
+    },
+    [cmdIndex, doc.id, tabId],
+  );
+  useDockPanel(
+    {
+      id: "custom-tools", label: "Custom tools", icon: Sparkles, group: "tab", order: 25,
+      description: "Run or author your own face/edge/body CAD tools via Visual Macro, GraphiScript code, MCP, or AI Chat.",
+      badge: () => customToolsState.pinnedTools.length || null,
+      badgeLabel: (n) => (n === 1 ? "1 pinned tool" : `${n} pinned tools`),
+      render: () => (
+        <CustomToolsPanel
+          doc={doc}
+          selection={customToolSelection}
+          readOnly={readOnly}
+          activeToolId={activeCustomToolId}
+          onRunTool={runCustomToolFromPanel}
+          onAskAi={(prompt) => askAssistant({ prompt, send: true, target: { docId: doc.id, tabId } })}
+          onSaveToDocument={(tool) => {
+            apply({ op: "set_entry", tab: tabId, collection: CUSTOM_TOOLS_COLLECTION, id: tool.id, value: tool });
+          }}
+          onDeleteFromDocument={(id) => {
+            apply({ op: "set_entry", tab: tabId, collection: CUSTOM_TOOLS_COLLECTION, id, value: null });
+          }}
+        />
+      ),
+    },
+    [doc, customToolSelection, readOnly, activeCustomToolId, customToolsState.pinnedTools.length, runCustomToolFromPanel, tabId],
+  );
+
   // ------------------------------------------------------------- floating dialog insets
   // Framing (fit, views) keeps the model clear of the dialog card; the canvas itself never changes size.
   // Up to 1023 px partstudio.css docks the dialog along the bottom at full width (D-23), tablets included.
@@ -3690,7 +3776,16 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
   const toolbar = sketching ? (
     <div className="ps-sketch-bar ps-sketch-host" ref={setToolbarHost} {...(phone ? HIDES_CHAT : {})} />
   ) : (
-    <StudioToolbar cmds={cmdIndex} local={isLocal} readOnly={readOnly} inspect={dfmUi.toolbar} full={stripFull} hint={stripHint} />
+    <StudioToolbar
+      cmds={cmdIndex}
+      local={isLocal}
+      readOnly={readOnly}
+      inspect={dfmUi.toolbar}
+      full={stripFull}
+      hint={stripHint}
+      customTools={pinnedCustomRibbonTools}
+      onOpenCustomTools={() => dockStoreForCustom.open("custom-tools")}
+    />
   );
 
   const rebuildState = busy ? "busy" : isLocal ? "offline" : result?.offline ? "failed" : errorIds.length ? "errors" : "ok";

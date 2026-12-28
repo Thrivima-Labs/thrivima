@@ -52,6 +52,7 @@ import { printMcpTools } from "./printTools";
 import { interopMcpTools } from "./interopTools";
 import { verificationMcpTools } from "./verificationTools";
 import { configuratorMcpTools, type ConfiguratorHost } from "./configuratorTools";
+import { customToolsMcp } from "./customToolsMcp";
 import { assemblyAdaptiveMcpTools, type AdaptiveAssemblyHost } from "./assemblyAdaptiveTools";
 import { transactionMcpTools } from "./transactionTools";
 import { kernel } from "./kernel";
@@ -648,6 +649,7 @@ export function buildTools(rest: Rest): McpTools {
     orderKeyBetween: (a: string | null, b: string | null) => kernel.orderKeyBetween(a, b),
   };
   tools.push(...configuratorMcpTools(configuratorHost));
+  tools.push(...customToolsMcp(configuratorHost));
   tools.push(...assemblyAdaptiveMcpTools(adaptiveHost));
   // `tab` on every per-tab tool, the older spellings kept (aliases.ts). In place: the electronics tools hold this array.
   for (let i = 0; i < tools.length; i++) tools[i] = withAliases(tools[i]);

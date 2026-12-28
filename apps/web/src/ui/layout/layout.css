@@ -1,8 +1,8 @@
 /*
  * Screen layouts (Preferences → Layout, screenLayout.ts). StudioLayout sets
- * data-toolbar on its root; the page root carries data-layout-density and
- * data-layout-mirrored. Every rule is anchored on those, so the Standard
- * layout is exactly the stylesheet as it was.
+ * data-toolbar on its root; the page root carries data-layout-density,
+ * data-layout-mirrored, data-layout-style, and data-layout-labels. Every rule
+ * is anchored on those, so the classic layouts remain untouched.
  */
 
 /* ---------- toolbar at the bottom: the body first, the tools under it, the status last ---------- */
@@ -49,6 +49,71 @@
 /* What else a studio puts in its toolbar row (chips, a view-only badge) stacks too. */
 .ui-studio.studio[data-toolbar="left"] > .studio-toolbar > :not(.ui-toolbar):not(.ui-studio-progress),
 .ui-studio.studio[data-toolbar="right"] > .studio-toolbar > :not(.ui-toolbar):not(.ui-studio-progress) { align-self: center; max-width: 100%; }
+
+/* ---------- Section Ribbon layout mode ---------- */
+:root[data-layout-style="ribbon"] .ui-studio.studio[data-toolbar="top"] > .studio-toolbar,
+:root[data-layout-style="ribbon"] .ui-studio.studio[data-toolbar="bottom"] > .studio-toolbar {
+  height: auto;
+  min-height: var(--toolbar-h);
+  padding: 0;
+  align-items: stretch;
+  overflow: visible;
+}
+:root[data-layout-style="ribbon"] .ui-studio.studio[data-toolbar="top"] > .studio-toolbar > .ui-layout-grip,
+:root[data-layout-style="ribbon"] .ui-studio.studio[data-toolbar="bottom"] > .studio-toolbar > .ui-layout-grip {
+  align-self: flex-start;
+  margin: var(--sp-1_5) 0 0 var(--sp-1);
+}
+
+/* ---------- Floating Pill mode (Zen Focus / Pure Canvas) ---------- */
+:root[data-layout-style="pill"] .ui-studio.studio[data-toolbar="top"] > .studio-toolbar,
+:root[data-layout-style="pill"] .ui-studio.studio[data-toolbar="bottom"] > .studio-toolbar {
+  height: auto;
+  padding: var(--sp-1_5) var(--sp-3);
+  justify-content: center;
+  background: var(--bg-app);
+  border-bottom-color: transparent;
+  border-top-color: transparent;
+}
+:root[data-layout-style="pill"] .ui-studio.studio[data-toolbar="top"] > .studio-toolbar > .ui-toolbar,
+:root[data-layout-style="pill"] .ui-studio.studio[data-toolbar="bottom"] > .studio-toolbar > .ui-toolbar {
+  flex: 0 1 auto;
+  max-width: 100%;
+  height: calc(var(--toolbar-h) + 2px);
+  padding: 0 var(--sp-2_5);
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-panel) 84%, transparent);
+  backdrop-filter: blur(18px) saturate(1.35);
+  box-shadow: var(--shadow-md);
+}
+:root[data-layout-style="pill"] .ui-studio.studio[data-toolbar="top"] > .studio-toolbar .ui-tb-btn,
+:root[data-layout-style="pill"] .ui-studio.studio[data-toolbar="bottom"] > .studio-toolbar .ui-tb-btn {
+  border-radius: var(--r-full);
+}
+
+/* ---------- Under-icon tile labels when applied to the classic bar ---------- */
+:root[data-layout-labels="under"]:not([data-layout-style="ribbon"]) .ui-studio.studio[data-toolbar="top"] > .studio-toolbar,
+:root[data-layout-labels="under"]:not([data-layout-style="ribbon"]) .ui-studio.studio[data-toolbar="bottom"] > .studio-toolbar {
+  height: auto;
+  min-height: 54px;
+  padding-top: var(--sp-1);
+  padding-bottom: var(--sp-1);
+}
+:root[data-layout-labels="under"]:not([data-layout-style="ribbon"]) .ui-toolbar:not(.is-vertical) {
+  height: auto;
+  min-height: 48px;
+}
+:root[data-layout-labels="under"]:not([data-layout-style="ribbon"]) .ui-toolbar:not(.is-vertical) .ui-tb-btn:not(.is-compact) {
+  flex-direction: column;
+  gap: 2px;
+  height: auto;
+  min-height: 44px;
+  min-width: 52px;
+  padding: var(--sp-1) var(--sp-1_5);
+  font-size: var(--text-xs);
+  line-height: 13px;
+}
 
 /* ---------- density: a 34 px toolbar on desktop (phones and tablets keep their touch sizes) ---------- */
 @media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
@@ -128,3 +193,126 @@
 .ui-toolbar.is-vertical .ui-tb-split .ui-tb-btn.ui-tb-chevron { width: 32px; min-width: 32px; height: 20px; min-height: 20px; border-radius: 0 0 var(--r-md) var(--r-md); }
 /* A menu tool's caret would widen the column: the tooltip and the menu itself say there is more. */
 .ui-toolbar.is-vertical .ui-tb-btn.has-caret.is-compact .ui-tb-caret { display: none; }
+
+/* ---------- Preferences → Layout: Workspace & Classic thumbnails + section pills ---------- */
+.sh-layout-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.sh-layout-group-title {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Miniature schematic thumbnails for ribbon & pill templates */
+.sh-layout-thumb > .t-tabs {
+  grid-area: tabs;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: transparent;
+}
+.sh-layout-thumb > .t-tabs > i {
+  display: block;
+  height: 100%;
+  flex: 1 1 0;
+  border-radius: 999px;
+  background: var(--border-control);
+}
+.sh-layout-thumb > .t-tabs > i:first-child {
+  background: var(--accent-solid);
+}
+
+.sh-layout-thumb[data-t="atelier"],
+.sh-layout-thumb[data-t="fusion"] {
+  grid-template-rows: 3px 5px 1fr;
+  grid-template-areas: "tabs tabs tabs" "bar bar bar" "tree view dock";
+}
+.sh-layout-thumb[data-t="solidcraft"],
+.sh-layout-thumb[data-t="surface"],
+.sh-layout-thumb[data-t="maker"] {
+  grid-template-rows: 3px 9px 1fr;
+  grid-template-areas: "tabs tabs tabs" "bar bar bar" "tree view dock";
+}
+.sh-layout-thumb[data-t="atelier"] > .t-bar,
+.sh-layout-thumb[data-t="solidcraft"] > .t-bar,
+.sh-layout-thumb[data-t="fusion"] > .t-bar,
+.sh-layout-thumb[data-t="surface"] > .t-bar,
+.sh-layout-thumb[data-t="maker"] > .t-bar {
+  background: color-mix(in srgb, var(--accent-solid) 42%, var(--bg-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-solid) 55%, transparent);
+}
+.sh-layout-thumb[data-t="surface"] > .t-tabs > i:nth-child(2) {
+  background: var(--accent-solid);
+}
+.sh-layout-thumb[data-t="surface"] > .t-tabs > i:first-child {
+  background: var(--border-control);
+}
+.sh-layout-thumb[data-t="maker"] > .t-tabs > i:nth-child(3) {
+  background: var(--accent-solid);
+}
+.sh-layout-thumb[data-t="maker"] > .t-tabs > i:first-child {
+  background: var(--border-control);
+}
+
+/* Pure Canvas (Focus): centered floating pill over a generous viewport */
+.sh-layout-thumb[data-t="focus"] {
+  grid-template-rows: 5px 1fr;
+  grid-template-areas: "bar bar bar" "tree view dock";
+}
+.sh-layout-thumb[data-t="focus"] > .t-bar {
+  justify-self: center;
+  width: 68%;
+  border-radius: 999px;
+}
+
+/* Section visibility toggles in Preferences → Layout */
+.sh-ribbon-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1_5);
+}
+.sh-section-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: var(--control-md);
+  padding: 0 var(--sp-2_5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out);
+}
+.sh-section-pill:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.sh-section-pill[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+.sh-section-pill:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.sh-section-pill:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}

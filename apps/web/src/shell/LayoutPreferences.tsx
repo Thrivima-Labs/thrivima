@@ -1,30 +1,49 @@
 /**
- * Preferences → Layout: five ready-made screen layouts, the settings behind
- * them for a layout of one's own, and the My tools bar (which tools, in what
+ * Preferences → Layout: ready-made CAD Workspaces and Classic Layouts, the
+ * toolbar presentation and label placement settings behind them, ribbon
+ * section visibility toggles, and the My tools bar (which tools, in what
  * order). Changes apply at once, like the theme. Nothing here changes what a
- * tool does: it only moves the bars (screenLayout.ts).
+ * tool does: it only arranges the bars (screenLayout.ts).
  */
-import { phrase } from "../i18n";
 import { ArrowDown, ArrowUp, GripVertical, Plus, Search, X } from "lucide-react";
 import { type DragEvent, useMemo, useState } from "react";
+import { phrase } from "../i18n";
 import { type Command, Field, IconButton, Input, RadioCards, Segmented, Toggle, useCommandList } from "../ui";
+import { type Density, setDensity, useDensity } from "../ui/layout/density";
 import {
+  ALL_RIBBON_SECTIONS,
   applyTemplate,
   changeElementTabs,
+  changeLabelStyle,
   changeLayout,
   changeMyTools,
+  changeToolbarStyle,
   isVertical,
   TEMPLATES,
+  toggleRibbonSection,
+  type LabelStyle,
+  type RibbonSectionId,
   type TemplateId,
   type ToolbarPlace,
+  type ToolbarStyle,
   useScreenLayout,
 } from "../ui/layout/screenLayout";
-import { type Density, setDensity, useDensity } from "../ui/layout/density";
+import { RIBBON_SECTION_META } from "../ui/layout/workspaceRibbon";
 
-/** A tiny drawing of the layout: toolbar, features, model, panels. */
+const RIBBON_TEMPLATE_IDS = new Set<TemplateId>(["atelier", "solidcraft", "fusion", "surface", "maker"]);
+
+/** A tiny schematic drawing of the layout: optional section tabs, toolbar, features, model, panels. */
 function Thumb({ id }: { id: TemplateId }) {
+  const hasTabs = RIBBON_TEMPLATE_IDS.has(id);
   return (
     <span className="sh-layout-thumb" data-t={id} aria-hidden="true">
+      {hasTabs && (
+        <span className="t-tabs">
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
       <span className="t-bar" />
       <span className="t-tree" />
       <span className="t-view" />
@@ -40,6 +59,21 @@ const PLACES: { value: ToolbarPlace; label: string }[] = [
   { value: "right", label: "Right" },
 ];
 
+const TOOLBAR_STYLES: { value: ToolbarStyle; label: string }[] = [
+  { value: "bar", label: "Intent Bar" },
+  { value: "ribbon", label: "Section Ribbon" },
+  { value: "pill", label: "Floating Pill" },
+];
+
+const LABEL_STYLES: { value: LabelStyle; label: string }[] = [
+  { value: "beside", label: "Beside icon" },
+  { value: "under", label: "Under icon" },
+  { value: "none", label: "Icons only" },
+];
+
+const WORKSPACE_TEMPLATES = TEMPLATES.filter((t) => t.category === "workspace");
+const CLASSIC_TEMPLATES = TEMPLATES.filter((t) => t.category === "classic");
+
 /** Tools that can sit on a bar: they have a glyph and do something in the model. */
 const isTool = (c: Command) => !!c.icon && !["settings", "help"].includes(c.group) && !c.params;
 
@@ -47,21 +81,109 @@ export function LayoutPreferences() {
   const layout = useScreenLayout();
   const density = useDensity();
   const vertical = isVertical(layout.toolbar);
+  const selectedTemplate = layout.template === "custom" ? null : layout.template;
+  const effectiveLabelStyle: LabelStyle = vertical ? "none" : layout.labelStyle;
+
   return (
     <section className="sh-prefs-section" aria-labelledby="sh-prefs-layout">
       <h3 id="sh-prefs-layout" className="sh-prefs-title">
         {phrase("Layout")}
       </h3>
-      <RadioCards
-        label="Screen layout"
-        className="sh-layout-cards"
-        value={layout.template === "custom" ? null : layout.template}
-        onValueChange={(v) => applyTemplate(v as TemplateId)}
-        options={TEMPLATES.map((t) => ({ value: t.id, label: t.name, description: t.description, meta: <Thumb id={t.id} /> }))}
-      />
+
+      <div className="sh-layout-group">
+        <h4 className="sh-layout-group-title">{phrase("CAD Workspaces")}</h4>
+        <RadioCards
+          label="CAD Workspaces"
+          hideLabel
+          name="sh-screen-layout"
+          className="sh-layout-cards"
+          value={selectedTemplate}
+          onValueChange={(v) => applyTemplate(v as TemplateId)}
+          options={WORKSPACE_TEMPLATES.map((t) => ({
+            value: t.id,
+            label: t.name,
+            description: t.description,
+            meta: <Thumb id={t.id} />,
+          }))}
+        />
+      </div>
+
+      <div className="sh-layout-group">
+        <h4 className="sh-layout-group-title">{phrase("Classic Layouts")}</h4>
+        <RadioCards
+          label="Classic Layouts"
+          hideLabel
+          name="sh-screen-layout"
+          className="sh-layout-cards"
+          value={selectedTemplate}
+          onValueChange={(v) => applyTemplate(v as TemplateId)}
+          options={CLASSIC_TEMPLATES.map((t) => ({
+            value: t.id,
+            label: t.name,
+            description: t.description,
+            meta: <Thumb id={t.id} />,
+          }))}
+        />
+      </div>
+
       <p className="sh-prefs-note" role="status">
-        {layout.template === "custom" ? "Your own layout. Pick a template above to start again from it." : "Fine-tune it below; a change makes it your own layout."} Drag the grip at the start of the toolbar to move it to any edge.
+        {layout.template === "custom"
+          ? "Your own layout. Pick a workspace or classic template above to start again from it."
+          : "Every template uses the exact same CAD commands; fine-tune the presentation below."}{" "}
+        Drag the grip at the start of the toolbar to move it to any edge.
       </p>
+
+      <Field label="Toolbar style" hint="Section Ribbon groups tools under familiar tabs; Floating Pill maximizes viewport space.">
+        <Segmented
+          aria-label={phrase("Toolbar style")}
+          value={layout.toolbarStyle}
+          onValueChange={(v) => changeToolbarStyle(v as ToolbarStyle)}
+          options={TOOLBAR_STYLES}
+        />
+      </Field>
+
+      <Field
+        label="Tool labels"
+        hint={
+          vertical
+            ? "A toolbar down a side always shows icons; every name is in its tooltip."
+            : "Place names beside icons, under icons like classic CAD tiles, or hide them for a pure icon bar."
+        }
+      >
+        <Segmented
+          aria-label={phrase("Tool labels")}
+          value={effectiveLabelStyle}
+          disabled={vertical}
+          onValueChange={(v) => changeLabelStyle(v as LabelStyle)}
+          options={LABEL_STYLES}
+        />
+      </Field>
+
+      {layout.toolbarStyle === "ribbon" && (
+        <Field label="Ribbon sections" hint="Choose which tabs appear in your Section Ribbon (at least one stays visible).">
+          <div className="sh-ribbon-sections" role="group" aria-label={phrase("Visible ribbon sections")}>
+            {ALL_RIBBON_SECTIONS.map((secId: RibbonSectionId) => {
+              const active = layout.visibleSections.includes(secId);
+              const onlyOne = active && layout.visibleSections.length <= 1;
+              const meta = RIBBON_SECTION_META[secId];
+              return (
+                <button
+                  key={secId}
+                  type="button"
+                  className="sh-section-pill"
+                  aria-pressed={active}
+                  disabled={onlyOne}
+                  title={phrase(meta.description)}
+                  onClick={() => toggleRibbonSection(secId)}
+                >
+                  {phrase(meta.label)}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+      )}
+
       <Field label="Density" hint="Compact gives every bar and row back 4 to 8 px: for a laptop, or a long feature list.">
         <Segmented
           aria-label={phrase("Density")}
@@ -73,9 +195,16 @@ export function LayoutPreferences() {
           ]}
         />
       </Field>
+
       <Field label="Toolbar">
-        <Segmented aria-label={phrase("Toolbar position")} value={layout.toolbar} onValueChange={(v) => changeLayout({ toolbar: v as ToolbarPlace })} options={PLACES} />
+        <Segmented
+          aria-label={phrase("Toolbar position")}
+          value={layout.toolbar}
+          onValueChange={(v) => changeLayout({ toolbar: v as ToolbarPlace })}
+          options={PLACES}
+        />
       </Field>
+
       <Field label="Panels">
         <Segmented
           aria-label={phrase("Panel sides")}
@@ -87,15 +216,14 @@ export function LayoutPreferences() {
           ]}
         />
       </Field>
+
       <Toggle
-        checked={layout.iconsOnly || vertical}
-        disabled={vertical}
-        onCheckedChange={(on) => changeLayout({ iconsOnly: on })}
-        label="Icons only"
-        description={vertical ? "A toolbar down a side always shows icons; every name is in its tooltip." : "Tools without their names; every name is in its tooltip."}
+        checked={layout.compact}
+        onCheckedChange={(on) => changeLayout({ compact: on })}
+        label="Compact toolbar"
+        description="A slimmer toolbar on desktop screens."
         labelPosition="start"
       />
-      <Toggle checked={layout.compact} onCheckedChange={(on) => changeLayout({ compact: on })} label="Compact toolbar" description="A slimmer toolbar on desktop screens." labelPosition="start" />
       <Toggle
         checked={layout.elementTabs === "strip"}
         onCheckedChange={(on) => changeElementTabs(on ? "strip" : "navigator")}

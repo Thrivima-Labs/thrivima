@@ -6,7 +6,8 @@
  * bridge to the C4 registry for UI actions.
  */
 import { orderedFeatures, type Tab } from "../../doc/types";
-import { asFunctionTool, classifyKernelFeedback, computeGeometryDelta, createDocEngine, createEngine, failureText, runTool, SIM_TOOL_NAMES, standardsKernel, withNamedRefs, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
+import { asFunctionTool, classifyKernelFeedback, computeGeometryDelta, createDocEngine, createEngine, CUSTOM_TOOLS_COLLECTION, failureText, getCustomTool, listCustomTools, resolveCustomToolPlan, runTool, SIM_TOOL_NAMES, standardsKernel, validateCustomToolDef, withNamedRefs, type AssemblySolve, type Bom, type CustomToolDef, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type SelectionContext, type ToolDef, type ToolResult } from "@graphicad/ai-core";
+import { deleteLocalCustomTool, readLocalCustomTools, saveLocalCustomTool } from "../../customTools/store";
 import { local } from "../../kernel/local";
 import { cotsTools, libraryTools, type CotsFetchResponse, type ExternalCotsItem, type ExternalCotsSearchResponse, type SimReadyFetchResponse, type SimReadySearchResponse, type VendorInspectResponse, type VendorSearchResponse } from "@graphicad/ai-core/src/library";
 import { api } from "../../api/http";
@@ -496,6 +497,154 @@ function withImages(tx: AgentTransaction): AgentTransaction {
   });
 }
 
+function customUserToolsFor(tx: AgentTransaction, runEngineTool: (name: string, args: Record<string, unknown>) => Promise<ToolResult>): ToolDef[] {
+  const saveTool = async (def: CustomToolDef, alsoLocal: boolean): Promise<ToolResult> => {
+    const check = validateCustomToolDef(def);
+    if (!check.ok) {
+      return { ok: false, error: check.issues.map((i) => `${i.path}: ${i.message}`).join("; "), issues: check.issues };
+    }
+    const r = await tx.apply(
+      {
+        op: "set_entry",
+        tab: tx.tabId(),
+        collection: CUSTOM_TOOLS_COLLECTION,
+        id: def.id,
+        value: def,
+      },
+      { kind: "other", label: `Save custom tool ${def.name}` },
+    );
+    if (!r.ok) return { ok: false, error: r.error ?? "Failed to save custom tool" };
+    if (alsoLocal) saveLocalCustomTool(def);
+    return { ok: true, id: def.id, name: def.name, mode: def.mode, pinned: !!def.pinned, saved_locally: alsoLocal };
+  };
+  return [
+    {
+      name: "list_custom_tools",
+      description: "List all user-created, AI-created, and built-in starter Custom Tools (macro pipelines, GraphiScript features, and face/edge/body selection tools).",
+      parameters: {
+        type: "object",
+        properties: {
+          category: { type: "string", description: "Optional category filter (e.g. Custom, 3D Print, Pattern, Surface)" },
+          selection_kind: { type: "string", enum: ["face", "edge", "body", "plane"], description: "Filter tools accepting this live selection kind" },
+        },
+        additionalProperties: false,
+      },
+      async run(args) {
+        const list = listCustomTools({
+          doc: tx.doc(),
+          localTools: readLocalCustomTools(),
+          category: typeof args.category === "string" ? args.category : undefined,
+          selectionKind: typeof args.selection_kind === "string" ? (args.selection_kind as "face" | "edge" | "body" | "plane") : undefined,
+        });
+        return { ok: true, count: list.length, tools: list };
+      },
+    },
+    {
+      name: "create_custom_tool",
+      description: "Create, validate, and save a reusable selection-aware Custom Tool (mode: pipeline | graphiscript | ai_prompt) that the user can run from their Custom Tools panel or pin to their toolbar. Supports live CAD selections (selection_face, selection_edge, selection_body, selection_plane), numeric/length/enum inputs, {{param}} & {{expr: ...}} templates, and GraphiScript code.",
+      mutates: true,
+      parameters: {
+        type: "object",
+        properties: {
+          tool: { type: "object", description: "CustomToolDef object: { id, name, description, icon, category, mode: 'pipeline'|'graphiscript'|'ai_prompt', inputs: [...], steps?, script?, prompt_template?, pinned?: true }" },
+          save_to_browser: { type: "boolean", description: "Also save to the user's browser toolbar library so it appears in every document (default true)" },
+        },
+        required: ["tool"],
+        additionalProperties: false,
+      },
+      async run(args) {
+        const raw = args.tool as CustomToolDef;
+        const def: CustomToolDef = { ...raw, created_by: raw.created_by ?? "ai", pinned: raw.pinned ?? true };
+        return saveTool(def, args.save_to_browser !== false);
+      },
+    },
+    {
+      name: "edit_custom_tool",
+      description: "Update an existing Custom Tool definition (inputs, steps, script, icon, pinned status).",
+      mutates: true,
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", minLength: 1, description: "Existing custom tool id" },
+          patch: { type: "object", description: "Fields to update on the CustomToolDef" },
+          save_to_browser: { type: "boolean", description: "Also update browser local copy (default true)" },
+        },
+        required: ["id", "patch"],
+        additionalProperties: false,
+      },
+      async run(args) {
+        const id = String(args.id);
+        const existing = getCustomTool(id, { doc: tx.doc(), localTools: readLocalCustomTools() });
+        if (!existing) return { ok: false, error: `Custom tool "${id}" not found.` };
+        const merged: CustomToolDef = { ...existing, ...(args.patch as Partial<CustomToolDef>), id };
+        return saveTool(merged, args.save_to_browser !== false);
+      },
+    },
+    {
+      name: "delete_custom_tool",
+      description: "Delete a saved Custom Tool by id.",
+      mutates: true,
+      destructive: true,
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", minLength: 1 },
+          confirmed: { type: "boolean" },
+        },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      async run(args) {
+        const id = String(args.id);
+        const r = await tx.apply(
+          { op: "set_entry", tab: tx.tabId(), collection: CUSTOM_TOOLS_COLLECTION, id, value: null },
+          { kind: "other", label: `Delete custom tool ${id}` },
+        );
+        deleteLocalCustomTool(id);
+        if (!r.ok) return { ok: false, error: r.error ?? "Failed to delete custom tool" };
+        return { ok: true, deleted: id };
+      },
+    },
+    {
+      name: "run_custom_tool",
+      description: "Resolve and execute a Custom Tool with supplied inputs and optional viewport selection refs (faces/edges/bodies/planes). Use dry_run: true to inspect resolved steps first.",
+      mutates: true,
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", minLength: 1, description: "Custom tool id" },
+          inputs: { type: "object", description: "Input values keyed by input.key" },
+          selection: { type: "object", description: "Optional live selection context: { faces?: string[], edges?: string[], bodies?: string[], planes?: string[] }" },
+          dry_run: { type: "boolean", description: "Preview resolved steps without mutating" },
+        },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      async run(args) {
+        const id = String(args.id);
+        const def = getCustomTool(id, { doc: tx.doc(), localTools: readLocalCustomTools() });
+        if (!def) return { ok: false, error: `Custom tool "${id}" not found.` };
+        const plan = resolveCustomToolPlan(
+          def,
+          (args.inputs as Record<string, unknown> | undefined) ?? {},
+          args.selection as SelectionContext | undefined,
+        );
+        if (!plan.ok) return { ok: false, error: plan.errors.join("; "), errors: plan.errors };
+        if (args.dry_run || plan.aiPrompt) {
+          return { ok: true, dry_run: !!args.dry_run, id, resolved_inputs: plan.resolvedInputs, steps: plan.steps, ...(plan.aiPrompt ? { ai_prompt: plan.aiPrompt } : {}), warnings: plan.warnings };
+        }
+        const results: Array<{ tool: string; ok: boolean; error?: string }> = [];
+        for (const step of plan.steps) {
+          const res = await runEngineTool(step.tool, step.args);
+          results.push({ tool: step.tool, ok: res.ok, ...(res.ok ? {} : { error: String(res.error ?? "step failed") }) });
+          if (!res.ok) return { ok: false, error: `Step ${step.tool} failed: ${res.error}`, results };
+        }
+        return { ok: true, id, executed_steps: results.length, results, warnings: plan.warnings };
+      },
+    },
+  ];
+}
+
 export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAttachment[] = []): Toolset {
   const engine = createEngine(withImages(tx));
   const core = engine.tools();
@@ -550,6 +699,7 @@ export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAtt
     ...cotsToolsFor(tx),
     ...attachmentTools(tx, attachments),
     ...accountTools(tx),
+    ...customUserToolsFor(tx, (name, args) => engine.run(name, args)),
     readCanvasTool({ doc: () => tx.doc() }),
   ];
   const all = [...core, ...extra];

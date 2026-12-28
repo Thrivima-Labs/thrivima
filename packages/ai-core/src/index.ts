@@ -77,6 +77,8 @@ export * from "./holes";
 export { threadTools, THREAD_LEVELS, PART_THREAD_KEY, type ThreadLevel, type ThreadModelView } from "./threadTools";
 // Parametric configurator SDK, icLogic design rules, and assembly manual cards.
 export * from "./configurator";
+// Selection-aware user Custom Tools (macro pipeline, GraphiScript, AI-authored).
+export * from "./customTools";
 // Where parts sit relative to each other: gaps, contact, facing and coaxial faces (the assistants' layout and get_relations).
 export {
   assemblyLayout,
