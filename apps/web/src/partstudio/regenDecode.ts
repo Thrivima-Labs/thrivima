@@ -184,7 +184,8 @@ export function transferablesOf(d: DecodedRegen): ArrayBuffer[] {
 
 // ---------------------------------------------------------------- worker protocol
 
-export type DecodeRequest = { id: number; body: Blob } | { id: number; line: string };
+/** `body` as bytes is handed over (transferred), not copied. */
+export type DecodeRequest = { id: number; body: Blob | ArrayBuffer } | { id: number; line: string };
 export interface BatchDecodeMeta {
   index: number;
   ok: boolean;
@@ -210,6 +211,8 @@ export function decodeBatchLineText(line: string): { result: DecodedRegen; batch
   };
 }
 
+const textOf = (b: Blob | ArrayBuffer): Promise<string> => (b instanceof ArrayBuffer ? Promise.resolve(new TextDecoder().decode(b)) : b.text());
+
 /** What the worker does with one message; exported so tests run exactly this. */
 export async function handleDecodeRequest(req: DecodeRequest): Promise<{ reply: DecodeReply; transfer: ArrayBuffer[] }> {
   try {
@@ -217,7 +220,7 @@ export async function handleDecodeRequest(req: DecodeRequest): Promise<{ reply: 
       const { result, batch } = decodeBatchLineText(req.line);
       return { reply: { id: req.id, ok: true, result, batch }, transfer: transferablesOf(result) };
     }
-    const result = decodeRegenText(await req.body.text());
+    const result = decodeRegenText(await textOf(req.body));
     return { reply: { id: req.id, ok: true, result }, transfer: transferablesOf(result) };
   } catch (e) {
     return { reply: { id: req.id, ok: false, error: e instanceof Error ? e.message : String(e) }, transfer: [] };

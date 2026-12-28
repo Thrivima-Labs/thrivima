@@ -30,7 +30,7 @@ export interface DecodedBatchLine extends Decoded {
 
 /** The parts of Worker this module uses, so tests can stand in for one. */
 export interface DecodeWorker {
-  postMessage(msg: DecodeRequest): void;
+  postMessage(msg: DecodeRequest, transfer?: Transferable[]): void;
   onmessage: ((e: MessageEvent<DecodeReply>) => void) | null;
   onerror: ((e: ErrorEvent) => void) | null;
   terminate(): void;
@@ -166,7 +166,9 @@ async function runDecode(
       },
       where: (x) => (where = x),
     });
-    slot.worker.postMessage(makeReq(id));
+    const req = makeReq(id);
+    // Hundreds of megabytes for a big import: moved to the worker rather than copied.
+    slot.worker.postMessage(req, "body" in req && req.body instanceof ArrayBuffer ? [req.body] : []);
   });
   if (signal?.aborted) throw abortError();
   return { reply, ms: performance.now() - t0, where };
@@ -176,10 +178,11 @@ async function runDecode(
  * Decodes a regenerate response body. An aborted signal rejects with an
  * AbortError at once, and the worker's late answer is dropped.
  */
-export async function decodeResponse(body: Blob, signal?: AbortSignal): Promise<Decoded> {
+export async function decodeResponse(body: Blob | ArrayBuffer, signal?: AbortSignal): Promise<Decoded> {
   const { reply, ms, where } = await runDecode(
     (id) => ({ id, body }),
-    async (id) => ({ id, ok: true, result: decodeRegenText(await body.text()) }),
+    // Without a worker the bytes are still here; a worker that died holding them has taken them along.
+    async (id) => ({ id, ok: true, result: decodeRegenText(body instanceof ArrayBuffer ? new TextDecoder().decode(body) : await body.text()) }),
     signal,
   );
   return { result: reply.result, ms, where };

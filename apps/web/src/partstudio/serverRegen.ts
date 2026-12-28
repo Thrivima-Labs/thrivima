@@ -470,11 +470,14 @@ export async function fetchDecoded(path: string, body: unknown, signal?: AbortSi
     const msg = (json as { error?: { message?: string }; message?: string })?.error?.message ?? (json as { message?: string })?.message ?? r.statusText;
     throw new ApiError(r.status, msg, json);
   }
-  const blob = r.status === 204 ? new Blob([]) : await r.blob();
+  // Bytes, not a Blob: Chrome keeps a Blob in its browser-side store, which refuses a few hundred megabytes (a big
+  // import's mesh) when its disk or memory quota is short, and the fetch then fails as net::ERR_FAILED 200.
+  const buf = r.status === 204 ? new ArrayBuffer(0) : await r.arrayBuffer();
+  const bytes = buf.byteLength;
   const fetchMs = performance.now() - t0;
   received?.();
-  const d = await decodeResponse(blob, signal);
-  return { decoded: d.result, fetchMs, decodeMs: d.ms, bytes: blob.size, where: d.where };
+  const d = await decodeResponse(buf, signal);
+  return { decoded: d.result, fetchMs, decodeMs: d.ms, bytes, where: d.where };
 }
 
 /**

@@ -6,14 +6,16 @@ import { response, serverBody } from "./regenFixtures";
 /** A worker stand-in that runs the real handler and posts back the way a Worker does (cloned, buffers moved). */
 function fakeWorker(opts: { hold?: boolean; crash?: boolean } = {}) {
   const held: (() => void)[] = [];
-  const w: DecodeWorker & { held: typeof held; posted: number } = {
+  const w: DecodeWorker & { held: typeof held; posted: number; moved: number } = {
     held,
     posted: 0,
     onmessage: null,
     onerror: null,
     terminate() {},
-    postMessage(msg: DecodeRequest) {
+    moved: 0,
+    postMessage(msg: DecodeRequest, transfer?: Transferable[]) {
       w.posted++;
+      w.moved += transfer?.length ?? 0;
       if (opts.crash) {
         queueMicrotask(() => w.onerror?.({ message: "boom" } as ErrorEvent));
         return;
@@ -38,6 +40,17 @@ describe("decodeResponse", () => {
     const d = await decodeResponse(new Blob([text]));
     expect(d.where).toBe("main");
     expect(d.result).toEqual(decodeRegenText(text));
+  });
+
+  it("takes the response as bytes and moves them to the worker", async () => {
+    const w = fakeWorker();
+    setDecodeWorkerFactory(() => w);
+    const d = await decodeResponse(new TextEncoder().encode(text).buffer as ArrayBuffer);
+    expect(d.where).toBe("worker");
+    expect(w.moved).toBe(1);
+    expect(d.result).toEqual(decodeRegenText(text));
+    setDecodeWorkerFactory(() => null);
+    expect((await decodeResponse(new TextEncoder().encode(text).buffer as ArrayBuffer)).result).toEqual(decodeRegenText(text));
   });
 
   it("decodes in the worker, with the same result as the main thread", async () => {
