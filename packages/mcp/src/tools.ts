@@ -41,6 +41,7 @@ import { massMcpTools } from "./massTools";
 import { manufactureMcpTools } from "./manufactureTools";
 import { electronicsMcpTools } from "./electronicsTools";
 import { mediaMcpTools } from "./mediaTools";
+import { urlMcpTools } from "./urlTools";
 import { viewMcpTools } from "./viewTools";
 import { feaViewMcpTools } from "./feaViewTools";
 import { motionMcpTools } from "./motionTools";
@@ -449,6 +450,8 @@ export function buildTools(rest: Rest): McpTools {
   tools.push(...motionMcpTools(rest));
   // R7-G: images and document files (mediaTools.ts); add_canvas / add_decal also take image_path.
   tools.push(...mediaMcpTools(rest, tools));
+  // Files from a public link (urlTools.ts): import_url, for the hosted endpoint where paths are refused.
+  tools.push(...urlMcpTools(rest, tools));
   // Manufacturing hand-off. Its cut_list stands in front of the weldment one (same name), so that one is taken out.
   const manufacture = manufactureMcpTools(rest, tools);
   for (const m of manufacture) {

@@ -11,7 +11,7 @@ import { isAbsolute, resolve } from "node:path";
 let enabled = true;
 
 export const REMOTE_FILES_HINT =
-  "The hosted Thrivima MCP endpoint cannot read or write files on your computer. Upload files in the app (or attach them to the AI chat) and use import_attachment; export from the app's Export menu; or run graphicad-mcp locally (npx graphicad-mcp) for tools that take a path.";
+  "The hosted Thrivima MCP endpoint cannot read or write files on your computer. Give a public link to import_url (STEP, IGES, STL, DXF), or upload files in the app (or attach them to the AI chat) and use import_attachment; export from the app's Export menu; or run graphicad-mcp locally (npx graphicad-mcp) for tools that take a path.";
 
 /** Turn local file access off for this process (the hosted endpoint). */
 export function disableLocalFiles(): void {

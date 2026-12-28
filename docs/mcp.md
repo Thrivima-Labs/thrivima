@@ -165,7 +165,7 @@ Ask your agent, for example:
 | 429 | More than the per-user limit in a minute; wait for `Retry-After` seconds. |
 | 503 `mcp_unavailable` | The server could not start its MCP service (Node.js missing or too old, or the script not found); the message says which. See "For administrators". |
 | The Claude API cannot connect | Anthropic's servers must reach your server over public HTTPS with a valid certificate. For a server on a private network, use the local setup. |
-| A tool says the hosted endpoint cannot read or write files | Upload files in the app (or attach them to the AI chat) and use `import_attachment`; export from the app's Export menu; or use the local setup. |
+| A tool says the hosted endpoint cannot read or write files | Give a public link to `import_url` (STEP, IGES, STL or DXF, up to 150 MB; a GitHub file page works), or upload files in the app (or attach them to the AI chat) and use `import_attachment`; export from the app's Export menu; or use the local setup. |
 | "You have viewer access to this document" | Your role on that document is viewer or commenter. Ask an editor to change it. |
 | `npx` cannot find `@graphicad/mcp` | Check Node.js (`node --version`, 20.10+) and your npm registry; offline sites install the tarball from the air-gap bundle: `npm install -g ./graphicad-mcp-<version>.tgz`, then run `graphicad-mcp`. |
 | Claude Desktop shows no tools | Check the JSON (one `mcpServers` object), restart Claude Desktop, and read its MCP log (Settings › Developer). |
