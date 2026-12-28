@@ -42,7 +42,7 @@ import {
 import { AssemblyMeasureOverlay } from "./AssemblyMeasureOverlay";
 import { assemblyPartFiles, instanceExportMenu } from "./instanceExport";
 import {
-  Badge, EmptyState, IconButton, InlineEdit, NumberInput, openContextMenuAt, Panel, plural, ResizableDock, Segmented, Select, Slider, StatusBar, StatusItem, StudioLayout,
+  Badge, EmptyState, IconButton, ProgressBar, Spinner, InlineEdit, NumberInput, openContextMenuAt, Panel, plural, ResizableDock, Segmented, Select, Slider, StatusBar, StatusItem, StudioLayout,
   Tabs, TabsContent, TabsList, TabsTrigger, toast, Toolbar, Tooltip, useCommands, usePersistentState, type Command, type MenuItem, type ToolbarGroup,
   lastToast, runCommand, usePhone,
 } from "../../ui";
@@ -687,6 +687,14 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
   // Still opening: a part source or a sub-assembly not loaded yet. A big nested assembly rebuilds many Components
   // before anything of it can be drawn, so the view keeps its opening frame open until it is all there.
   const loading = subDraws.pending || sources.some(([k]) => !parts[k] && !failedSources.has(k));
+  // The Components still rebuilding for this assembly, by name: a big import can take minutes, and the view is
+  // blank until its parts arrive, so the wait is said out loud (status line, progress bar, canvas note).
+  const waitingFor = useMemo(() => {
+    const names = new Set<string>();
+    for (const [k, [tab]] of sources) if (!parts[k] && !failedSources.has(k)) names.add(doc.tabs[tab]?.name ?? "a Component");
+    return [...names];
+  }, [sources, parts, failedSources, doc]);
+  const waitingWords = waitingFor.length === 1 ? waitingFor[0] : waitingFor.length ? plural(waitingFor.length, "Component", "Components") : subDraws.pending ? "the sub-assemblies" : "";
 
   // ------------------------------------------------------------- connectors attached to geometry (F22)
   // Each attached connector is found again on its part as regenerated now; the stored numbers are the fallback.
@@ -3795,6 +3803,8 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
         : validMeasureRefs.length === 1
           ? "Measure: click a second item for distance & angle (click empty space to clear) · Esc closes"
           : "Measure: click another item for a new measurement, Shift-click to chain · Esc closes"
+    : loading && waitingWords
+      ? `Rebuilding ${waitingWords}: ${plural(instances.length, "part waits", "parts wait")} for it`
     : mode === "move"
       ? "Drag a part. Mates hold, and a fixed part stays fixed where you drop it · Esc stops"
       : driving
@@ -3811,6 +3821,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
                   ? `Over-defined: ${plural(redundant, "mate repeats", "mates repeat")} what others hold`
                   : `Under-defined · ${Math.max(0, (solve?.dof ?? 0) - hardwareDof)} DOF${looseCount ? ` · ${plural(looseCount, looseWord[0], looseWord[1])} can move` : ""}`;
   const tone = (draft && preview?.result.state === "error") || (!draft && (solve?.error || failing.length)) ? "danger"
+    : !draft && !measuring && loading && waitingWords ? "busy"
     : draft || mode !== "select" || driving || robotTools.ik ? "accent" : redundant ? "warning" : solve?.status === "fully_constrained" ? "success" : "neutral";
   const one = selInst.length === 1 ? selInst[0] : null;
   const oneBox = one ? (() => {
@@ -4202,6 +4213,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
   return (
     <StudioLayout
       className="dt-assembly"
+      progress={loading && instances.length > 0 ? <ProgressBar size={2} label="Loading the parts" /> : undefined}
       toolbar={<Toolbar aria-label={phrase("Assembly tools")} persistKey="assembly" groups={toolbarGroups} />}
       left={
         <ResizableDock side="left" label="Instances and mates" phoneLabel="Parts" persistKey="assembly.left" collapsible defaultWidth={288} minWidth={220}>
@@ -4589,6 +4601,7 @@ export function AssemblyStudio({ session, tabId, theme, navPreset, regenFor, reg
           {robotTools.panels}
           {!draft && dic.overlay}
           {baseOpen && <Suspense fallback={null}><MobileBaseDialog host={driveHost} onClose={() => setBaseOpen(false)} /></Suspense>}
+          {loading && instances.length > 0 && bodies.length === 0 && !draft && <PartsLoadingNote waitingFor={waitingWords} parts={instances.length} />}
           {!instances.length && !draft && (
             <EmptyState className="dt-canvas-empty" icon={InsertPart} title={phrase("Insert your first part")}
               description={partTabs.length ? "Parts come from the Components in this document. The first one is fixed in place; mate the others to it." : "Model a part in a Component first, then insert it here."}
@@ -4723,6 +4736,33 @@ function MateDrive({ mate, value, playing, onValue, onPlay, onStop }: { mate: Ma
         min={lim?.min} max={lim?.max} onChange={(_t, v) => v != null && Number.isFinite(v) && onValue(Math.max(min, Math.min(max, v)))} />
       <IconButton size={24} icon={playing ? Pause : Play} label={playing ? "Pause animation" : `Animate ${mate.name}`} pressed={playing} onClick={onPlay} />
       <IconButton size={24} icon={RotateCw} label="Back to the assembled pose" onClick={onStop} />
+    </div>
+  );
+}
+
+/**
+ * Shown over a blank assembly while its parts are still rebuilding: what it waits for and for how long, so a
+ * big import (hundreds of parts can take minutes on the server) never looks like nothing is happening. Its own
+ * component, so the seconds tick without re-rendering the assembly.
+ */
+function PartsLoadingNote({ waitingFor, parts }: { waitingFor: string; parts: number }) {
+  const [t0] = useState(() => Date.now());
+  const [now, setNow] = useState(t0);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const s = Math.floor((now - t0) / 1000);
+  const took = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+  return (
+    <div className="dt-canvas-empty">
+      <div className="dt-parts-loading" role="status" aria-live="polite">
+        <Spinner size={20} />
+        <p className="dt-parts-loading-title">{waitingFor ? `Rebuilding ${waitingFor}…` : phrase("Loading the parts…")}</p>
+        <p className="dt-parts-loading-desc">
+          {`${plural(parts, "part", "parts")} will appear when it is done (${took} so far). A large STEP import can take several minutes the first time; later openings are quick.`}
+        </p>
+      </div>
     </div>
   );
 }
