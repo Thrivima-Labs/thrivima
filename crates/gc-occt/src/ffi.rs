@@ -483,6 +483,7 @@ pub(crate) mod bridge {
 
         // ---- validity
         fn check_valid(s: &TopoDS_Shape) -> Result<bool>;
+        fn shape_health(s: &TopoDS_Shape) -> Result<ShapeHealthOut>;
         fn fix_shape(s: &TopoDS_Shape, tol: f64) -> Result<SharedPtr<TopoDS_Shape>>;
         fn sew(list: &ShapeList, tol: f64) -> Result<SharedPtr<TopoDS_Shape>>;
         fn solid_from_shell(s: &TopoDS_Shape) -> Result<SharedPtr<TopoDS_Shape>>;
@@ -898,6 +899,39 @@ pub(crate) mod bridge {
         /// Faces whose area is under 1e-6 of the part's (collapsed).
         collapsed_faces: u32,
         volume: f64,
+    }
+
+    /// One BRepCheck_Analyzer finding (check.cpp).
+    #[derive(Debug, Clone)]
+    struct HealthIssueOut {
+        kind: String,
+        /// 0-based index in the shape's entity map, or -1 if not applicable.
+        index: i64,
+        status: String,
+    }
+
+    /// Comprehensive B-Rep health and Betti topology report (check.cpp).
+    #[derive(Debug, Clone)]
+    struct ShapeHealthOut {
+        valid: bool,
+        is_watertight: bool,
+        inverted_volume: bool,
+        beta0: u32,
+        beta1: u32,
+        beta2: u32,
+        solids: u32,
+        shells: u32,
+        faces: u32,
+        edges: u32,
+        vertices: u32,
+        open_edges: u32,
+        non_manifold_edges: u32,
+        max_vertex_tol_mm: f64,
+        max_edge_tol_mm: f64,
+        volume_mm3: f64,
+        area_mm2: f64,
+        issues: Vec<HealthIssueOut>,
+        total_issues: u32,
     }
 
     unsafe extern "C++" {

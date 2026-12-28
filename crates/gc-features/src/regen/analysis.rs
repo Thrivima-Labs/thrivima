@@ -51,11 +51,14 @@ fn r6(x: f64) -> f64 {
 #[derive(Debug, Clone, Deserialize)]
 pub struct AnalysisRequest {
     /// `draft`, `curvature`, `thickness`, `deviation`, `continuity`,
-    /// `face_uv` or `feature_status`.
+    /// `verify_geometry`, `face_uv`, `feature_status` or `digest`.
     pub kind: String,
     /// Body id or name; every solid part when empty.
     #[serde(default)]
     pub part: Option<String>,
+    /// verify_geometry: optional list of body ids or names; all bodies when empty.
+    #[serde(default)]
+    pub bodies: Option<Vec<String>>,
     /// Pull direction: a plane (its normal), a planar face (its normal), a
     /// round face or circular edge (its axis), a straight edge, an axis
     /// (`axis:z`), or a vector `[x, y, z]`. Default `plane:top` (+Z).
@@ -123,6 +126,7 @@ pub fn analyze(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
         "thickness" => thickness(rg, req),
         "deviation" => deviation(rg, req),
         "continuity" => continuity(rg, req),
+        "verify_geometry" => verify_geometry(rg, req),
         "comb" => comb(rg, req),
         "digest" => super::digest::digest(
             rg,
@@ -148,7 +152,7 @@ pub fn analyze(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
                 .ok_or_else(|| format!("no feature `{id}` was rebuilt"))
         }
         other => Err(format!(
-            "unknown analysis `{other}`: use draft, curvature, thickness, deviation, continuity, comb, face_uv, feature_status or digest"
+            "unknown analysis `{other}`: use draft, curvature, thickness, deviation, continuity, verify_geometry, comb, face_uv, feature_status or digest"
         )),
     }
 }
@@ -895,5 +899,138 @@ fn continuity(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
         "radius_b_mm": radius(kb),
         "samples": c.samples.len(),
         "tolerances": { "gap_mm": GAP_TOL, "angle_deg": ANGLE_TOL_DEG, "curvature_relative": 1e-3 },
+    }))
+}
+
+// ---------------------------------------------------------------- verify_geometry
+
+fn resolve_body<'a>(rg: &'a Regen, raw: &str) -> R<&'a Body> {
+    let p = raw.strip_prefix("body:").unwrap_or(raw).trim();
+    rg.bodies
+        .iter()
+        .find(|b| b.id == p)
+        .or_else(|| rg.bodies.iter().find(|b| b.name.eq_ignore_ascii_case(p)))
+        .ok_or_else(|| {
+            format!(
+                "no body `{p}`; bodies: {}",
+                rg.bodies
+                    .iter()
+                    .map(|b| format!("{} ({})", b.name, b.id))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+}
+
+fn verify_geometry(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
+    let selected: Vec<&Body> = match req.bodies.as_deref() {
+        Some(list) if !list.is_empty() => {
+            let mut v = Vec::with_capacity(list.len());
+            for name in list {
+                v.push(resolve_body(rg, name)?);
+            }
+            v
+        }
+        _ => match req.part.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+            Some(p) => vec![resolve_body(rg, p)?],
+            None => rg.bodies.iter().collect(),
+        },
+    };
+
+    let mut all_valid = true;
+    let mut out = Vec::with_capacity(selected.len());
+    for b in selected {
+        let h = b.shape.health_check().map_err(|e| e.to_string())?;
+        let mut warnings = Vec::new();
+        if !h.valid {
+            warnings.push(format!(
+                "BRepCheck_Analyzer reported {} validity issue(s).",
+                h.total_checker_issues.max(h.checker_issues.len() as u32)
+            ));
+        }
+        if h.inverted_volume {
+            warnings.push(format!(
+                "Solid orientation is inverted (negative volume: {} mm³).",
+                r6(h.volume_mm3)
+            ));
+        }
+        if h.open_edges > 0 {
+            warnings.push(format!(
+                "{} open (free) edge(s) — geometry is not watertight.",
+                h.open_edges
+            ));
+        }
+        if h.non_manifold_edges > 0 {
+            warnings.push(format!(
+                "{} non-manifold edge(s) shared by more than 2 faces.",
+                h.non_manifold_edges
+            ));
+        }
+        let expects_solid = b.kind != BodyKind::Surface;
+        if expects_solid && h.solids == 0 {
+            warnings.push("Solid body contains no closed solid shell.".into());
+        }
+        if h.max_edge_tol_mm > 0.05 || h.max_vertex_tol_mm > 0.05 {
+            warnings.push(format!(
+                "Loose B-Rep tolerance (max edge {:.4} mm, max vertex {:.4} mm) may destabilize downstream booleans or fillets.",
+                h.max_edge_tol_mm, h.max_vertex_tol_mm
+            ));
+        }
+
+        let body_ok = h.valid
+            && !h.inverted_volume
+            && h.non_manifold_edges == 0
+            && (!expects_solid || h.is_watertight);
+        if !body_ok {
+            all_valid = false;
+        }
+
+        let issues: Vec<Value> = h
+            .checker_issues
+            .iter()
+            .map(|i| {
+                json!({
+                    "kind": i.kind,
+                    "index": i.index,
+                    "status": i.status,
+                })
+            })
+            .collect();
+
+        out.push(json!({
+            "body_id": b.id,
+            "name": b.name,
+            "kind": match b.kind {
+                BodyKind::Solid => "solid",
+                BodyKind::Sheet => "sheet",
+                BodyKind::Surface => "surface",
+            },
+            "valid": h.valid,
+            "is_watertight": h.is_watertight,
+            "inverted_volume": h.inverted_volume,
+            "betti": h.betti,
+            "volume_mm3": r6(h.volume_mm3),
+            "area_mm2": r6(h.area_mm2),
+            "max_edge_tol_mm": h.max_edge_tol_mm,
+            "max_vertex_tol_mm": h.max_vertex_tol_mm,
+            "open_edges": h.open_edges,
+            "non_manifold_edges": h.non_manifold_edges,
+            "solids": h.solids,
+            "shells": h.shells,
+            "faces": h.faces,
+            "edges": h.edges,
+            "vertices": h.vertices,
+            "checker_issues": issues,
+            "total_checker_issues": h.total_checker_issues,
+            "warnings": warnings,
+        }));
+    }
+
+    Ok(json!({
+        "ok": true,
+        "kind": "verify_geometry",
+        "all_valid": all_valid,
+        "bodies": out,
+        "note": "Exact B-Rep validity (BRepCheck_Analyzer), watertightness, tolerances, and Betti numbers [beta0 components, beta1 through-holes/genus, beta2 enclosed cavities].",
     }))
 }

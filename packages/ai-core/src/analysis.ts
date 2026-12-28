@@ -218,6 +218,17 @@ export function analysisTools(host: AnalysisHost): ToolDef[] {
       run: (a) => runAnalysis(host, a, "continuity"),
     },
     {
+      name: "verify_geometry",
+      description:
+        "Exact B-Rep kernel health check on every body (or selected bodies): BRepCheck_Analyzer validity and structured checker_issues, is_watertight, open_edges, non_manifold_edges, inverted_volume, max_edge_tol_mm / max_vertex_tol_mm, volume_mm3, area_mm2, and exact topological Betti numbers [beta0 components, beta1 through-holes/genus, beta2 enclosed cavities]. Changes nothing.",
+      parameters: obj({
+        tab: TAB,
+        bodies: { type: "array", items: { type: "string", minLength: 1 }, description: "Optional body ids or names (from list_bodies); default all bodies" },
+        part: PART,
+      }),
+      run: (a) => runAnalysis(host, a, "verify_geometry"),
+    },
+    {
       name: "list_pmi",
       description: "The Component's 3D annotations (PMI: dimensions, GD&T frames, datums, surface finish, notes) with the server's check of each against the model: status, the model's measured value, the printed text, anchor and text position, and warnings (a datum a frame names but nothing defines, a nominal the model does not meet). Also the captured annotation views.",
       parameters: obj({ tab: TAB }),
@@ -412,4 +423,4 @@ function base64Bytes(b64: string): Uint8Array {
   return new Uint8Array(0);
 }
 
-export const ANALYSIS_TOOL_NAMES = ["inspect_geometry", "draft_analysis", "curvature_analysis", "thickness_analysis", "deviation_analysis", "edge_continuity", "list_pmi", "add_pmi", "edit_pmi", "delete_pmi", "auto_pmi", "capture_pmi_view", "export_step"] as const;
+export const ANALYSIS_TOOL_NAMES = ["inspect_geometry", "draft_analysis", "curvature_analysis", "thickness_analysis", "deviation_analysis", "edge_continuity", "verify_geometry", "list_pmi", "add_pmi", "edit_pmi", "delete_pmi", "auto_pmi", "capture_pmi_view", "export_step"] as const;

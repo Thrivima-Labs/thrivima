@@ -61,6 +61,30 @@ function host(): Host {
       h.asked.push(req);
       if (req.kind === "draft") return { ok: true, kind: "draft", summary: { requires_draft: 1 }, needs_draft: ["face:ex.side.l1"], bodies: [{ id: "ex", faces: [], mesh: { positions: "AAAA" } }] };
       if (req.kind === "continuity") return { ok: true, kind: "continuity", class: "G1", edge: req.edge };
+      if (req.kind === "verify_geometry") {
+        return {
+          ok: true,
+          kind: "verify_geometry",
+          all_valid: true,
+          bodies: [
+            {
+              body_id: "ex",
+              name: "Part 1",
+              valid: true,
+              is_watertight: true,
+              betti: [1, 1, 0],
+              volume_mm3: 24000,
+              area_mm2: 6800,
+              max_edge_tol_mm: 1e-7,
+              max_vertex_tol_mm: 1e-7,
+              open_edges: 0,
+              non_manifold_edges: 0,
+              checker_issues: [],
+              warnings: [],
+            },
+          ],
+        };
+      }
       return { ok: true, kind: req.kind, bodies: [] };
     },
     async pmiRequest(req) {
@@ -110,6 +134,28 @@ describe("analysis tools", () => {
     expect(bad.ok).toBe(false);
     expect(String(bad.error)).toContain("min_angle_deg");
     expect((await call("deviation_analysis", { part: "a" })).ok).toBe(false);
+  });
+
+  it("routes verify_geometry with optional bodies filter and returns health + Betti report", async () => {
+    const h = host();
+    const call = tools(h);
+    const r = await call("verify_geometry", { bodies: ["ex"] });
+    expect(r.ok).toBe(true);
+    expect(r.all_valid).toBe(true);
+    expect(h.asked.at(-1)).toEqual({ tab: "ps", kind: "verify_geometry", bodies: ["ex"] });
+    const bodies = r.bodies as Record<string, unknown>[];
+    expect(bodies[0]).toMatchObject({
+      body_id: "ex",
+      valid: true,
+      is_watertight: true,
+      betti: [1, 1, 0],
+      open_edges: 0,
+      non_manifold_edges: 0,
+    });
+    expect(h.ops).toHaveLength(0);
+    // Rejects bad schema arguments.
+    const bad = await call("verify_geometry", { bodies: [123] });
+    expect(bad.ok).toBe(false);
   });
 
   it("say what is missing without a kernel", async () => {

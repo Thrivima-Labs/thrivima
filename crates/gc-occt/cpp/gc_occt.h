@@ -85,6 +85,8 @@ struct DeformFaceOut;
 struct WarpField;
 struct WarpOut;
 struct SolidCheckOut;
+struct HealthIssueOut;
+struct ShapeHealthOut;
 
 using SharedShape = std::shared_ptr<TopoDS_Shape>;
 
@@ -178,6 +180,7 @@ DistOut distance(const TopoDS_Shape &a, const TopoDS_Shape &b);
 
 // validity
 bool check_valid(const TopoDS_Shape &s);
+ShapeHealthOut shape_health(const TopoDS_Shape &s);
 SharedShape fix_shape(const TopoDS_Shape &s, double tol);
 SharedShape sew(const ShapeList &list, double tol);
 SharedShape solid_from_shell(const TopoDS_Shape &s);

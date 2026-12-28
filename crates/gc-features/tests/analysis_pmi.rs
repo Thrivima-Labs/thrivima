@@ -544,3 +544,48 @@ fn pmi_evaluates_proposes_and_round_trips_through_step_ap242() {
         "{again:#}"
     );
 }
+
+#[test]
+fn verify_geometry_reports_health_and_betti_numbers() {
+    // Plain box: [1, 0, 0]
+    let box_rg = run(vec![
+        sketch("sk", "A", "plane:top", rect(0.0, 0.0, 20.0, 10.0)),
+        extrude("ex", "B", RECT, "new", "5 mm", "0 deg"),
+    ]);
+    let out = analyze(&box_rg, &req(json!({ "kind": "verify_geometry" }))).unwrap();
+    assert_eq!(out["ok"], true);
+    assert_eq!(out["kind"], "verify_geometry");
+    assert_eq!(out["all_valid"], true, "{out:#}");
+    let bodies = out["bodies"].as_array().unwrap();
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["body_id"], "ex");
+    assert_eq!(bodies[0]["valid"], true);
+    assert_eq!(bodies[0]["is_watertight"], true);
+    assert_eq!(bodies[0]["betti"], json!([1, 0, 0]));
+    assert_eq!(bodies[0]["open_edges"], 0);
+    assert_eq!(bodies[0]["non_manifold_edges"], 0);
+    assert!((bodies[0]["volume_mm3"].as_f64().unwrap() - 1000.0).abs() < 1e-4);
+    assert!(bodies[0]["checker_issues"].as_array().unwrap().is_empty());
+    assert!(bodies[0]["warnings"].as_array().unwrap().is_empty());
+
+    // Bracket with 2 through-holes: [1, 2, 0]
+    let br = bracket();
+    let out2 = analyze(
+        &br,
+        &req(json!({ "kind": "verify_geometry", "bodies": ["ex"] })),
+    )
+    .unwrap();
+    assert_eq!(out2["all_valid"], true, "{out2:#}");
+    let b2 = &out2["bodies"][0];
+    assert_eq!(b2["betti"], json!([1, 2, 0]), "{out2:#}");
+    assert_eq!(b2["is_watertight"], true);
+    assert_eq!(b2["open_edges"], 0);
+    assert_eq!(b2["non_manifold_edges"], 0);
+
+    // Unknown body returns an error.
+    let err = analyze(
+        &br,
+        &req(json!({ "kind": "verify_geometry", "bodies": ["missing_body"] })),
+    );
+    assert!(err.is_err());
+}

@@ -31,6 +31,7 @@ import {
 } from "@graphicad/ai-core";
 import { withAliases } from "./aliases";
 import { docEngineTools, vcTools } from "./docTools";
+import { classifyKernelFeedback, computeGeometryDelta } from "./feedback";
 import { linkTools } from "./linkTools";
 import { RemoteHost, toRegenView } from "./host";
 import { sketchFileTools } from "./sketchFileTools";
@@ -124,10 +125,19 @@ function engineTools(rest: Rest): ToolDef[] {
       async run(args) {
         const { document_id, branch, tab, ...rest_ } = args as Record<string, unknown> & { document_id: string; branch?: string; tab?: string };
         const host = await RemoteHost.open(rest, document_id, branch, tab);
+        const beforeRegen = t.mutates ? host.regen() : null;
         const engine = createEngine(host);
         // The engine validates again against its own schema (without the document arguments).
         const out = await engine.run(t.name, rest_);
-        return { ...out, document: { id: document_id, branch: host.target.branch, tab: host.target.tab } };
+        const afterRegen = t.mutates ? host.regen() : null;
+        const delta = t.mutates && out.ok && beforeRegen && afterRegen ? computeGeometryDelta(t.name, rest_, beforeRegen.bodies, afterRegen.bodies) : null;
+        const kernel_feedback = classifyKernelFeedback(t.name, out);
+        return {
+          ...out,
+          ...(delta ? { delta } : {}),
+          ...(kernel_feedback ? { kernel_feedback } : {}),
+          document: { id: document_id, branch: host.target.branch, tab: host.target.tab },
+        };
       },
     };
   });

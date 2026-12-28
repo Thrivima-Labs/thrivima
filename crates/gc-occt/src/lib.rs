@@ -50,6 +50,7 @@ pub mod pmi;
 pub mod thin;
 pub mod threads; // R8-B: modeled threads
 
+pub use check::{CheckIssue, ShapeHealth};
 pub use curves::Curve3;
 pub use diagnose::{BlendFailure, FilletDiagnosis, ShellDiagnosis, TightSpot};
 pub use direct::FaceMeasure; // R7-D

@@ -164,4 +164,12 @@ describe("everyday tool list", () => {
       ]),
     );
   });
+
+  it("search_tools discovers verify_geometry for watertightness, manifold, brep health and betti queries", async () => {
+    for (const query of ["verify brep watertight manifold", "betti topology cavity genus", "check solid health open edges"]) {
+      const r = await call(SEARCH_TOOL, { query, include_schema: true });
+      expect(r.ok, query).toBe(true);
+      expect(r.tools, query).toEqual(expect.arrayContaining([expect.stringContaining("verify_geometry(")]));
+    }
+  });
 });

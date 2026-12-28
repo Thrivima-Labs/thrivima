@@ -84,6 +84,7 @@ const SOURCES: &[&str] = &[
     // Thin extrude, revolve and sweep walls; twisted and scaled sweeps.
     "cpp/thin.cpp",
     "cpp/sweep_law.cpp",
+    "cpp/check.cpp",
 ];
 
 fn main() {
