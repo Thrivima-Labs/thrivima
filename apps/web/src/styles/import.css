@@ -92,6 +92,19 @@
 .im-checks > .im-check-wide {
   grid-column: 1 / -1;
 }
+.im-layers {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.im-layers > legend {
+  padding: 0;
+  margin-bottom: var(--sp-2);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+}
 
 /* The host only listens for drags: it adds no box to the document's layout. */
 .im-host {

@@ -137,10 +137,23 @@ pub fn convert(d: &Drawing) -> Import {
 /// The sketches to create for `mode`: the layers' own, or all curves in
 /// one sketch (ends on different layers then join too).
 pub fn sketches(d: &Drawing, imp: &Import, mode: LayerMode) -> Vec<SketchPart> {
+    sketches_of(d, imp, mode, None)
+}
+
+/// [`sketches`] of the layers named in `keep` only (all of them when `None`):
+/// a drawing's dimension, text or title-block layers left out of the model.
+pub fn sketches_of(
+    d: &Drawing,
+    imp: &Import,
+    mode: LayerMode,
+    keep: Option<&[String]>,
+) -> Vec<SketchPart> {
+    let kept = |layer: &str| keep.is_none_or(|k| k.iter().any(|n| n == layer));
     match mode {
         LayerMode::PerLayer => imp
             .layers
             .iter()
+            .filter(|l| kept(&l.name))
             .map(|l| SketchPart {
                 layers: vec![l.name.clone()],
                 entities: l.entities,
@@ -148,10 +161,13 @@ pub fn sketches(d: &Drawing, imp: &Import, mode: LayerMode) -> Vec<SketchPart> {
             })
             .collect(),
         LayerMode::Single => {
-            let items: Vec<&Item> = d.items.iter().collect();
+            let items: Vec<&Item> = d.items.iter().filter(|i| kept(&i.layer)).collect();
+            if items.is_empty() {
+                return Vec::new();
+            }
             let c = build(&items, imp.join_tolerance_mm, &mut Stats::default());
             vec![SketchPart {
-                layers: d.layers.clone(),
+                layers: d.layers.iter().filter(|l| kept(l)).cloned().collect(),
                 entities: c.sketch.entities.len(),
                 geometry: c.sketch,
             }]

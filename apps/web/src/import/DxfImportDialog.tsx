@@ -1,7 +1,8 @@
 /**
  * DXF import (lazy): upload a 2D DXF, read it on the server (crate gc-dxf,
  * `POST …/blobs/{hash}/dxf`), show what it holds (unit, size, layers, what
- * is skipped), then add it to a Component as sketches on the chosen plane:
+ * is skipped), then add it to a Component as sketches on the chosen plane,
+ * from the layers ticked (a drawing's dimension or title-block layers left out):
  * the server plans one batch op, applied here like any edit, so one undo
  * removes the whole import.
  */
@@ -11,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/http";
 import type { DocSession } from "../doc/session";
 import { orderedTabs, type Op } from "../doc/types";
-import { Badge, Button, Dialog, Field, friendlyError, plural, ProgressBar, Segmented, Select, toast } from "../ui";
+import { Badge, Button, Checkbox, Dialog, Field, friendlyError, plural, ProgressBar, Segmented, Select, toast } from "../ui";
 import { formatBytes, unitText, uploadBlob } from "./upload";
 import "../styles/import.css";
 
@@ -65,6 +66,8 @@ export default function DxfImportDialog(p: DxfImportDialogProps) {
   const [tab, setTab] = useState(() => studios.find((t) => t.id === p.tabId)?.id ?? studios[0]?.id ?? "");
   const [plane, setPlane] = useState("top");
   const [layers, setLayers] = useState<"per_layer" | "single" | null>(null);
+  // Layers left out (unticked): every layer comes in until one is.
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [units, setUnits] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const url = (h: string) => `/documents/${encodeURIComponent(p.docId)}/blobs/${h}/dxf`;
@@ -106,16 +109,24 @@ export default function DxfImportDialog(p: DxfImportDialogProps) {
 
   const r = stage.s === "options" ? stage.r : null;
   const mode = layers ?? r?.default_layers ?? "single";
+  const kept = r ? r.layers.filter((l) => !off.has(l.name)) : [];
+  const flip = (name: string, on: boolean) =>
+    setOff((s) => {
+      const n = new Set(s);
+      if (on) n.delete(name);
+      else n.add(name);
+      return n;
+    });
 
   const doImport = async () => {
-    if (!hash || !r || !tab) return;
+    if (!hash || !r || !tab || !kept.length) return;
     abort.current?.abort();
     const ac = new AbortController();
     abort.current = ac;
     setStage({ s: "import" });
     let planned: DxfRead;
     try {
-      planned = await api<DxfRead>("POST", url(hash), { tab, branch: p.branch, plane, layers: mode, geometry: false, ...(units ? { units } : {}) }, { signal: ac.signal });
+      planned = await api<DxfRead>("POST", url(hash), { tab, branch: p.branch, plane, layers: mode, geometry: false, ...(units ? { units } : {}), ...(off.size ? { only_layers: kept.map((l) => l.name) } : {}) }, { signal: ac.signal });
     } catch (e) {
       if (isAbortError(e, ac.signal)) return;
       setStage({ s: "error", message: errorText(e) });
@@ -158,7 +169,7 @@ export default function DxfImportDialog(p: DxfImportDialogProps) {
             {phrase("Cancel")}
           </Button>
           {r && (
-            <Button variant="primary" type="submit" icon={FileUp} disabled={!tab} disabledReason="The document has no Component">
+            <Button variant="primary" type="submit" icon={FileUp} disabled={!tab || !kept.length} disabledReason={!tab ? "The document has no Component" : "Tick at least one layer"}>
               {phrase("Import")}
             </Button>
           )}
@@ -230,7 +241,30 @@ export default function DxfImportDialog(p: DxfImportDialogProps) {
             <Segmented aria-label={phrase("Plane")} value={plane} onValueChange={setPlane} options={PLANES} />
           </Field>
           {r.layers.length > 1 && (
-            <Field label="Sketches" hint={mode === "per_layer" ? `${plural(r.layers.length, "sketch", "sketches")}, one per layer, in a folder named after the file.` : "Every layer in one sketch."}>
+            <fieldset className="im-layers">
+              <legend>{phrase("Layers to bring in")}</legend>
+              <div className="im-checks">
+                <Checkbox
+                  className="im-check-wide"
+                  checked={kept.length === r.layers.length ? true : kept.length ? "mixed" : false}
+                  onCheckedChange={(on) => setOff(on ? new Set() : new Set(r.layers.map((l) => l.name)))}
+                  label="All layers"
+                />
+                {r.layers.map((l) => (
+                  <Checkbox
+                    key={l.name}
+                    checked={!off.has(l.name)}
+                    onCheckedChange={(on) => flip(l.name, on)}
+                    // A layer's name is the file's, not a phrase to translate.
+                    label={<span className="ui-truncate" title={l.name}>{l.name}</span>}
+                    description={`${plural(l.entities, "entity", "entities")}${l.open_ends ? ` · ${plural(l.open_ends, "open end", "open ends")}` : ""}`}
+                  />
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {kept.length > 1 && (
+            <Field label="Sketches" hint={mode === "per_layer" ? `${plural(kept.length, "sketch", "sketches")}, one per layer, in a folder named after the file.` : "Every layer in one sketch."}>
               <Segmented
                 aria-label={phrase("Sketches")}
                 value={mode}

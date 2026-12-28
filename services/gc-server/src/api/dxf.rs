@@ -30,6 +30,9 @@ pub struct DxfReq {
     /// two or more layers hold geometry.
     #[serde(default)]
     pub layers: Option<LayerMode>,
+    /// Bring in only these layers (names as the report lists them); default all.
+    #[serde(default)]
+    pub only_layers: Option<Vec<String>>,
     /// Read the file in this unit instead of its `$INSUNITS` (`in`, `mm`, …).
     #[serde(default)]
     pub units: Option<String>,
@@ -92,11 +95,26 @@ pub async fn dxf(
             .map_err(ApiError::internal)?
             .map_err(|e| ApiError::bad(e.to_string()))?;
     let mode = req.layers.unwrap_or(imp.default_layers);
+    if let Some(only) = &req.only_layers {
+        let known: Vec<&str> = imp.layers.iter().map(|l| l.name.as_str()).collect();
+        if let Some(bad) = only.iter().find(|n| !known.contains(&n.as_str())) {
+            return Err(ApiError::bad(format!(
+                "the file has no layer {bad:?} with geometry; its layers are {}",
+                known.join(", ")
+            )));
+        }
+        if only.is_empty() {
+            return Err(ApiError::bad("only_layers is empty: name at least one layer"));
+        }
+    }
     let mut v = serde_json::to_value(&imp).map_err(ApiError::internal)?;
     v["hash"] = json!(info.hash);
     v["mode"] = json!(mode);
     v["plane"] = json!(plane);
     v["read_ms"] = json!(t0.elapsed().as_millis() as u64);
+    if let Some(only) = &req.only_layers {
+        v["only_layers"] = json!(only);
+    }
 
     if let Some(tab) = req.tab.as_deref() {
         require(
@@ -110,7 +128,7 @@ pub async fn dxf(
             Some(_) => return Err(ApiError::bad(format!("tab {tab:?} is not a Component"))),
             None => return Err(ApiError::not_found(format!("tab `{tab}`"))),
         };
-        let parts = gc_dxf::sketches(&drawing, &imp, mode);
+        let parts = gc_dxf::sketches_of(&drawing, &imp, mode, req.only_layers.as_deref());
         let plan = gc_dxf::plan::plan(
             ps,
             tab,

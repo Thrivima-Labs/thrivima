@@ -1039,6 +1039,38 @@ fn single_mode_joins_across_layers() {
 }
 
 #[test]
+fn only_the_chosen_layers_come_in() {
+    use crate::sketches_of;
+    let d = read_ok(&file(
+        Some(4),
+        &[
+            (0, "LINE"),
+            (8, "OUTLINE"),
+            (10, "0"),
+            (20, "0"),
+            (11, "1"),
+            (21, "0"),
+            (0, "LINE"),
+            (8, "DIMS"),
+            (10, "5"),
+            (20, "5"),
+            (11, "6"),
+            (21, "5"),
+        ],
+    ));
+    let imp = convert(&d);
+    let keep = vec!["OUTLINE".to_string()];
+    let one = sketches_of(&d, &imp, LayerMode::Single, Some(&keep));
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].layers, keep);
+    assert_eq!(one[0].geometry.points.len(), 2);
+    let per = sketches_of(&d, &imp, LayerMode::PerLayer, Some(&keep));
+    assert_eq!(per.iter().map(|p| p.layers.clone()).collect::<Vec<_>>(), vec![keep.clone()]);
+    assert!(sketches_of(&d, &imp, LayerMode::Single, Some(&["NONE".to_string()])).is_empty());
+    assert_eq!(sketches_of(&d, &imp, LayerMode::PerLayer, None).len(), 2);
+}
+
+#[test]
 fn plan_is_one_undoable_batch_with_a_folder() {
     use gc_core::{model::Tab, Document, Op, PartStudio, TabKind};
     let mut doc = Document::new("d1", "Doc");

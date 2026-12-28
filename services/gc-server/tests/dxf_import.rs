@@ -152,6 +152,29 @@ async fn dxf_import_report_plan_apply_and_refusals() {
     let (st, _) = a.post(&url, json!({ "tab": "nope" })).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
+    // Chosen layers only: the report still lists every layer, the plan carries the chosen ones.
+    let r = a
+        .ok_post(&url, json!({ "tab": tab, "only_layers": ["HOLES"] }))
+        .await;
+    assert_eq!(r["layers"].as_array().unwrap().len(), 2);
+    assert_eq!(r["only_layers"], json!(["HOLES"]));
+    let names: Vec<&str> = r["plan"]["sketches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Panel A · HOLES"]);
+    let r = a
+        .ok_post(&url, json!({ "tab": tab, "layers": "single", "only_layers": ["OUTLINE"] }))
+        .await;
+    assert_eq!(r["plan"]["sketches"].as_array().unwrap().len(), 1);
+    let (st, e) = a.post(&url, json!({ "only_layers": ["NOTES"] })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(e.to_string().contains("OUTLINE, HOLES"), "{e}");
+    let (st, _) = a.post(&url, json!({ "only_layers": [] })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
     // The plan, applied: two sketches in a folder named after the file, one change.
     let r = a
         .ok_post(&url, json!({ "tab": tab, "plane": "front" }))

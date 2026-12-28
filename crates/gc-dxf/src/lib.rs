@@ -24,7 +24,7 @@ pub mod units;
 
 pub use geom::{Bbox, Geom, Spline};
 pub use reader::{read, Drawing, Item, ReadOptions, UnitSource};
-pub use sketch::{convert, sketches, Import, LayerMode, LayerSketch, SketchPart};
+pub use sketch::{convert, sketches, sketches_of, Import, LayerMode, LayerSketch, SketchPart};
 pub use units::Unit;
 
 /// Why a file cannot be imported. The messages are shown to people as is.
