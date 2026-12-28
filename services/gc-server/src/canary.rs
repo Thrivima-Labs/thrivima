@@ -11,11 +11,61 @@
 use gc_core::{Document, TabKind};
 use gc_features::regen::Sources;
 use serde_json::{json, Value};
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const DEFAULT_TIMEOUT_MS: u64 = 2000;
+const NEGATIVE_CACHE_CAP: usize = 512;
+
+/// Bounded FIFO negative cache of studio fingerprints that `occt-shadow`
+/// deterministically declined (`eligible: false`) or timed out on.
+/// Any edit to features, sketches, variables, rollback, configuration, or
+/// quality changes the BLAKE3 key and immediately bypasses the cache.
+struct NegativeCache {
+    set: HashSet<[u8; 32]>,
+    order: VecDeque<[u8; 32]>,
+}
+
+impl NegativeCache {
+    fn new() -> Self {
+        Self {
+            set: HashSet::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn contains(&self, key: &[u8; 32]) -> bool {
+        self.set.contains(key)
+    }
+
+    fn insert(&mut self, key: [u8; 32]) {
+        if self.set.insert(key) {
+            self.order.push_back(key);
+            while self.order.len() > NEGATIVE_CACHE_CAP {
+                if let Some(old) = self.order.pop_front() {
+                    self.set.remove(&old);
+                }
+            }
+        }
+    }
+}
+
+fn negative_cache() -> &'static Mutex<NegativeCache> {
+    static CACHE: OnceLock<Mutex<NegativeCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(NegativeCache::new()))
+}
+
+fn studio_negative_key(studio_json: &Value, quality: &str) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(quality.as_bytes());
+    hasher.update(&[0u8]);
+    if let Ok(bytes) = serde_json::to_vec(studio_json) {
+        hasher.update(&bytes);
+    }
+    *hasher.finalize().as_bytes()
+}
 
 /// Verified PartStudio feature kinds supported by the out-of-process `occt-rs` worker.
 pub const ALLOWED_FEATURES: &[&str] = &[
@@ -277,6 +327,7 @@ pub async fn try_regenerate(
         cfg,
         client,
         &COUNTERS,
+        Some(negative_cache()),
         doc,
         tab_id,
         rollback,
@@ -293,6 +344,7 @@ async fn try_regenerate_with(
     cfg: &CanaryConfig,
     client: &reqwest::Client,
     counters: &CanaryCounters,
+    neg_cache: Option<&Mutex<NegativeCache>>,
     doc: &Document,
     tab_id: &str,
     rollback: Option<&str>,
@@ -327,7 +379,31 @@ async fn try_regenerate_with(
         }
     };
 
-    let solved_sketches = crate::shadow::solve_studio_sketches_for(doc, tab_id, configuration);
+    let neg_key = studio_negative_key(&studio_json, quality);
+    if let Some(nc) = neg_cache {
+        if nc.lock().unwrap_or_else(|p| p.into_inner()).contains(&neg_key) {
+            tracing::debug!(
+                doc_id = %doc.id,
+                tab_id = %tab_id,
+                quality = %quality,
+                "occt-rs canary negative-cache hit; fast fallback to OCCT/disk-cache"
+            );
+            return None;
+        }
+    }
+
+    // Offload 2D sketch constraint solving to a blocking thread so large multi-sketch
+    // studios never stall the Tokio async runtime.
+    let solved_sketches = {
+        let doc_owned = doc.clone();
+        let tab_owned = tab_id.to_string();
+        let cfg_owned = configuration.map(str::to_string);
+        tokio::task::spawn_blocking(move || {
+            crate::shadow::solve_studio_sketches_for(&doc_owned, &tab_owned, cfg_owned.as_deref())
+        })
+        .await
+        .unwrap_or_else(|_| Value::Object(serde_json::Map::new()))
+    };
 
     counters.attempts.fetch_add(1, Ordering::Relaxed);
     let url = format!("{}/worker/rebuild", cfg.base_url.trim_end_matches('/'));
@@ -361,6 +437,9 @@ async fn try_regenerate_with(
         Err(_) => {
             counters.timeouts.fetch_add(1, Ordering::Relaxed);
             counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+            if let Some(nc) = neg_cache {
+                nc.lock().unwrap_or_else(|p| p.into_inner()).insert(neg_key);
+            }
             tracing::debug!(
                 doc_id = %doc.id,
                 tab_id = %tab_id,
@@ -372,6 +451,9 @@ async fn try_regenerate_with(
         Ok(Err(e)) => {
             if e.is_timeout() {
                 counters.timeouts.fetch_add(1, Ordering::Relaxed);
+                if let Some(nc) = neg_cache {
+                    nc.lock().unwrap_or_else(|p| p.into_inner()).insert(neg_key);
+                }
             } else {
                 counters.errors.fetch_add(1, Ordering::Relaxed);
             }
@@ -399,9 +481,13 @@ async fn try_regenerate_with(
             if body.get("eligible").and_then(Value::as_bool) != Some(true) {
                 let reason = body
                     .get("reason")
+                    .or_else(|| body.get("fallback_reason"))
                     .and_then(Value::as_str)
                     .unwrap_or("worker reported ineligible");
                 counters.fallbacks.fetch_add(1, Ordering::Relaxed);
+                if let Some(nc) = neg_cache {
+                    nc.lock().unwrap_or_else(|p| p.into_inner()).insert(neg_key);
+                }
                 tracing::debug!(
                     doc_id = %doc.id,
                     tab_id = %tab_id,
@@ -512,7 +598,15 @@ async fn try_export_with(
     }
     let tab = doc.tabs.get(tab_id)?;
     let studio_json = crate::shadow::prepare_studio_json(doc, tab_id, None, None).ok()?;
-    let solved_sketches = crate::shadow::solve_studio_sketches(doc, tab_id);
+    let solved_sketches = {
+        let doc_owned = doc.clone();
+        let tab_owned = tab_id.to_string();
+        tokio::task::spawn_blocking(move || {
+            crate::shadow::solve_studio_sketches(&doc_owned, &tab_owned)
+        })
+        .await
+        .unwrap_or_else(|_| Value::Object(serde_json::Map::new()))
+    };
 
     let (lin_defl, ang_defl) = if quality == Some("fine") {
         (0.02_f64, 0.2_f64)
@@ -885,7 +979,7 @@ mod tests {
             timeout_ms: 1000,
         };
         let res = try_regenerate_with(
-            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+            &cfg, client, &counters, None, &doc, "t1", None, None, &sources, "standard", None,
         )
         .await;
         let val = res.expect("valid canary response should return Some");
@@ -919,7 +1013,7 @@ mod tests {
             timeout_ms: 1000,
         };
         let res = try_regenerate_with(
-            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+            &cfg, client, &counters, None, &doc, "t1", None, None, &sources, "standard", None,
         )
         .await;
         assert!(res.is_none());
@@ -944,7 +1038,7 @@ mod tests {
             timeout_ms: 1000,
         };
         let res = try_regenerate_with(
-            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+            &cfg, client, &counters, None, &doc, "t1", None, None, &sources, "standard", None,
         )
         .await;
         assert!(res.is_none());
@@ -976,7 +1070,7 @@ mod tests {
             timeout_ms: 1000,
         };
         let res = try_regenerate_with(
-            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+            &cfg, client, &counters, None, &doc, "t1", None, None, &sources, "standard", None,
         )
         .await;
         assert!(res.is_none());
@@ -1009,7 +1103,7 @@ mod tests {
             timeout_ms: 50,
         };
         let res = try_regenerate_with(
-            &cfg, client, &counters, &doc, "t1", None, None, &sources, "standard", None,
+            &cfg, client, &counters, None, &doc, "t1", None, None, &sources, "standard", None,
         )
         .await;
         assert!(res.is_none());
@@ -1185,6 +1279,7 @@ mod tests {
             &cfg,
             client,
             &counters,
+            None,
             &doc,
             "t1",
             Some("f2"),
@@ -1196,5 +1291,71 @@ mod tests {
         .await;
         assert!(res.is_some());
         assert_eq!(counters.served.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn negative_cache_skips_repeat_declined_studio_and_invalidates_on_edit() {
+        let mut doc = make_doc_with_features(
+            "doc-neg",
+            vec![
+                make_feature("f1", "a", "sketch", false),
+                make_feature("f2", "b", "extrude", false),
+            ],
+        );
+        let sources = Sources::new();
+        let client = http_client().expect("reqwest client");
+        let hits = std::sync::Arc::new(AtomicU64::new(0));
+        let hits_clone = hits.clone();
+        let app = Router::new().route(
+            "/worker/rebuild",
+            post(move || {
+                let h = hits_clone.clone();
+                async move {
+                    h.fetch_add(1, Ordering::Relaxed);
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "eligible": false,
+                            "fallback_reason": "draft offset collapsed"
+                        })),
+                    )
+                }
+            }),
+        );
+        let url = spawn_mock_worker(app).await;
+        let cfg = CanaryConfig {
+            base_url: url,
+            percent: 100,
+            docs: vec![],
+            users: vec![],
+            timeout_ms: 1000,
+        };
+        let counters = CanaryCounters::new();
+        let neg = Mutex::new(NegativeCache::new());
+
+        // First call hits worker and populates negative cache.
+        assert!(try_regenerate_with(
+            &cfg, client, &counters, Some(&neg), &doc, "t1", None, None, &sources, "standard", None,
+        )
+        .await
+        .is_none());
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+
+        // Second identical call skips worker completely (<1 ms fast fallback).
+        assert!(try_regenerate_with(
+            &cfg, client, &counters, Some(&neg), &doc, "t1", None, None, &sources, "standard", None,
+        )
+        .await
+        .is_none());
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+
+        // Editing a variable invalidates the negative cache key and retries the worker.
+        doc.variables.insert("draft_deg".to_string(), "5 deg".to_string());
+        assert!(try_regenerate_with(
+            &cfg, client, &counters, Some(&neg), &doc, "t1", None, None, &sources, "standard", None,
+        )
+        .await
+        .is_none());
+        assert_eq!(hits.load(Ordering::Relaxed), 2);
     }
 }

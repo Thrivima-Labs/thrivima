@@ -264,7 +264,7 @@ const FILTER_KINDS: Record<SelectionFilter, ReadonlySet<PickKind>> = {
   body: kinds("body"),
 };
 
-function sketchOf(f: Feature, variables?: Record<string, string>, resolved?: SketchProjection): { sketch: Sketch; construction: string[] } {
+function sketchOf(f: Feature, variables?: Record<string, string>, resolved?: SketchProjection): { sketch: Sketch; construction: string[]; solvedStatus?: SolveResult["status"] } {
   const g = f.params.geometry;
   const c = f.params.construction;
   let sketch = asSketch(g?.t === "json" ? g.v : null);
@@ -276,15 +276,34 @@ function sketchOf(f: Feature, variables?: Record<string, string>, resolved?: Ske
         return r.error || r.value == null ? null : r.value;
       })
     : pinned;
+  let solvedStatus: SolveResult["status"] | undefined;
   if (driven !== sketch) {
     try {
-      sketch = { ...driven, points: solveSketch(driven).sketch.points };
+      const solved = solveSketch(driven);
+      sketch = { ...driven, points: solved.sketch.points };
+      solvedStatus = solved.status;
     } catch {
       sketch = driven;
     }
   }
   const cons = c?.t === "json" ? c.v : [];
-  return { sketch, construction: Array.isArray(cons) ? cons as string[] : [] };
+  return { sketch, construction: Array.isArray(cons) ? cons as string[] : [], solvedStatus };
+}
+
+function statusToSketchState(s: SolveResult["status"]): SketchState {
+  return s === "under_constrained" ? "under" : s === "conflicting" ? "over" : "full";
+}
+
+interface CachedSketchEval {
+  geom: ParamValue | undefined;
+  cons: ParamValue | undefined;
+  proj: SketchProjection | undefined;
+  bounds: unknown;
+  scope: Record<string, string>;
+  sketch: Sketch;
+  construction: string[];
+  regions: Region[];
+  state?: SketchState;
 }
 
 /** Ray through a client pixel, in world millimetres. */
@@ -330,6 +349,11 @@ function holePoints(sketch: Sketch): string[] {
 interface LayerEntry extends PickableSketch {
   theme: string;
   sig: string;
+  geomRef?: ParamValue;
+  consRef?: ParamValue;
+  projRef?: SketchProjection;
+  regsRef?: Region[];
+  scopeRef?: Record<string, string>;
 }
 
 /** A sketch feature's construction curve ids. */
@@ -1154,37 +1178,137 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
   const frameOfRef = useRef(frameOf);
   frameOfRef.current = frameOf;
 
-  const sketchKey = JSON.stringify([features.filter((f) => f.kind === "sketch").map((f) => [f.id, f.suppressed, f.params.geometry, f.params.construction]), scope]);
+  const sketchKey = useMemo(
+    () => JSON.stringify([features.filter((f) => f.kind === "sketch").map((f) => [f.id, f.suppressed, f.params.geometry, f.params.construction]), scope]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ps.features, scope],
+  );
   // Where the kernel put each sketch's projected geometry at the last rebuild (F5).
   const projectionsNow = (shown ?? result)?.projections;
-  const projectionsSig = JSON.stringify(projectionsNow ?? null);
+  const projectionsSig = useMemo(() => JSON.stringify(projectionsNow ?? null), [projectionsNow]);
   // The edges of each face sketch's face, which bound its regions (region_rule 2).
   const sketchBoundsNow = (shown ?? result)?.sketchBounds;
-  const boundsSig = JSON.stringify(sketchBoundsNow ?? null);
+  const boundsSig = useMemo(() => JSON.stringify(sketchBoundsNow ?? null), [sketchBoundsNow]);
+  // Per-sketch evaluation cache so editing one sketch or hovering never re-solves
+  // unrelated heavy sketches (e.g. 400+ constraint petal rings).
+  const sketchEvalCache = useRef(new Map<string, CachedSketchEval>());
+  const [deferredSketchState, setDeferredSketchState] = useState<Map<string, SketchState>>(() => new Map());
   // Regions and the constraint state of every sketch: the tree marks under-defined ones "(−)".
   const sketchInfo = useMemo(() => {
     const regions = new Map<string, Region[]>();
     const state = new Map<string, SketchState>();
+    const sketches = new Map<string, { sketch: Sketch; construction: string[] }>();
+    const deferred: { id: string; sketch: Sketch }[] = [];
+    const cache = sketchEvalCache.current;
+    const activeIds = new Set<string>();
     for (const f of features) {
       if (f.kind !== "sketch" || f.suppressed) continue;
-      const { sketch, construction } = sketchOf(f, scope, projectionsNow?.[f.id]);
-      try {
-        regions.set(f.id, local.sketchRegions<Region[]>(sketch, construction, sketchBoundsNow?.[f.id]));
-      } catch {
-        regions.set(f.id, []);
+      activeIds.add(f.id);
+      const proj = projectionsNow?.[f.id];
+      const bounds = sketchBoundsNow?.[f.id];
+      const prev = cache.get(f.id);
+      if (
+        prev &&
+        prev.geom === f.params.geometry &&
+        prev.cons === f.params.construction &&
+        prev.proj === proj &&
+        prev.bounds === bounds &&
+        prev.scope === scope
+      ) {
+        regions.set(f.id, prev.regions);
+        sketches.set(f.id, { sketch: prev.sketch, construction: prev.construction });
+        if (prev.state) {
+          state.set(f.id, prev.state);
+        } else if (prev.sketch.entities.length) {
+          deferred.push({ id: f.id, sketch: prev.sketch });
+        }
+        continue;
       }
-      if (!sketch.entities.length) continue;
+      const { sketch, construction, solvedStatus } = sketchOf(f, scope, proj);
+      let regs: Region[];
       try {
-        const s = local.sketchSolve<SolveResult>(sketch).status;
-        state.set(f.id, s === "under_constrained" ? "under" : s === "conflicting" ? "over" : "full");
+        regs = local.sketchRegions<Region[]>(sketch, construction, bounds);
       } catch {
-        /* no state shown */
+        regs = [];
       }
+      let st: SketchState | undefined;
+      if (sketch.entities.length) {
+        if (solvedStatus) {
+          st = statusToSketchState(solvedStatus);
+        } else if (sketch.constraints.length <= 40) {
+          try {
+            st = statusToSketchState(local.sketchSolve<SolveResult>(sketch).status);
+          } catch {
+            /* no state shown */
+          }
+        } else {
+          // Defer heavy-sketch tree badge solving off the initial render frame so
+          // opening PartStudio stays instant and interactive.
+          deferred.push({ id: f.id, sketch });
+        }
+      }
+      cache.set(f.id, {
+        geom: f.params.geometry,
+        cons: f.params.construction,
+        proj,
+        bounds,
+        scope,
+        sketch,
+        construction,
+        regions: regs,
+        state: st,
+      });
+      regions.set(f.id, regs);
+      sketches.set(f.id, { sketch, construction });
+      if (st) state.set(f.id, st);
     }
-    return { regions, state };
+    for (const id of cache.keys()) {
+      if (!activeIds.has(id)) cache.delete(id);
+    }
+    return { regions, state, sketches, deferred };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sketchKey, projectionsSig, boundsSig]);
+  // Resolve deferred heavy-sketch status badges one per tick so the UI thread never freezes.
+  useEffect(() => {
+    const queue = sketchInfo.deferred;
+    if (!queue.length) return;
+    let cancelled = false;
+    let idx = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const step = () => {
+      if (cancelled || idx >= queue.length) return;
+      const { id, sketch } = queue[idx++];
+      try {
+        const st = statusToSketchState(local.sketchSolve<SolveResult>(sketch).status);
+        const cached = sketchEvalCache.current.get(id);
+        if (cached && cached.sketch === sketch) cached.state = st;
+        if (!cancelled) {
+          setDeferredSketchState((prev) => {
+            if (prev.get(id) === st) return prev;
+            const next = new Map(prev);
+            next.set(id, st);
+            return next;
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+      if (!cancelled && idx < queue.length) {
+        timer = setTimeout(step, 0);
+      }
+    };
+    timer = setTimeout(step, 0);
+    return () => {
+      cancelled = true;
+      if (timer != null) clearTimeout(timer);
+    };
+  }, [sketchInfo]);
   const sketchRegions = sketchInfo.regions;
+  const regionFollowSig = useMemo(
+    () => `${busy}|${sketchKey}|${JSON.stringify(features.filter((f) => f.kind !== "sketch").map((f) => [f.id, f.params]))}`,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [busy, sketchKey, ps.features],
+  );
   // Profiles keep their regions when a sketch change renames one (R5F-19); see useRegionFollow.
   useRegionFollow({
     tab: tabId,
@@ -1192,7 +1316,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
     features,
     regionsOf: (sk) => sketchRegions.get(sk)?.map((r) => r.id) ?? null,
     statusOf: (id) => (busy ? undefined : result?.features[id]),
-    signature: `${busy}|${sketchKey}|${JSON.stringify(features.filter((f) => f.kind !== "sketch").map((f) => [f.id, f.params]))}`,
+    signature: regionFollowSig,
     apply: (op, label) => apply(op, label),
     reselect: (id) => {
       const f = ps.features[id];
@@ -1273,10 +1397,25 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
       const hov = hovOf(`region:${f.id}:`) ?? hovOf(prefix) ?? hovOf(`sline:${f.id}:`);
       // Not used by any feature yet: it stays filled and in the sketch colour after Finish.
       const open = !placedIds.has(f.id) && !consumed.has(f.id);
-      const sig = JSON.stringify([f.params.geometry, f.params.construction, scope, selIds, [...selectedPoints], hov, regs.length, projectionsNow?.[f.id], open]);
-      if (sig === layer.sig) continue;
-      layer.sig = sig;
-      const { sketch, construction } = sketchOf(f, scope, projectionsNow?.[f.id]);
+      const proj = projectionsNow?.[f.id];
+      const uiSig = `${selIds.join(",")}|${[...selectedPoints].join(",")}|${hov ?? ""}|${regs.length}|${open ? 1 : 0}`;
+      if (
+        uiSig === layer.sig &&
+        layer.geomRef === f.params.geometry &&
+        layer.consRef === f.params.construction &&
+        layer.projRef === proj &&
+        layer.regsRef === regs &&
+        layer.scopeRef === scope
+      ) {
+        continue;
+      }
+      layer.sig = uiSig;
+      layer.geomRef = f.params.geometry;
+      layer.consRef = f.params.construction;
+      layer.projRef = proj;
+      layer.regsRef = regs;
+      layer.scopeRef = scope;
+      const { sketch, construction } = sketchInfo.sketches.get(f.id) ?? sketchOf(f, scope, proj);
       layer.pointIds = new Set(sketch.points.map((p) => p.id));
       layer.entityIds = new Set(sketch.entities.map((e) => e.id));
       layer.layer.update({
@@ -3848,7 +3987,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
                 setSketchShownOverride((m) => new Map(m).set(f.id, !cur));
               }
             }}
-            sketchState={(f) => sketchInfo.state.get(f.id) ?? null}
+            sketchState={(f) => sketchInfo.state.get(f.id) ?? deferredSketchState.get(f.id) ?? null}
             planesShown={planesShown}
             onTogglePlanes={() => setOriginPlanesShown(!planesShown)}
             planeShown={(pl) => !hiddenPlanes.has(pl)}
