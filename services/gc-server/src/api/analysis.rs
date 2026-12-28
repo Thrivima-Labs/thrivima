@@ -87,7 +87,8 @@ fn geo_err(e: GeometryError) -> ApiError {
 }
 
 /// `POST /documents/{id}/branches/{b}/analysis`: draft, curvature, thickness,
-/// deviation, continuity, verify_geometry or the geometry digest (see
+/// deviation, continuity, comb, verify_geometry, exact B-Rep queries (`raycast`,
+/// `section_area`, `boundary_normals`, `exact_interference`) or the geometry digest (see
 /// `gc_features::regen::analysis`).
 pub async fn analysis(
     State(st): State<AppState>,

@@ -85,6 +85,31 @@ function host(): Host {
           ],
         };
       }
+      if (req.kind === "raycast")
+        return {
+          ok: true,
+          kind: "raycast",
+          body_count: 1,
+          rays: [{ index: 0, origin: [0, 0, -5], direction: [0, 0, 1], hit_count: 1, nearest: { body_id: "ex", face: "face:ex.start", t_mm: 5, point: [0, 0, 0], normal: [0, 0, -1], uv: [0, 0] }, hits: [{ body_id: "ex", face: "face:ex.start", t_mm: 5, point: [0, 0, 0], normal: [0, 0, -1], uv: [0, 0] }] }],
+        };
+      if (req.kind === "section_area")
+        return req.sweep
+          ? { ok: true, kind: "section_area", steps: 3, summary: { min_area_mm2: 200, max_area_mm2: 200, mean_area_mm2: 200 }, stations: [{ step: 0, total_area_mm2: 200 }] }
+          : { ok: true, kind: "section_area", total_area_mm2: 200, bodies: [{ id: "ex", name: "Part 1", area_mm2: 200 }] };
+      if (req.kind === "boundary_normals")
+        return {
+          ok: true,
+          kind: "boundary_normals",
+          tolerance_mm: req.tolerance_mm ?? 0.001,
+          points: [{ index: 0, point: [10, 10, 30], on_boundary: true, is_crease: true, distance_mm: 0, normals: [[1, 0, 0], [0, 0, 1]], faces: ["face:ex.side.l1", "face:ex.end"], bodies: ["ex"] }],
+        };
+      if (req.kind === "exact_interference")
+        return {
+          ok: true,
+          kind: "exact_interference",
+          summary: { pairs_checked: 1, overlapping: 1, touching: 0, separate: 0, total_overlap_volume_mm3: 125, min_clearance_gap_mm: 0 },
+          pairs: [{ body_a: { id: "a", name: "A" }, body_b: { id: "b", name: "B" }, status: "overlapping", overlap_volume_mm3: 125, clearance_gap_mm: 0 }],
+        };
       return { ok: true, kind: req.kind, bodies: [] };
     },
     async pmiRequest(req) {
@@ -167,6 +192,34 @@ describe("analysis tools", () => {
     expect(r).toMatchObject({ ok: false });
     expect(String(r.error)).toContain("Thrivima server");
     expect((await call("add_pmi", { type: "datum", refs: "face:ex.start" })).ok).toBe(false);
+    expect(h.ops).toHaveLength(0);
+  });
+
+  it("supports exact B-Rep query tools: raycast_part, section_area, boundary_normals, exact_interference", async () => {
+    const h = host();
+    const call = tools(h);
+
+    const rc = await call("raycast_part", { rays: [{ origin: [0, 0, -5], direction: [0, 0, 1] }], bodies: ["ex"] });
+    expect(rc.ok).toBe(true);
+    expect(rc.kind).toBe("raycast");
+    expect(h.asked[0]).toEqual({ tab: "ps", kind: "raycast", rays: [{ origin: [0, 0, -5], direction: [0, 0, 1] }], bodies: ["ex"] });
+    expect((await call("raycast_part", { rays: [] })).ok).toBe(false);
+
+    const sa = await call("section_area", { origin: [0, 0, 10], normal: [0, 0, 1] });
+    expect(sa).toMatchObject({ ok: true, kind: "section_area", total_area_mm2: 200 });
+    const saSweep = await call("section_area", { origin: [0, 0, 0], normal: [0, 0, 1], sweep: { end_origin: [0, 0, 20], steps: 3 } });
+    expect(saSweep).toMatchObject({ ok: true, kind: "section_area", steps: 3 });
+    expect((await call("section_area", { origin: [0, 0, 0] })).ok).toBe(false);
+
+    const bn = await call("boundary_normals", { points: [[10, 10, 30]], tolerance_mm: 0.01 });
+    expect(bn).toMatchObject({ ok: true, kind: "boundary_normals", tolerance_mm: 0.01 });
+    expect((bn.points as { is_crease: boolean }[])[0].is_crease).toBe(true);
+    expect((await call("boundary_normals", { points: [] })).ok).toBe(false);
+
+    const ei = await call("exact_interference", { body_a: "a", body_b: "b" });
+    expect(ei).toMatchObject({ ok: true, kind: "exact_interference", summary: { overlapping: 1, total_overlap_volume_mm3: 125 } });
+    const eiAll = await call("exact_interference", {});
+    expect(eiAll.ok).toBe(true);
     expect(h.ops).toHaveLength(0);
   });
 });

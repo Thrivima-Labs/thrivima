@@ -47,16 +47,31 @@ fn r6(x: f64) -> f64 {
     (x * 1e6).round() / 1e6
 }
 
+/// One ray `{ origin, direction }` for exact B-Rep raycasting.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RayInput {
+    pub origin: [f64; 3],
+    pub direction: [f64; 3],
+}
+
+/// Linear multi-station sweep for `section_area`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SectionSweep {
+    pub end_origin: [f64; 3],
+    pub steps: u32,
+}
+
 /// What to analyse. Defaults are the ones the Analysis panel starts with.
 #[derive(Debug, Clone, Deserialize)]
 pub struct AnalysisRequest {
     /// `draft`, `curvature`, `thickness`, `deviation`, `continuity`,
-    /// `verify_geometry`, `face_uv`, `feature_status` or `digest`.
+    /// `verify_geometry`, `face_uv`, `feature_status`, `digest`, `raycast`,
+    /// `section_area`, `boundary_normals` or `exact_interference`.
     pub kind: String,
     /// Body id or name; every solid part when empty.
     #[serde(default)]
     pub part: Option<String>,
-    /// verify_geometry: optional list of body ids or names; all bodies when empty.
+    /// verify_geometry & exact queries (`raycast`, `section_area`, `boundary_normals`): optional list of body ids or names; all bodies when empty.
     #[serde(default)]
     pub bodies: Option<Vec<String>>,
     /// Pull direction: a plane (its normal), a planar face (its normal), a
@@ -116,6 +131,30 @@ pub struct AnalysisRequest {
     /// digest: set by the server, never by the caller (which state this is, and its tree).
     #[serde(skip)]
     pub digest: Option<super::digest::DigestCtx>,
+    /// raycast: list of rays `{ origin, direction }`.
+    #[serde(default)]
+    pub rays: Option<Vec<RayInput>>,
+    /// section_area: point on the cutting plane (mm).
+    #[serde(default)]
+    pub origin: Option<[f64; 3]>,
+    /// section_area: cutting plane normal vector.
+    #[serde(default)]
+    pub normal: Option<[f64; 3]>,
+    /// section_area: optional multi-station linear sweep to `end_origin` in `steps` stations.
+    #[serde(default)]
+    pub sweep: Option<SectionSweep>,
+    /// boundary_normals: 3D query points (mm).
+    #[serde(default)]
+    pub points: Option<Vec<[f64; 3]>>,
+    /// boundary_normals: proximity tolerance in mm (default 1e-3).
+    #[serde(default)]
+    pub tolerance_mm: Option<f64>,
+    /// exact_interference: first body id or name (omit both for all solid pairs).
+    #[serde(default)]
+    pub body_a: Option<String>,
+    /// exact_interference: second body id or name.
+    #[serde(default)]
+    pub body_b: Option<String>,
 }
 
 /// Run one analysis on a rebuilt Component.
@@ -128,6 +167,10 @@ pub fn analyze(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
         "continuity" => continuity(rg, req),
         "verify_geometry" => verify_geometry(rg, req),
         "comb" => comb(rg, req),
+        "raycast" => raycast(rg, req),
+        "section_area" => section_area(rg, req),
+        "boundary_normals" => boundary_normals(rg, req),
+        "exact_interference" => exact_interference(rg, req),
         "digest" => super::digest::digest(
             rg,
             req.part.as_deref(),
@@ -152,7 +195,7 @@ pub fn analyze(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
                 .ok_or_else(|| format!("no feature `{id}` was rebuilt"))
         }
         other => Err(format!(
-            "unknown analysis `{other}`: use draft, curvature, thickness, deviation, continuity, verify_geometry, comb, face_uv, feature_status or digest"
+            "unknown analysis `{other}`: use draft, curvature, thickness, deviation, continuity, verify_geometry, comb, face_uv, feature_status, digest, raycast, section_area, boundary_normals or exact_interference"
         )),
     }
 }
@@ -1032,5 +1075,364 @@ fn verify_geometry(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
         "all_valid": all_valid,
         "bodies": out,
         "note": "Exact B-Rep validity (BRepCheck_Analyzer), watertightness, tolerances, and Betti numbers [beta0 components, beta1 through-holes/genus, beta2 enclosed cavities].",
+    }))
+}
+
+// ---------------------------------------------------------------- exact B-Rep queries
+
+fn select_bodies<'a>(
+    rg: &'a Regen,
+    list: Option<&[String]>,
+    part: Option<&str>,
+) -> R<Vec<&'a Body>> {
+    match list {
+        Some(names) if !names.is_empty() => {
+            let mut out = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for name in names {
+                for b in bodies(rg, Some(name.as_str()))? {
+                    if seen.insert(b.id.as_str()) {
+                        out.push(b);
+                    }
+                }
+            }
+            Ok(out)
+        }
+        _ => bodies(rg, part),
+    }
+}
+
+fn raycast(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
+    let rays = req
+        .rays
+        .as_deref()
+        .filter(|r| !r.is_empty())
+        .ok_or("raycast: give at least one ray in `rays` ({ origin, direction })")?;
+    if rays.len() > 10_000 {
+        return Err("raycast: at most 10,000 rays per request".into());
+    }
+    let selected = select_bodies(rg, req.bodies.as_deref(), req.part.as_deref())?;
+    let origins: Vec<V> = rays.iter().map(|r| r.origin).collect();
+    let dirs: Vec<V> = rays
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            unit(r.direction).ok_or_else(|| format!("raycast: ray {i} direction vector is zero"))
+        })
+        .collect::<R<Vec<V>>>()?;
+
+    struct MergedHit {
+        t: f64,
+        json: Value,
+    }
+    let mut per_ray: Vec<Vec<MergedHit>> = (0..rays.len()).map(|_| Vec::new()).collect();
+    for b in &selected {
+        let bhits = b
+            .shape
+            .raycast(&origins, &dirs)
+            .map_err(|e| e.to_string())?;
+        for (i, hits) in bhits.into_iter().enumerate() {
+            for h in hits {
+                per_ray[i].push(MergedHit {
+                    t: h.t,
+                    json: json!({
+                        "body_id": b.id,
+                        "body_name": b.name,
+                        "face": face_ref(b, h.face_index),
+                        "t_mm": r6(h.t),
+                        "point": h.point.map(r6),
+                        "normal": h.normal.map(r6),
+                        "uv": [r6(h.u), r6(h.v)],
+                    }),
+                });
+            }
+        }
+    }
+
+    let mut ray_out = Vec::with_capacity(rays.len());
+    for (i, mut hits) in per_ray.into_iter().enumerate() {
+        hits.sort_by(|a, b| a.t.total_cmp(&b.t));
+        let hit_vals: Vec<Value> = hits.into_iter().map(|h| h.json).collect();
+        let nearest = hit_vals.first().cloned().unwrap_or(Value::Null);
+        ray_out.push(json!({
+            "index": i,
+            "origin": origins[i].map(r6),
+            "direction": dirs[i].map(r6),
+            "hit_count": hit_vals.len(),
+            "nearest": nearest,
+            "hits": hit_vals,
+        }));
+    }
+
+    Ok(json!({
+        "ok": true,
+        "kind": "raycast",
+        "body_count": selected.len(),
+        "rays": ray_out,
+    }))
+}
+
+fn section_area(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
+    let origin = req
+        .origin
+        .ok_or("section_area: give `origin` [x, y, z] on the cutting plane")?;
+    let raw_normal = req
+        .normal
+        .ok_or("section_area: give `normal` [nx, ny, nz] for the cutting plane")?;
+    let normal = unit(raw_normal).ok_or("section_area: `normal` vector is zero")?;
+    let selected = select_bodies(rg, req.bodies.as_deref(), req.part.as_deref())?;
+
+    if let Some(sw) = &req.sweep {
+        if sw.steps < 1 || sw.steps > 500 {
+            return Err("section_area: sweep.steps must be between 1 and 500".into());
+        }
+        let mut stations = Vec::with_capacity(sw.steps as usize);
+        let mut min_a = f64::INFINITY;
+        let mut max_a = 0.0f64;
+        let mut sum_a = 0.0f64;
+        for k in 0..sw.steps {
+            let frac = if sw.steps == 1 {
+                0.0
+            } else {
+                k as f64 / (sw.steps - 1) as f64
+            };
+            let pos = [
+                origin[0] + (sw.end_origin[0] - origin[0]) * frac,
+                origin[1] + (sw.end_origin[1] - origin[1]) * frac,
+                origin[2] + (sw.end_origin[2] - origin[2]) * frac,
+            ];
+            let dist = len(sub(pos, origin));
+            let mut total = 0.0;
+            let mut per_body = Vec::with_capacity(selected.len());
+            for b in &selected {
+                let a = b
+                    .shape
+                    .section_area(pos, normal)
+                    .map_err(|e| e.to_string())?;
+                total += a;
+                per_body.push(json!({ "id": b.id, "name": b.name, "area_mm2": r6(a) }));
+            }
+            min_a = min_a.min(total);
+            max_a = max_a.max(total);
+            sum_a += total;
+            stations.push(json!({
+                "step": k,
+                "fraction": r6(frac),
+                "distance_mm": r6(dist),
+                "origin": pos.map(r6),
+                "total_area_mm2": r6(total),
+                "bodies": per_body,
+            }));
+        }
+        let mean_a = sum_a / sw.steps as f64;
+        return Ok(json!({
+            "ok": true,
+            "kind": "section_area",
+            "origin": origin.map(r6),
+            "end_origin": sw.end_origin.map(r6),
+            "normal": normal.map(r6),
+            "steps": sw.steps,
+            "summary": {
+                "min_area_mm2": r6(if min_a.is_finite() { min_a } else { 0.0 }),
+                "max_area_mm2": r6(max_a),
+                "mean_area_mm2": r6(mean_a),
+            },
+            "stations": stations,
+        }));
+    }
+
+    let mut total = 0.0;
+    let mut per_body = Vec::with_capacity(selected.len());
+    for b in &selected {
+        let a = b
+            .shape
+            .section_area(origin, normal)
+            .map_err(|e| e.to_string())?;
+        total += a;
+        per_body.push(json!({ "id": b.id, "name": b.name, "area_mm2": r6(a) }));
+    }
+    Ok(json!({
+        "ok": true,
+        "kind": "section_area",
+        "origin": origin.map(r6),
+        "normal": normal.map(r6),
+        "total_area_mm2": r6(total),
+        "bodies": per_body,
+    }))
+}
+
+fn boundary_normals(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
+    let points = req
+        .points
+        .as_deref()
+        .filter(|p| !p.is_empty())
+        .ok_or("boundary_normals: give at least one point in `points` ([[x, y, z], ...])")?;
+    if points.len() > 10_000 {
+        return Err("boundary_normals: at most 10,000 points per request".into());
+    }
+    let tol = req.tolerance_mm.unwrap_or(1e-3);
+    if !(tol > 0.0) || !tol.is_finite() {
+        return Err("boundary_normals: tolerance_mm must be finite and > 0".into());
+    }
+    let selected = select_bodies(rg, req.bodies.as_deref(), req.part.as_deref())?;
+
+    // cos(0.5 deg) for deduplicating smooth normals across bodies/seams.
+    const SMOOTH_COS: f64 = 0.9999619230641713;
+    let mut min_dists = vec![f64::INFINITY; points.len()];
+    let mut all_normals: Vec<Vec<V>> = vec![Vec::new(); points.len()];
+    let mut all_faces: Vec<Vec<String>> = vec![Vec::new(); points.len()];
+    let mut all_bodies: Vec<Vec<String>> = vec![Vec::new(); points.len()];
+
+    for b in &selected {
+        let res = b
+            .shape
+            .boundary_normals(points, tol)
+            .map_err(|e| e.to_string())?;
+        for (i, r) in res.into_iter().enumerate() {
+            if r.distance_mm < min_dists[i] {
+                min_dists[i] = r.distance_mm;
+            }
+            if r.on_boundary {
+                if !all_bodies[i].contains(&b.id) {
+                    all_bodies[i].push(b.id.clone());
+                }
+                for fi in r.face_indices {
+                    all_faces[i].push(face_ref(b, fi));
+                }
+                for n in r.normals {
+                    let dup = all_normals[i].iter().any(|prev| dot(*prev, n) >= SMOOTH_COS);
+                    if !dup {
+                        all_normals[i].push(n);
+                    }
+                }
+            }
+        }
+    }
+
+    let out: Vec<Value> = (0..points.len())
+        .map(|i| {
+            let on_boundary = !all_faces[i].is_empty();
+            let is_crease = all_normals[i].len() > 1;
+            json!({
+                "index": i,
+                "point": points[i].map(r6),
+                "on_boundary": on_boundary,
+                "is_crease": is_crease,
+                "distance_mm": if min_dists[i].is_finite() { json!(r6(min_dists[i])) } else { Value::Null },
+                "normals": all_normals[i].iter().map(|n| n.map(r6)).collect::<Vec<_>>(),
+                "faces": all_faces[i],
+                "bodies": all_bodies[i],
+            })
+        })
+        .collect();
+
+    Ok(json!({
+        "ok": true,
+        "kind": "boundary_normals",
+        "tolerance_mm": tol,
+        "points": out,
+    }))
+}
+
+fn exact_interference(rg: &Regen, req: &AnalysisRequest) -> R<Value> {
+    let pairs: Vec<(&Body, &Body)> = match (
+        req.body_a.as_deref().filter(|s| !s.is_empty()),
+        req.body_b.as_deref().filter(|s| !s.is_empty()),
+    ) {
+        (Some(ka), Some(kb)) => {
+            let a = *bodies(rg, Some(ka))?
+                .first()
+                .ok_or("exact_interference: body_a not found")?;
+            let b = *bodies(rg, Some(kb))?
+                .first()
+                .ok_or("exact_interference: body_b not found")?;
+            if a.id == b.id {
+                return Err("exact_interference: body_a and body_b are the same body".into());
+            }
+            vec![(a, b)]
+        }
+        (Some(k), None) | (None, Some(k)) => {
+            let a = *bodies(rg, Some(k))?
+                .first()
+                .ok_or("exact_interference: body not found")?;
+            rg.bodies
+                .iter()
+                .filter(|b| b.kind == BodyKind::Solid && b.id != a.id)
+                .map(|b| (a, b))
+                .collect()
+        }
+        (None, None) => {
+            let solids: Vec<&Body> = rg
+                .bodies
+                .iter()
+                .filter(|b| b.kind == BodyKind::Solid)
+                .collect();
+            let mut p = Vec::new();
+            for i in 0..solids.len() {
+                for j in (i + 1)..solids.len() {
+                    p.push((solids[i], solids[j]));
+                }
+            }
+            p
+        }
+    };
+
+    if pairs.is_empty() {
+        return Ok(json!({
+            "ok": true,
+            "kind": "exact_interference",
+            "summary": {
+                "pairs_checked": 0,
+                "overlapping": 0,
+                "touching": 0,
+                "separate": 0,
+                "total_overlap_volume_mm3": 0.0,
+                "min_clearance_gap_mm": Value::Null,
+            },
+            "pairs": [],
+            "note": "Need at least two solid bodies in the Component to check interference.",
+        }));
+    }
+
+    let mut overlapping = 0usize;
+    let mut touching = 0usize;
+    let mut separate = 0usize;
+    let mut total_vol = 0.0f64;
+    let mut min_gap = f64::INFINITY;
+    let mut out_pairs = Vec::with_capacity(pairs.len());
+
+    for (a, b) in pairs {
+        let r = a
+            .shape
+            .exact_interference(&b.shape)
+            .map_err(|e| e.to_string())?;
+        match r.status {
+            gc_occt::InterferenceStatus::Overlapping => overlapping += 1,
+            gc_occt::InterferenceStatus::Touching => touching += 1,
+            gc_occt::InterferenceStatus::Separate => separate += 1,
+        }
+        total_vol += r.overlap_volume_mm3;
+        min_gap = min_gap.min(r.clearance_gap_mm);
+        out_pairs.push(json!({
+            "body_a": { "id": a.id, "name": a.name },
+            "body_b": { "id": b.id, "name": b.name },
+            "status": r.status.as_str(),
+            "overlap_volume_mm3": r6(r.overlap_volume_mm3),
+            "clearance_gap_mm": r6(r.clearance_gap_mm),
+        }));
+    }
+
+    Ok(json!({
+        "ok": true,
+        "kind": "exact_interference",
+        "summary": {
+            "pairs_checked": out_pairs.len(),
+            "overlapping": overlapping,
+            "touching": touching,
+            "separate": separate,
+            "total_overlap_volume_mm3": r6(total_vol),
+            "min_clearance_gap_mm": if min_gap.is_finite() { json!(r6(min_gap)) } else { Value::Null },
+        },
+        "pairs": out_pairs,
     }))
 }

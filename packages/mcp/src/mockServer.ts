@@ -348,6 +348,64 @@ export function mockServer(): MockServer {
         if (body.kind === "face_uv") {
           return json(200, { face: body.face, surface: "plane", cage_ok: true, why_not: null, closed: [false, false], grid: body.grid ?? [4, 4], u_runs_along: [1, 0, 0], v_runs_along: [0, 1, 0], nodes: [], sides: [] });
         }
+        if (body.kind === "raycast") {
+          const rays = (body.rays as { origin: number[]; direction: number[] }[]) ?? [];
+          return json(200, {
+            ok: true,
+            kind: "raycast",
+            body_count: 1,
+            rays: rays.map((r, i) => ({
+              index: i,
+              origin: r.origin,
+              direction: r.direction,
+              hit_count: 1,
+              nearest: { body_id: "b1", body_name: "Part 1", face: "face:F1.start", t_mm: 5, point: [0, 0, 0], normal: [0, 0, -1], uv: [0, 0] },
+              hits: [{ body_id: "b1", body_name: "Part 1", face: "face:F1.start", t_mm: 5, point: [0, 0, 0], normal: [0, 0, -1], uv: [0, 0] }],
+            })),
+          });
+        }
+        if (body.kind === "section_area") {
+          const sweep = body.sweep as { end_origin: number[]; steps: number } | undefined;
+          if (sweep) {
+            return json(200, {
+              ok: true,
+              kind: "section_area",
+              origin: body.origin,
+              end_origin: sweep.end_origin,
+              normal: body.normal,
+              steps: sweep.steps,
+              summary: { min_area_mm2: 200, max_area_mm2: 200, mean_area_mm2: 200 },
+              stations: Array.from({ length: sweep.steps }, (_, step) => ({ step, fraction: sweep.steps > 1 ? step / (sweep.steps - 1) : 0, distance_mm: step * 10, origin: body.origin, total_area_mm2: 200, bodies: [{ id: "b1", name: "Part 1", area_mm2: 200 }] })),
+            });
+          }
+          return json(200, { ok: true, kind: "section_area", origin: body.origin, normal: body.normal, total_area_mm2: 200, bodies: [{ id: "b1", name: "Part 1", area_mm2: 200 }] });
+        }
+        if (body.kind === "boundary_normals") {
+          const pts = (body.points as number[][]) ?? [];
+          return json(200, {
+            ok: true,
+            kind: "boundary_normals",
+            tolerance_mm: body.tolerance_mm ?? 0.001,
+            points: pts.map((pt, i) => ({
+              index: i,
+              point: pt,
+              on_boundary: true,
+              is_crease: i > 0,
+              distance_mm: 0,
+              normals: i > 0 ? [[1, 0, 0], [0, 0, 1]] : [[0, 0, 1]],
+              faces: i > 0 ? ["face:F1.side.l1", "face:F1.end"] : ["face:F1.end"],
+              bodies: ["b1"],
+            })),
+          });
+        }
+        if (body.kind === "exact_interference") {
+          return json(200, {
+            ok: true,
+            kind: "exact_interference",
+            summary: { pairs_checked: 1, overlapping: 0, touching: 0, separate: 1, total_overlap_volume_mm3: 0, min_clearance_gap_mm: 2.5 },
+            pairs: [{ body_a: { id: "b1", name: "Part 1" }, body_b: { id: "b2", name: "Part 2" }, status: "separate", overlap_volume_mm3: 0, clearance_gap_mm: 2.5 }],
+          });
+        }
         return err(400, `unknown analysis \`${body.kind}\``);
       }
       if (sub === "/export" && method === "POST") return new Response(new TextEncoder().encode(`ISO-10303-21; ${body.format}`), { status: 200, headers: { "content-disposition": 'attachment; filename="part.step"' } });

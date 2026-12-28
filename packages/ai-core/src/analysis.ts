@@ -229,6 +229,87 @@ export function analysisTools(host: AnalysisHost): ToolDef[] {
       run: (a) => runAnalysis(host, a, "verify_geometry"),
     },
     {
+      name: "raycast_part",
+      description:
+        "Exact 3D B-Rep ray casting (single or batch): shoots each ray (origin, direction) against Component solid(s) and returns every hit at t >= 0 sorted by distance t_mm, with exact 3D hit point, persistent face ref (face:…), outward unit normal, and surface UV. Use for line-of-sight, clearance-along-axis, and probe inspection. Changes nothing.",
+      parameters: obj(
+        {
+          tab: TAB,
+          rays: {
+            type: "array",
+            minItems: 1,
+            description: "Rays to cast: each has origin [x, y, z] (mm) and non-zero direction [dx, dy, dz]",
+            items: obj(
+              {
+                origin: { ...XYZ, description: "Ray origin [x, y, z] in mm" } as JsonSchema,
+                direction: { ...XYZ, description: "Non-zero ray direction [dx, dy, dz] (normalized automatically)" } as JsonSchema,
+              },
+              ["origin", "direction"],
+            ),
+          },
+          bodies: { type: "array", items: str("Body id or name"), description: "Optional body ids or names to test; default every solid part" },
+          part: PART,
+        },
+        ["rays"],
+      ),
+      run: (a) => runAnalysis(host, a, "raycast"),
+    },
+    {
+      name: "section_area",
+      description:
+        "Exact planar cross-sectional area (mm²) of Component solid(s) cut by a plane (origin, normal), or a multi-station linear area sweep along an axis (sweep: { end_origin, steps }) for structural, fluid, or aerodynamic cross-section profiles. Changes nothing.",
+      parameters: obj(
+        {
+          tab: TAB,
+          origin: { ...XYZ, description: "Point [x, y, z] (mm) on the cutting plane (or start station when sweep is set)" } as JsonSchema,
+          normal: { ...XYZ, description: "Non-zero plane normal [nx, ny, nz]" } as JsonSchema,
+          sweep: obj(
+            {
+              end_origin: { ...XYZ, description: "End station origin [x, y, z] (mm)" } as JsonSchema,
+              steps: { type: "integer", minimum: 1, maximum: 500, description: "Number of evenly spaced stations from origin to end_origin" },
+            },
+            ["end_origin", "steps"],
+          ),
+          bodies: { type: "array", items: str("Body id or name"), description: "Optional body ids or names; default every solid part" },
+          part: PART,
+        },
+        ["origin", "normal"],
+      ),
+      run: (a) => runAnalysis(host, a, "section_area"),
+    },
+    {
+      name: "boundary_normals",
+      description:
+        "Exact outward unit surface normals and sharp-edge/crease detection at queried 3D points (mm). Reports on_boundary, is_crease (true when multiple distinct face normals meet at an edge or corner; smooth seams deduplicate to 1 normal), distance_mm, deduplicated outward normals, and persistent face refs (face:…). Changes nothing.",
+      parameters: obj(
+        {
+          tab: TAB,
+          points: {
+            type: "array",
+            minItems: 1,
+            description: "3D query points [[x, y, z], …] in mm",
+            items: XYZ,
+          },
+          tolerance_mm: { type: "number", exclusiveMinimum: 0, description: "Boundary proximity tolerance in mm (default 0.001)" },
+          bodies: { type: "array", items: str("Body id or name"), description: "Optional body ids or names; default every solid part" },
+          part: PART,
+        },
+        ["points"],
+      ),
+      run: (a) => runAnalysis(host, a, "boundary_normals"),
+    },
+    {
+      name: "exact_interference",
+      description:
+        "Exact B-Rep solid interference volume (mm³) and minimum clearance gap (mm) between Part Studio bodies: classifies each pair as separate, touching, or overlapping. Omit body_a and body_b to check all solid pairs in the Component. Changes nothing.",
+      parameters: obj({
+        tab: TAB,
+        body_a: str("First body id or name (from list_bodies); omit both to check all solid pairs"),
+        body_b: str("Second body id or name (from list_bodies); omit to check body_a against every other solid"),
+      }),
+      run: (a) => runAnalysis(host, a, "exact_interference"),
+    },
+    {
       name: "list_pmi",
       description: "The Component's 3D annotations (PMI: dimensions, GD&T frames, datums, surface finish, notes) with the server's check of each against the model: status, the model's measured value, the printed text, anchor and text position, and warnings (a datum a frame names but nothing defines, a nominal the model does not meet). Also the captured annotation views.",
       parameters: obj({ tab: TAB }),
@@ -423,4 +504,4 @@ function base64Bytes(b64: string): Uint8Array {
   return new Uint8Array(0);
 }
 
-export const ANALYSIS_TOOL_NAMES = ["inspect_geometry", "draft_analysis", "curvature_analysis", "thickness_analysis", "deviation_analysis", "edge_continuity", "verify_geometry", "list_pmi", "add_pmi", "edit_pmi", "delete_pmi", "auto_pmi", "capture_pmi_view", "export_step"] as const;
+export const ANALYSIS_TOOL_NAMES = ["inspect_geometry", "draft_analysis", "curvature_analysis", "thickness_analysis", "deviation_analysis", "edge_continuity", "verify_geometry", "raycast_part", "section_area", "boundary_normals", "exact_interference", "list_pmi", "add_pmi", "edit_pmi", "delete_pmi", "auto_pmi", "capture_pmi_view", "export_step"] as const;

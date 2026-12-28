@@ -454,6 +454,112 @@ function documentTools(rest: Rest): ToolDef[] {
         return { ok: true, seq: applied.seq, summary: applied.summary, rebuild: results };
       },
     },
+    {
+      name: "capture_kernel_repro",
+      description:
+        "Capture a self-contained, copy-pasteable minimal kernel bug-reproducer JSON bundle for a Component tab: inspects failing/erroring features (or a specified feature_id), collects ordered feature definitions up through the failure, tab & document variables, and optional body summaries, and emits error_features[], feature_history[], variables, and repro_summary so genuine geometry-kernel bugs can be reported cleanly. Changes nothing.",
+      parameters: obj(
+        {
+          document_id: DOC_ARGS.document_id,
+          branch: DOC_ARGS.branch,
+          tab: DOC_ARGS.tab,
+          feature_id: { type: "string", minLength: 1, description: "Optional feature id or name to focus on; default every erroring feature" },
+          include_bodies: { type: "boolean", description: "Include rebuilt body summaries (default true)" },
+          include_suppressed: { type: "boolean", description: "Include suppressed features in feature_history (default false)" },
+          notes: { type: "string", description: "Optional symptom or expected-behavior note embedded in the repro bundle" },
+        },
+        ["document_id"],
+      ),
+      async run(args) {
+        const info = await rest.document(String(args.document_id));
+        const branch = (args.branch as string | undefined) ?? info.default_branch ?? "main";
+        const head = await rest.head(info.id, branch);
+        const tabs = Object.values(head.doc.tabs).sort((a, b) => (a.order < b.order ? -1 : 1));
+        const want = args.tab as string | undefined;
+        const tabObj = want
+          ? tabs.find((t) => t.id === want || t.name.toLowerCase() === want.toLowerCase())
+          : tabs.find((t) => t.kind.type === "part_studio");
+        if (!tabObj || tabObj.kind.type !== "part_studio") {
+          return {
+            ok: false,
+            error: `No Component tab${want ? ` ${JSON.stringify(want)}` : ""}; tabs: ${tabs.map((t) => `${t.name} (${t.kind.type})`).join(", ") || "none"}.`,
+          };
+        }
+        const ps = partStudio(head.doc, tabObj.id)!;
+        const raw = await rest.regenerate(info.id, branch, tabObj.id);
+        const regen = toRegenView(raw);
+        const ordered = orderedFeatures(ps);
+        const focus = typeof args.feature_id === "string" && args.feature_id.trim() ? args.feature_id.trim() : null;
+        const includeSuppressed = args.include_suppressed === true;
+        const includeBodies = args.include_bodies !== false;
+
+        if (focus) {
+          const exists = ordered.some((f) => f.id === focus || f.name.toLowerCase() === focus.toLowerCase());
+          if (!exists) {
+            return {
+              ok: false,
+              error: `No feature ${JSON.stringify(focus)} in tab ${JSON.stringify(tabObj.name)}; features: ${ordered.map((f) => `${f.name} (${f.id})`).join(", ") || "none"}.`,
+            };
+          }
+        }
+
+        const annotated = ordered.map((f, idx) => {
+          const st = regen?.features[f.id];
+          const status = f.suppressed ? "suppressed" : st?.status ?? "unknown";
+          const message = statusMessage(f.name, st) ?? null;
+          return {
+            order_index: idx,
+            id: f.id,
+            name: f.name,
+            kind: f.kind,
+            suppressed: !!f.suppressed,
+            status,
+            ...(message ? { message } : {}),
+            params: f.params,
+          };
+        });
+
+        const errorFeatures = annotated.filter((f) =>
+          focus ? f.id === focus || f.name.toLowerCase() === focus.toLowerCase() : !f.suppressed && f.status === "error",
+        );
+
+        const cutoff =
+          errorFeatures.length > 0
+            ? Math.max(...errorFeatures.map((f) => f.order_index))
+            : annotated.length - 1;
+
+        const featureHistory = annotated
+          .filter((f) => f.order_index <= cutoff && (includeSuppressed || !f.suppressed || errorFeatures.some((e) => e.id === f.id)))
+          .map(({ order_index: _i, suppressed, ...restItem }) => (suppressed ? { ...restItem, suppressed } : restItem));
+
+        const summaryParts = errorFeatures.map((f) => `${f.id} (${f.name}, ${f.kind}): ${f.message ?? f.status}`);
+        const reproSummary =
+          errorFeatures.length > 0
+            ? `Document "${info.name}" / tab "${tabObj.name}" (branch ${branch}, seq ${head.seq}): ${errorFeatures.length} ${focus ? "focused" : "erroring"} feature(s) [${summaryParts.join("; ")}] across ${featureHistory.length}/${ordered.length} feature(s).`
+            : `Document "${info.name}" / tab "${tabObj.name}" (branch ${branch}, seq ${head.seq}): no erroring features detected across ${ordered.length} feature(s).`;
+
+        const bodies = includeBodies && regen ? summarizeBodies(withPartNames(regen.bodies, ps)) : undefined;
+        return {
+          ok: true,
+          format: "graphicad-kernel-repro/1",
+          document: {
+            id: info.id,
+            name: info.name,
+            branch,
+            seq: head.seq,
+            tab: { id: tabObj.id, name: tabObj.name },
+            units: head.doc.units ?? "mm",
+          },
+          repro_summary: reproSummary,
+          ...(typeof args.notes === "string" && args.notes.trim() ? { notes: args.notes.trim() } : {}),
+          error_features: errorFeatures,
+          feature_history: featureHistory,
+          variables: ps.variables,
+          document_variables: head.doc.variables ?? {},
+          ...(bodies ? { bodies } : {}),
+        };
+      },
+    },
   ];
 }
 

@@ -87,6 +87,10 @@ struct WarpOut;
 struct SolidCheckOut;
 struct HealthIssueOut;
 struct ShapeHealthOut;
+// exact B-Rep queries (queries.cpp)
+struct RayHitOut;
+struct BoundaryNormalOut;
+struct ExactInterferenceOut;
 
 using SharedShape = std::shared_ptr<TopoDS_Shape>;
 
@@ -276,5 +280,12 @@ SolidCheckOut deform_solid_check(const TopoDS_Shape &s, bool self_intersection);
 // ---- thin features (thin.cpp)
 SharedShape thin_wall_2d(const TopoDS_Shape &s, const Ax3 &plane, double side1, double side2);
 OpOut op_sweep_law(const TopoDS_Shape &profile, const TopoDS_Shape &path, bool frenet, double twist, double scale);
+// ---- exact B-Rep queries (queries.cpp)
+rust::Vec<RayHitOut> query_raycast(const TopoDS_Shape &s, rust::Slice<const P3> origins,
+                                   rust::Slice<const P3> dirs);
+double query_section_area(const TopoDS_Shape &s, const P3 &origin, const P3 &normal);
+rust::Vec<BoundaryNormalOut> query_boundary_normals(const TopoDS_Shape &s,
+                                                    rust::Slice<const P3> points, double tol);
+ExactInterferenceOut query_exact_interference(const TopoDS_Shape &a, const TopoDS_Shape &b);
 
 } // namespace gc_occt

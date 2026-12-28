@@ -248,7 +248,9 @@ const tokenize = (s: string): string[] =>
  */
 const CAD_CONCEPTS: readonly { triggers: readonly string[]; boost: readonly string[] }[] = [
   { triggers: ["vent", "cooling", "louver", "lance", "stamp", "punch", "dimple", "emboss"], boost: ["sheet_form", "emboss", "sheet_metal", "louver", "lance"] },
-  { triggers: ["collide", "collision", "clash", "crash", "intersect", "overlap", "clearance", "gap"], boost: ["check_interference", "get_relations", "interference", "ignore_interference"] },
+  { triggers: ["collide", "collision", "clash", "crash", "intersect", "overlap", "clearance", "gap"], boost: ["exact_interference", "check_interference", "get_relations", "interference", "ignore_interference"] },
+  { triggers: ["raycast", "ray", "line of sight", "probe", "hit", "section area", "cross section", "area profile", "boundary normal", "outward normal", "crease", "sharp edge"], boost: ["raycast_part", "section_area", "boundary_normals", "exact_interference"] },
+  { triggers: ["repro", "reproducer", "bug", "kernel", "failing", "diagnostic", "diagnose", "debug"], boost: ["capture_kernel_repro", "lint_feature_tree", "get_feature", "regenerate"] },
   { triggers: ["hollow", "cavity", "wall", "thin", "enclosure", "shell"], boost: ["add_shell", "thickness_analysis", "generate_enclosure"] },
   { triggers: ["gear", "ratio", "spin", "mesh", "rack", "pinion", "screw", "cam", "follower"], boost: ["add_relation", "add_cam_coupling", "set_cam_profile", "add_motion_link"] },
   { triggers: ["laser", "flatten", "unfold", "nest", "sheet", "bend", "brake", "flange", "hem", "jog", "cutlist"], boost: ["flat_pattern", "nest_sheets", "cut_preflight", "cut_list", "add_flange", "add_contour_flange", "add_sketched_bend", "add_hem", "add_jog", "add_sheet_metal", "add_unfold", "add_fold"] },
@@ -301,10 +303,10 @@ const DOMAIN_MATCH: Record<string, RegExp> = {
   fea: /fea|print_orientation/,
   sim: SIM_TOOL_SET,
   parametric: /parametric|gen_study|gen_candidate|shape_study|shape_candidate|try_variables|design_table|configuration/,
-  surface: /surface|loft|sweep|thicken|knit|trim|fill|dome|deform|inspect_face_uv|curvature_analysis|unstitch|untrim|reverse_normal|wrap|helix|pipe|composite_curve|sketch3d|add_plane/,
+  surface: /surface|loft|sweep|thicken|knit|trim|fill|dome|deform|inspect_face_uv|curvature_analysis|raycast_part|section_area|boundary_normals|unstitch|untrim|reverse_normal|wrap|helix|pipe|composite_curve|sketch3d|add_plane/,
   direct: /delete_face|move_face|offset_face|replace_face|remove_parts|press_pull|add_offset$|add_draft|draft_analysis|add_shell|add_thicken/,
   electronics: /board|enclosure|aperture|panel_dxf/,
-  tree: /feature|dependencies|lint|folder|variable|batch|undo|redo|inspect_geometry|verify_geometry|sketch/,
+  tree: /feature|dependencies|lint|folder|variable|batch|undo|redo|inspect_geometry|verify_geometry|sketch|capture_kernel_repro/,
   version: /branch|version|history|compare|merge|review/,
 };
 

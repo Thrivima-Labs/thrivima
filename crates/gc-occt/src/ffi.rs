@@ -973,6 +973,55 @@ pub(crate) mod bridge {
             scale: f64,
         ) -> Result<OpOut>;
     }
+
+    // ---- exact B-Rep queries (queries.cpp, src/queries.rs)
+    #[derive(Debug, Clone, Copy)]
+    struct RayHitOut {
+        ray_index: u32,
+        point: P3,
+        t: f64,
+        face_index: u32,
+        normal: P3,
+        u: f64,
+        v: f64,
+    }
+
+    #[derive(Debug, Clone)]
+    struct BoundaryNormalOut {
+        on_boundary: bool,
+        is_crease: bool,
+        distance_mm: f64,
+        normals: Vec<P3>,
+        face_indices: Vec<u32>,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    struct ExactInterferenceOut {
+        /// 0 = separate, 1 = touching, 2 = overlapping.
+        status: u8,
+        overlap_volume_mm3: f64,
+        clearance_gap_mm: f64,
+    }
+
+    unsafe extern "C++" {
+        include!("gc-occt/cpp/gc_occt.h");
+
+        fn query_raycast(
+            s: &TopoDS_Shape,
+            origins: &[P3],
+            dirs: &[P3],
+        ) -> Result<Vec<RayHitOut>>;
+        fn query_section_area(s: &TopoDS_Shape, origin: &P3, normal: &P3) -> Result<f64>;
+        fn query_boundary_normals(
+            s: &TopoDS_Shape,
+            points: &[P3],
+            tol: f64,
+        ) -> Result<Vec<BoundaryNormalOut>>;
+        fn query_exact_interference(
+            a: &TopoDS_Shape,
+            b: &TopoDS_Shape,
+        ) -> Result<ExactInterferenceOut>;
+    }
 }
 
 pub(crate) use bridge::*;

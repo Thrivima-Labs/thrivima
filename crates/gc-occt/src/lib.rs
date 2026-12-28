@@ -49,6 +49,7 @@ pub mod pmi;
 // Thin extrude, revolve and sweep walls; twisted and scaled sweeps.
 pub mod thin;
 pub mod threads; // R8-B: modeled threads
+pub mod queries; // exact B-Rep queries
 
 pub use check::{CheckIssue, ShapeHealth};
 pub use curves::Curve3;
@@ -64,6 +65,7 @@ pub use ops::{
     LoftContinuity, LoftOptions, OpResult, Origin, Relation, SweepMode,
 };
 pub use primitives::{Profile, Segment, Vec2};
+pub use queries::{BoundaryNormalResult, ExactInterference, InterferenceStatus, RayHit};
 pub use shape::{BBox, Frame, Shape, ShapeIdentity, ShapeType, TopoKind, Vec3};
 pub use sheet::{FlatCurve, FlatEdge, UnfoldBend, UnfoldFace, Unfolded};
 pub use topology::{Axis, CircleInfo, CurveType, EdgeDescriptor, FaceDescriptor, SurfaceType};
