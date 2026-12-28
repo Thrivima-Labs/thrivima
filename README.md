@@ -116,7 +116,7 @@ A terminal is a window where you type commands.
 Copy this line, paste it into the terminal and press **Enter**. It prepares Thrivima's 3D engine and takes about 20 minutes:
 
 ```sh
-docker build -f deploy/docker/occt.Dockerfile -t graphicad-occt:7.9.3 deploy/docker
+docker build -f deploy/docker/occt.Dockerfile -t graphicad-occt:7.9.3-p1 deploy/docker
 ```
 
 ### Step 5: Start Thrivima

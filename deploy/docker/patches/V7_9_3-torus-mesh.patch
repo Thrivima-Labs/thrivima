@@ -1,0 +1,51 @@
+# BRepMesh: size a torus face's U grid from its real distance to the axis.
+# A narrow patch at the axis of a spindle torus (an Onshape -> HOOPS Exchange
+# STEP export: radii 323 m, patch 0.03 mm) got ~16 million U steps and the
+# mesher never finished. Faces whose V range includes the outer equator mesh
+# as before. Applies to OCCT 7.9.3 (src/BRepMesh); 8.0.2 has the same code.
+--- a/src/BRepMesh/BRepMesh_TorusRangeSplitter.hxx
++++ b/src/BRepMesh/BRepMesh_TorusRangeSplitter.hxx
+@@ -16,6 +16,10 @@
+ #ifndef _BRepMesh_TorusRangeSplitter_HeaderFile
+ #define _BRepMesh_TorusRangeSplitter_HeaderFile
+ 
++// Thrivima patch (V7_9_3-torus-mesh.patch): the U grid follows the face's real distance to the
++// axis. Code built against this OCCT can drop its own guard against runaway torus faces.
++#define BREPMESH_TORUS_U_FROM_AXIS_DISTANCE 1
++
+ #include <BRepMesh_UVParamRangeSplitter.hxx>
+ #include <IMeshTools_Parameters.hxx>
+ 
+--- a/src/BRepMesh/BRepMesh_TorusRangeSplitter.cxx
++++ b/src/BRepMesh/BRepMesh_TorusRangeSplitter.cxx
+@@ -43,8 +43,20 @@
+   const Standard_Integer nbV = Max((Standard_Integer)(aDiffV / Dv), 2);
+   Dv                         = aDiffV / (nbV + 1);
+ 
++  // The U circles of this face are no larger than the largest |R + r*cos(v)| over its V range,
++  // which may be far below R + r: a narrow patch near the axis of a spindle torus (R < r, both
++  // 323 m, the patch 0.03 mm from the axis) otherwise got ~16 million U steps and never finished.
++  // A face whose V range includes v = 0 (the outer equator) keeps R + r and R, as before.
++  Standard_Real aCosMin = Min(Cos(aRangeV.first), Cos(aRangeV.second));
++  Standard_Real aCosMax = Max(Cos(aRangeV.first), Cos(aRangeV.second));
++  if (2. * M_PI * Ceiling(aRangeV.first / (2. * M_PI)) <= aRangeV.second)
++    aCosMax = 1.;
++  if (2. * M_PI * Ceiling((aRangeV.first - M_PI) / (2. * M_PI)) + M_PI <= aRangeV.second)
++    aCosMin = -1.;
++  const Standard_Real aRho = Max(Abs(R + r * aCosMin), Abs(R + r * aCosMax));
++
+   Standard_Real       Du;
+-  const Standard_Real ru = R + r;
++  const Standard_Real ru = Min(R + r, aRho);
+   if (ru > 1.e-16)
+   {
+     Du = GCPnts_TangentialDeflection::ArcAngularStep(ru,
+@@ -66,7 +78,7 @@
+   }
+ 
+   Standard_Integer nbU = Max((Standard_Integer)(aDiffU / Du), 2);
+-  nbU                  = Max(nbU, (Standard_Integer)(nbV * aDiffU * R / (aDiffV * r) / 5.));
++  nbU                  = Max(nbU, (Standard_Integer)(nbV * aDiffU * Min(R, aRho) / (aDiffV * r) / 5.));
+   Du                   = aDiffU / (nbU + 1);
+ 
+   const Handle(NCollection_IncAllocator) aTmpAlloc =

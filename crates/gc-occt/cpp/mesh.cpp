@@ -27,6 +27,7 @@
 #include <BRepLProp_SLProps.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepMesh_TorusRangeSplitter.hxx>
 #include <IMeshTools_Parameters.hxx>
 #include <BRepTools.hxx>
 #include <Geom_Curve.hxx>
@@ -470,12 +471,17 @@ struct Refiner {
 
 } // namespace
 
-// A face cut from an analytic surface far larger than itself: a 0.03 mm patch
-// of a torus whose radii are 322 864 mm (an Onshape → HOOPS Exchange STEP
-// export). BRepMesh sizes a torus's grid from the surface, not the patch, and
-// spent 15+ minutes on that one face. Such a face is a speck: it is left out
-// of the mesh (its edges are still meshed with its neighbours, and the exact
-// face stays in the B-rep for measuring, mating and export).
+// A narrow patch at the axis of a spindle torus (an Onshape → HOOPS Exchange
+// STEP export: radii 322 864 mm, patch 0.03 mm) made BRepMesh size its grid
+// from the major radius and never finish. Production's OCCT carries the fix
+// (deploy/docker/patches/V7_9_3-torus-mesh.patch, which defines the macro
+// below). Built against an OCCT without it (CI's 7.6, a developer's or a
+// self-hoster's stock build), such specks are left out of the display mesh
+// instead: their edges still mesh with their neighbours, and the exact face
+// stays in the B-rep for measuring, mating and export.
+#ifdef BREPMESH_TORUS_U_FROM_AXIS_DISTANCE
+static const TopoDS_Shape &meshable(const TopoDS_Shape &s) { return s; }
+#else
 static bool runaway_face(const TopoDS_Face &f) {
   try {
     BRepAdaptor_Surface a(f, Standard_False);
@@ -516,6 +522,7 @@ static TopoDS_Shape meshable(const TopoDS_Shape &s) {
     if (!runaway_face(TopoDS::Face(ex.Current()))) bb.Add(c, ex.Current());
   return c;
 }
+#endif
 
 static MeshOut mesh_impl(const TopoDS_Shape &s, const MeshParams &mp) {
   require(s, "shape");

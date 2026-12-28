@@ -1,6 +1,7 @@
 # OCCT 7.9.3 (Open CASCADE Technology), built from source: Debian packages only 7.6.
 # The server image (Dockerfile) copies /opt/occt from this one, so OCCT is compiled once, not on every build.
-# Build: docker build -f deploy/docker/occt.Dockerfile -t graphicad-occt:7.9.3 deploy/docker
+# Build: docker build -f deploy/docker/occt.Dockerfile -t graphicad-occt:7.9.3-p1 deploy/docker
+# (-p1: patches/V7_9_3-torus-mesh.patch applied)
 #
 # Licence: LGPL 2.1 with the OCCT exception (LICENSE_LGPL_21.txt and OCCT_LGPL_EXCEPTION.txt, kept in
 # /opt/occt/share/licenses). The server links these shared libraries dynamically, never statically (ADR 0005).
@@ -15,6 +16,10 @@ WORKDIR /build
 RUN curl -fsSL -o occt.tar.gz "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/${OCCT_TAG}.tar.gz" \
  && echo "${OCCT_SHA256}  occt.tar.gz" | sha256sum -c - \
  && mkdir src && tar -xzf occt.tar.gz -C src --strip-components=1 && rm occt.tar.gz
+# Our fixes to OCCT itself (LGPL: the patches are the changed source), tagged -pN on the image.
+COPY patches/ /build/patches/
+RUN for p in /build/patches/${OCCT_TAG}-*.patch; do \
+      [ -e "$p" ] || continue; echo "applying $p"; patch -d src -p1 --forward < "$p" || exit 1; done
 # Modelling, data exchange (STEP, IGES, XDE) and the application framework. Visualization is on only because
 # TKXCAF links TKService and TKV3d; no Draw test harness, no optional third-party libraries.
 RUN cmake -G Ninja -S src -B out -DCMAKE_BUILD_TYPE=Release -DINSTALL_DIR=/opt/occt -DBUILD_LIBRARY_TYPE=Shared \

@@ -6,7 +6,7 @@ Thrivima runs locally in Docker (or directly from source, or inside the [Thrivim
 
 ```sh
 # once: OCCT 7.9.3, the geometry kernel, built from source (about 20 minutes)
-docker build -f deploy/docker/occt.Dockerfile -t graphicad-occt:7.9.3 deploy/docker
+docker build -f deploy/docker/occt.Dockerfile -t graphicad-occt:7.9.3-p1 deploy/docker
 docker compose -f deploy/docker/docker-compose.yml up -d
 # open http://localhost:8080 — the first account registered becomes the owner
 ```

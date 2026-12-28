@@ -1,9 +1,9 @@
 # GraphiCAD server image: Rust server + OCCT geometry + web app, one container.
 # Build OCCT once, then the image:
-#   docker build -f deploy/docker/occt.Dockerfile -t graphicad-occt:7.9.3 deploy/docker
+#   docker build -f deploy/docker/occt.Dockerfile -t graphicad-occt:7.9.3-p1 deploy/docker
 #   docker build -f deploy/docker/Dockerfile -t graphicad:latest .
 # (OCCT_IMAGE names another copy of that image, e.g. one pushed to a registry.)
-ARG OCCT_IMAGE=graphicad-occt:7.9.3
+ARG OCCT_IMAGE=graphicad-occt:7.9.3-p1
 FROM ${OCCT_IMAGE} AS occt
 
 # ---------- web + wasm ----------

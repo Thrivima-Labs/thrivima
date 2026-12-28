@@ -182,30 +182,49 @@ fn aspect_of_known_triangles() {
     );
 }
 
-/// A speck cut from an analytic surface far larger than itself (an
-/// exporter's 0.03 mm patch of a 323 m torus) kept BRepMesh busy for 15+
-/// minutes on one face. Such a speck is left out of the display mesh (here a
-/// 0.1 mm patch of a 5 m sphere); the rest of the part still meshes.
+/// A narrow patch of a spindle torus (minor radius a hair over the major)
+/// right at its axis, as an exporter wrote one into a stepper motor STEP
+/// (radii 323 m, patch 0.03 mm). Stock BRepMesh sizes the grid around the
+/// axis from the major radius, not the patch's real distance to the axis,
+/// and never finishes. Production's OCCT is patched
+/// (deploy/docker/patches/V7_9_3-torus-mesh.patch) and meshes the patch;
+/// against a stock OCCT, mesh.cpp leaves such specks out. Either way the
+/// mesher returns at once.
 #[test]
-fn a_speck_of_a_huge_surface_does_not_stall_the_mesher() {
-    let r = 5000.0;
-    let ball = Shape::sphere([0.0, 0.0, 0.0], r).unwrap();
-    let corner = Shape::cuboid([r - 0.05, -0.05, -0.05], [0.1, 0.1, 0.1]).unwrap();
-    let speck = ball.common(&[corner]).unwrap().shape;
-    let t0 = std::time::Instant::now();
-    let m = speck.mesh(0.03, 0.25).unwrap();
-    assert!(t0.elapsed().as_secs() < 20, "meshing took {:?}", t0.elapsed());
-    let faces = speck.faces().unwrap();
-    let mut sphere_tris = 0;
-    let mut plane_tris = 0;
-    for (fi, _, count) in &m.face_ranges {
-        let f = faces.iter().find(|f| f.index == *fi).unwrap();
-        match f.surface {
-            gc_occt::SurfaceType::Sphere => sphere_tris += count / 3,
-            gc_occt::SurfaceType::Plane => plane_tris += count / 3,
-            _ => {}
-        }
-    }
-    assert_eq!(sphere_tris, 0, "the speck of the sphere is left out");
-    assert!(plane_tris >= 8, "the flat sides still mesh: {plane_tris}");
+fn a_patch_at_a_spindle_torus_axis_meshes_quickly() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    // On its own thread (shapes stay there): a regression fails the test
+    // instead of hanging CI.
+    std::thread::spawn(move || {
+        let tor = Shape::torus(1000.0, 1000.02, None).unwrap();
+        let slab = Shape::cuboid([-0.03, -0.03, -0.002], [0.06, 0.06, 0.004]).unwrap();
+        let patch = tor.common(&[slab]).unwrap().shape;
+        let faces = patch.faces().unwrap();
+        let tori = faces
+            .iter()
+            .filter(|f| f.surface == SurfaceType::Torus)
+            .count();
+        let t0 = std::time::Instant::now();
+        let m = patch.mesh(0.03, 0.25).unwrap();
+        let took = t0.elapsed();
+        let tris = |kind: SurfaceType| -> u32 {
+            m.face_ranges
+                .iter()
+                .filter(|(fi, _, _)| faces.iter().any(|f| f.index == *fi && f.surface == kind))
+                .map(|(_, _, n)| n / 3)
+                .sum()
+        };
+        let _ = tx.send((
+            tori,
+            took,
+            tris(SurfaceType::Torus),
+            tris(SurfaceType::Plane),
+        ));
+    });
+    let (tori, took, torus_tris, plane_tris) = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("meshing the spindle patch did not finish in 20 s");
+    eprintln!("spindle patch: {took:?}, {torus_tris} torus triangles, {plane_tris} flat");
+    assert!(tori > 0, "the patch has a torus face");
+    assert!(plane_tris > 0, "the flat sides mesh");
 }
