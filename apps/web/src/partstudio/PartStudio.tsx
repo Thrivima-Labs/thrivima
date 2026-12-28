@@ -48,7 +48,7 @@ import { orderedFeatures, type CameraState, type Collaborator, type Document, ty
 import { local } from "../kernel/local";
 import { openHelp } from "../learn/help";
 import {
-  Button, formatMass, friendlyError, IconButton, isAbortError, lastToast, Menu, openContextMenuAt, Panel, plural, ProgressBar, relativeTime, ResizableDock, runCommand, Segmented, Select, StudioLayout, useMediaQuery, usePhone, useSimpleView, toast, useCommands, useDock, useDockPanel, usePersistentState,
+  Button, formatMass, friendlyError, IconButton, isAbortError, lastToast, Menu, openContextMenuAt, Panel, plural, ProgressBar, relativeTime, ResizableDock, runCommand, Segmented, Select, StudioLayout, useMediaQuery, usePhone, useSimpleView, toast, useCommands, useDock, useDockPanel, useDockStore, usePersistentState,
   type Command, type LengthUnit, type MenuItem, type ResizableDockHandle,
 } from "../ui";
 import { Configuration, Part } from "../ui/icons/cad/core";
@@ -3413,8 +3413,13 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
       else if (ref.startsWith("plane:")) planes.push(ref);
     }
     return { faces, edges, bodies: bodiesSel, planes };
-  }, [selection]);
-  const dockStoreForCustom = useDock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionKey]);
+  // Use the stable DockStore reference (never useDock() here, which subscribes to dock version and would loop with useDockPanel).
+  const dockStoreForCustom = useDockStore();
+  const openCustomToolsPanel = useCallback(() => {
+    dockStoreForCustom?.open("custom-tools");
+  }, [dockStoreForCustom]);
   const pinnedCustomRibbonTools = useMemo(
     () =>
       customToolsState.pinnedTools.map((entry) => ({
@@ -3424,7 +3429,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
         description: entry.description,
         onRun: () => {
           setActiveCustomToolId(entry.id);
-          dockStoreForCustom.open("custom-tools");
+          dockStoreForCustom?.open("custom-tools");
         },
       })),
     [customToolsState.pinnedTools, dockStoreForCustom],
@@ -3478,7 +3483,8 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
         />
       ),
     },
-    [doc, customToolSelection, readOnly, activeCustomToolId, customToolsState.pinnedTools.length, runCustomToolFromPanel, tabId],
+    // Only primitive / stable deps — never unstable function refs (useDockPanel reads latest.current on render).
+    [selectionKey, readOnly, activeCustomToolId, customToolsState.pinnedTools.length, tabId, JSON.stringify(ps.collections?.[CUSTOM_TOOLS_COLLECTION] ?? {})],
   );
 
   // ------------------------------------------------------------- floating dialog insets
@@ -3784,7 +3790,7 @@ export function PartStudio({ session, tabId, regen, theme, navPreset, onOpenTab,
       full={stripFull}
       hint={stripHint}
       customTools={pinnedCustomRibbonTools}
-      onOpenCustomTools={() => dockStoreForCustom.open("custom-tools")}
+      onOpenCustomTools={openCustomToolsPanel}
     />
   );
 

@@ -4,7 +4,123 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="dark light" />
-    <title>Thrivima</title>
+    <title>Thrivima — Browser-Native Parametric CAD, Text-to-CAD AI &amp; Robotics Simulation</title>
+    <meta
+      name="description"
+      content="Thrivima is an open-core, browser-native and desktop parametric B-Rep CAD platform for product development, text-to-CAD AI via MCP, multi-physics FEA/CFD, CAM, electronics enclosures, and MuJoCo/OpenUSD robotics simulation."
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Thrivima LLMs.txt for AI Agents" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Thrivima" />
+    <meta property="og:title" content="Thrivima — Browser-Native Parametric CAD, Text-to-CAD AI &amp; Robotics Simulation" />
+    <meta
+      property="og:description"
+      content="Open-core, browser-native and desktop parametric B-Rep CAD for product development, text-to-CAD AI via MCP, multi-physics FEA/CFD, CAM, KiCad PCB enclosures, and MuJoCo/OpenUSD robotics simulation."
+    />
+    <meta property="og:url" content="https://thrivima.com/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Thrivima — Browser-Native Parametric CAD, Text-to-CAD AI &amp; Robotics Simulation" />
+    <meta
+      name="twitter:description"
+      content="Parametric B-Rep CAD in the browser and on desktop with Text-to-CAD MCP tools, multi-physics FEA/CFD, CAM, electronics enclosures, and MuJoCo/OpenUSD robotics simulation."
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://thrivima.com/#software",
+            "name": "Thrivima",
+            "applicationCategory": "DesignApplication",
+            "applicationSubCategory": "Parametric CAD, Engineering Simulation & Robotics Software",
+            "operatingSystem": "Web, Windows, macOS, Linux",
+            "url": "https://thrivima.com/",
+            "downloadUrl": "https://thrivima.com/download",
+            "softwareHelp": "https://thrivima.com/docs",
+            "license": "https://www.apache.org/licenses/LICENSE-2.0",
+            "description": "Thrivima is an open-core, browser-native and desktop parametric B-Rep CAD platform unifying product development, text-to-CAD AI automation over the Model Context Protocol (MCP), multi-physics FEA and CFD analysis, CNC CAM and DFM checks, KiCad PCB enclosure generation, and MuJoCo/OpenUSD robotics simulation.",
+            "publisher": { "@id": "https://thrivima.com/#organization" },
+            "featureList": [
+              "Exact Open CASCADE B-Rep parametric solid, surface, sheet-metal, and frame modeling",
+              "Text-to-CAD AI agent automation via hosted and local Model Context Protocol (MCP) server",
+              "Multi-physics engineering analysis: linear and nonlinear static FEA, steady-state thermal, modal vibration, buckling, S-N fatigue, 3D Lattice-Boltzmann enclosure airflow CFD, 1D beam analysis, and Monte Carlo tolerance stack-up",
+              "Manufacturing toolset: ISO/ASME engineering drawings with GD&T, bills of materials (BOM), cut lists, DFM checks, CNC CAM toolpaths and G-code, and instant cost estimation",
+              "Direct KiCad PCB import and automated electronics enclosure generation with clearance checks",
+              "Browser-native MuJoCo robotics simulation with URDF, MJCF, OpenUSD, NVIDIA SimReady assets, teleoperation, and RL bundle export",
+              "Native 3D-printing features including snap fits, print-in-place hinges, bed splits with alignment pins, and timing pulleys",
+              "Selection-aware Custom Tools (GraphiScript) and OpenSCAD integration",
+              "Git-style branches, visual diffs, merges, design reviews, and real-time multi-user collaboration",
+              "Open standards interoperability with STEP, IGES, GLB, 3MF, STL, OBJ, DXF, and DWG workflows"
+            ]
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://thrivima.com/#organization",
+            "name": "Thrivima",
+            "url": "https://thrivima.com",
+            "sameAs": [
+              "https://github.com/Thrivima-Labs/thrivima"
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://thrivima.com/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is Thrivima used for?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Thrivima is an open-core parametric B-Rep CAD platform used for end-to-end hardware product development, mechanical engineering, robotics design and physics simulation, electronics enclosures, 3D-printed prototypes, CNC manufacturing preparation, and AI-assisted text-to-CAD workflows in the browser, on desktop, or self-hosted."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does Text-to-CAD work in Thrivima?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Thrivima exposes its parametric modeling kernel over the Model Context Protocol (MCP) via both a hosted HTTP endpoint (/api/mcp) and a local stdio server (@graphicad/mcp). AI assistants such as Claude, Gemini, ChatGPT, and Cursor construct real, editable sketch and B-Rep features—validated on the Open CASCADE kernel with inspect_geometry, persistent design requirements, and pre-edit impact analysis—rather than uneditable meshes."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I simulate robots in MuJoCo and export URDF, MJCF, and OpenUSD?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Thrivima's Simulation tab compiles CAD assemblies, masses, inertia tensors, and mated joints directly into MuJoCo physics inside the browser, letting engineers inspect joint torques, send peak loads to FEA, tune CAD variables, pair teleoperation devices, import SimReady assets, and export URDF, MJCF, OpenUSD, and RL training bundles."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What engineering analysis and manufacturing tools are included?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Thrivima includes linear and nonlinear static FEA, steady-state thermal analysis, modal vibration, buckling, S-N fatigue, 3D Lattice-Boltzmann enclosure airflow CFD, 1D beam solvers, Monte Carlo tolerance stack-up, ISO/ASME dimensioned drawings with GD&T, bills of materials (BOM), sheet-metal flat patterns, DFM checks, CNC CAM toolpaths with G-code post-processing, and manufacturing cost estimates."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does Thrivima interoperate with existing CAD ecosystems?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Thrivima is designed around open engineering exchange formats so teams can work smoothly alongside existing Fusion, Inventor, SolidWorks, Onshape, FreeCAD, and KiCad workflows. It imports and exports exact STEP and IGES B-Rep models, DXF/DWG sketches, GLB, 3MF, STL, and OBJ meshes, KiCad PCBs, and supports direct face edits and feature recognition on imported parts."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can engineers build custom tools and automate CAD via MCP?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Engineers can author selection-aware Custom Tools using GraphiScript, embed parametric OpenSCAD features directly into exact B-Rep part studios, customize workspace layouts and keybindings, and automate multi-step design, verification, drawing, and export pipelines through the MCP server and Python SDK."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <!-- check-ui-allow raw-hex: a favicon cannot read CSS variables; the Thrivima mark's colours (tokens.css --brand-*) -->
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4.0 -4.0 181.2 208.0' %3E%3Cdefs%3E%3ClinearGradient id='t' gradientUnits='userSpaceOnUse' x1='0.0' y1='50.0' x2='144.3' y2='33.3'%3E%3Cstop offset='0' stop-color='%231f6fe6'/%3E%3Cstop offset='1' stop-color='%2313dcf5'/%3E%3C/linearGradient%3E%3ClinearGradient id='l' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23081d5e'/%3E%3Cstop offset='1' stop-color='%230b2f88'/%3E%3C/linearGradient%3E%3ClinearGradient id='r' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%231252cf'/%3E%3Cstop offset='1' stop-color='%231f78f0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0.00 50.00 L0.00 83.33 L57.74 116.67 L57.74 183.33 L86.60 200.00 L86.60 100.00 Z' fill='url%28%23l%29'/%3E%3Cpath d='M86.60 100.00 L86.60 200.00 L115.47 183.33 L115.47 116.67 L173.21 83.33 L173.21 50.00 Z' fill='url%28%23r%29'/%3E%3Cpath d='M86.60 100.00 L173.21 50.00 L144.34 33.33 L70.73 75.83 L41.86 59.17 L115.47 16.67 L86.60 0.00 L0.00 50.00 Z' fill='url%28%23t%29'/%3E%3C/svg%3E" />
     <script>
