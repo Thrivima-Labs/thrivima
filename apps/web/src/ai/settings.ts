@@ -101,7 +101,17 @@ export function openRouterHeaders(origin: string | undefined): Record<string, st
 }
 
 /** Model families that read images (R7-G); others are sent a note instead of the picture. */
-const VISION_MODELS = /^(claude-|gpt-4o|gpt-4\.1|gpt-5|o[134](-|$)|chatgpt-4o|gemini|gemma-?[34]|llava|bakllava|llama-?3\.2-vision|llama-?4|qwen.*vl|qwen2\.5-omni|pixtral|mistral-(small|medium)-(3|2503|2505)|grok-.*vision|minicpm-v|moondream|internvl)/i;
+const VISION_MODELS = /^(claude-|gpt-4o|gpt-4\.1|gpt-5|o[134](-|$)|chatgpt-4o|gemini|gemma-?[34]|deepseek-(v4(\.\d+)?-)?flash|llava|bakllava|llama-?3\.2-vision|llama-?4|qwen.*vl|qwen2\.5-omni|pixtral|mistral-(small|medium)-(3|2503|2505)|grok-.*vision|minicpm-v|moondream|internvl)/i;
+
+/** DeepSeek's native API hosts V4 models with native image input (`input_modalities: ["text","image"]`). */
+function isDeepSeekHost(baseUrl: string | undefined): boolean {
+  if (!baseUrl) return false;
+  try {
+    return /(^|\.)deepseek\.com$/i.test(new URL(baseUrl.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
 
 /** Whether this model is sent images (attachments, view_canvas). */
 export function visionOf(s: Pick<AiSettings, "model" | "vision"> & { baseUrl?: string }): boolean {
@@ -113,7 +123,10 @@ export function visionOf(s: Pick<AiSettings, "model" | "vision"> & { baseUrl?: s
   let model = s.model.trim();
   const platform = !!s.baseUrl && isPlatform({ baseUrl: s.baseUrl });
   if (platform) model = platformModels().find((m) => m.id === model)?.model.trim() ?? model;
-  return VISION_MODELS.test(platform || (s.baseUrl && isOpenRouter({ baseUrl: s.baseUrl })) ? model.replace(/^[\w.-]+\//, "") : model);
+  const family = platform || (s.baseUrl && isOpenRouter({ baseUrl: s.baseUrl })) ? model.replace(/^[\w.-]+\//, "") : model;
+  if (VISION_MODELS.test(family)) return true;
+  // On api.deepseek.com directly, `deepseek-chat` aliases DeepSeek-V4.1-Flash and `deepseek-v4-pro` also accepts images.
+  return isDeepSeekHost(s.baseUrl) && /^deepseek-(chat|v4-pro)$/i.test(family);
 }
 
 /**
@@ -133,7 +146,8 @@ export interface AiPreset {
 }
 
 export const AI_PRESETS: AiPreset[] = [
-  { id: "deepseek", label: "DeepSeek", short: "DeepSeek", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", provider: "deepseek" },
+  { id: "deepseek", label: "DeepSeek V4.1 Flash (fast, vision)", short: "DeepSeek Flash", baseUrl: "https://api.deepseek.com", model: "deepseek-flash", provider: "deepseek" },
+  { id: "deepseek-pro", label: "DeepSeek V4 Pro (complex CAD)", short: "DeepSeek V4 Pro", baseUrl: "https://api.deepseek.com", model: "deepseek-v4-pro", provider: "deepseek" },
   { id: "openai", label: "OpenAI", short: "GPT-4o mini", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", provider: "openai" },
   // Claude: the GraphiCAD server speaks Anthropic's native Messages API to this host (prompt caching,
   // thinking); without a server the browser uses its OpenAI-compatible endpoint at the same base URL.

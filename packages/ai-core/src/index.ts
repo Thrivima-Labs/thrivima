@@ -10,6 +10,7 @@ export * from "./catalog";
 export * from "./sketch";
 export * from "./geometry";
 export * from "./verify";
+export * from "./feedback";
 export * from "./units";
 export * from "./engine";
 export * from "./importPlan";

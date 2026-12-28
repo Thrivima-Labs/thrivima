@@ -6,7 +6,7 @@
  * bridge to the C4 registry for UI actions.
  */
 import { orderedFeatures, type Tab } from "../../doc/types";
-import { asFunctionTool, createDocEngine, createEngine, failureText, runTool, SIM_TOOL_NAMES, standardsKernel, withNamedRefs, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
+import { asFunctionTool, classifyKernelFeedback, computeGeometryDelta, createDocEngine, createEngine, failureText, runTool, SIM_TOOL_NAMES, standardsKernel, withNamedRefs, type AssemblySolve, type Bom, type DocHost, type DrawingKernel, type DrawingViewsResult, type JsonSchema, type ToolDef, type ToolResult } from "@graphicad/ai-core";
 import { local } from "../../kernel/local";
 import { libraryTools } from "@graphicad/ai-core/src/library";
 import { listCommands, normalizeParams, runCommand, type CommandInfo } from "../../ui/commands";
@@ -204,8 +204,9 @@ const DOC_TOOLS_HERE = new Set([
   "ignore_interference", "unignore_interference", "check_connectors", "repair_connectors",
   // Cams, motion links, as-built joints, reach a pose, a joint's usable range (ai-core jointTools.ts).
   "add_cam_coupling", "set_cam_profile", "inspect_cam", "add_motion_link", "add_as_built_joint", "reach_pose", "find_joint_limits",
-  // R7-F: analysis and 3D PMI (export_step writes files: the PMI panel's Export does that here).
+  // R7-F: analysis, exact B-Rep verification/queries, and 3D PMI (export_step writes files: the PMI panel's Export does that here).
   "draft_analysis", "curvature_analysis", "thickness_analysis", "deviation_analysis", "edge_continuity",
+  "verify_geometry", "raycast_part", "section_area", "boundary_normals", "exact_interference",
   "list_pmi", "add_pmi", "edit_pmi", "delete_pmi", "auto_pmi", "capture_pmi_view",
   // Structural analysis with the 3D-printing criterion (ai-core fea.ts).
   "fea_material", "add_fea_fixture", "add_fea_load", "fea_setup", "remove_fea_item", "run_fea", "fea_results", "print_orientation_study", "check_strength",
@@ -502,8 +503,33 @@ export function buildToolset(tx: AgentTransaction, attachments: readonly ChatAtt
     isMutating: (name) => !!byName.get(name)?.mutates,
     async run(name, args) {
       const tool = byName.get(name);
-      if (!tool || taken.has(name)) return engine.run(name, args);
-      return runTool(tx, tool, takesRefs.has(name) ? withNamedRefs(tx, args) : args);
+      const mutates = !!tool?.mutates;
+      const beforeBodies = mutates ? tx.regen()?.bodies ?? null : null;
+      const out = !tool || taken.has(name)
+        ? await engine.run(name, args)
+        : await runTool(tx, tool, takesRefs.has(name) ? withNamedRefs(tx, args) : args);
+      const afterBodies = mutates && out.ok && beforeBodies ? tx.regen()?.bodies ?? null : null;
+      let argsObj: Record<string, unknown> = {};
+      if (typeof args === "string") {
+        try {
+          const parsed = JSON.parse(args);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) argsObj = parsed as Record<string, unknown>;
+        } catch {
+          /* invalid JSON already reported by runTool */
+        }
+      } else if (args && typeof args === "object" && !Array.isArray(args)) {
+        argsObj = args as Record<string, unknown>;
+      }
+      const delta = beforeBodies && afterBodies && !("delta" in out)
+        ? computeGeometryDelta(name, argsObj, beforeBodies, afterBodies)
+        : null;
+      const kernel_feedback = !("kernel_feedback" in out) ? classifyKernelFeedback(name, out) : null;
+      if (!delta && !kernel_feedback) return out;
+      return {
+        ...out,
+        ...(delta ? { delta } : {}),
+        ...(kernel_feedback ? { kernel_feedback } : {}),
+      };
     },
   };
 }

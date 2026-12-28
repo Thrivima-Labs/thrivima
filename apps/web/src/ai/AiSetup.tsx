@@ -45,7 +45,7 @@ export function familyOf(s: AiSettings): Family {
 const presetsOf = (f: Family) =>
   f === "platform"
     ? []
-    : AI_PRESETS.filter((p) => (f === "gemini" ? p.provider === "gemini" : f === "claude" ? p.provider === "anthropic" : f === "openai" ? p.provider === "openai" : ["deepseek", "openrouter", "ollama", "custom"].includes(p.id)));
+    : AI_PRESETS.filter((p) => (f === "gemini" ? p.provider === "gemini" : f === "claude" ? p.provider === "anthropic" : f === "openai" ? p.provider === "openai" : ["deepseek", "deepseek-pro", "openrouter", "ollama", "custom"].includes(p.id)));
 
 /** Asks Google whether a Gemini key works: the cheapest call there is (one model's name). */
 export async function testGeminiKey(key: string, fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; text: string }> {

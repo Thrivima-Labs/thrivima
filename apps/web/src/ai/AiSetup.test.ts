@@ -12,7 +12,7 @@ describe("AI setup", () => {
     expect(familyOf(DEFAULT_AI)).toBe("gemini");
     expect(familyOf(at("anthropic-sonnet"))).toBe("claude");
     expect(familyOf(at("openai"))).toBe("openai");
-    expect(["deepseek", "openrouter", "ollama", "custom"].map((id) => familyOf(at(id)))).toEqual(["other", "other", "other", "other"]);
+    expect(["deepseek", "deepseek-pro", "openrouter", "ollama", "custom"].map((id) => familyOf(at(id)))).toEqual(["other", "other", "other", "other", "other"]);
     // A Claude model through OpenRouter is OpenRouter's: its key, its host.
     expect(familyOf({ ...at("openrouter"), model: "anthropic/claude-opus-5.5" })).toBe("other");
     // A Claude model behind another host is still Claude.

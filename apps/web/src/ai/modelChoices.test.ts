@@ -30,7 +30,7 @@ describe("model choices beside Send", () => {
 
   it("keeps the current model in the list even without a key, and says so", () => {
     const c = modelChoices(at("deepseek"), none);
-    expect(c.map((x) => x.label)).toEqual(["DeepSeek · no key yet"]);
+    expect(c.map((x) => x.label)).toEqual(["DeepSeek Flash · no key yet"]);
   });
 
   it("follows the order llm.ts uses: this browser, Talk's Gemini key, the account, the server", () => {
@@ -75,10 +75,10 @@ describe("model choices beside Send", () => {
     const away = pickModel(at("deepseek", { apiKey: "sk-deep" }), "gemini-4-hydrogen", inv);
     expect(away.settings).toMatchObject({ model: "gemini-4-hydrogen", apiKey: "" });
     expect(away.browser).toEqual({ deepseek: "sk-deep" });
-    // DeepSeek stays on offer with its key set aside.
-    expect(modelChoices(away.settings, { ...inv, browser: away.browser }).map((c) => c.id)).toContain("deepseek");
+    // DeepSeek stays on offer with its key set aside (both Flash and V4 Pro share the saved key).
+    expect(modelChoices(away.settings, { ...inv, browser: away.browser }).map((c) => c.id)).toEqual(expect.arrayContaining(["deepseek", "deepseek-pro"]));
     const back = pickModel(away.settings, "deepseek", { ...inv, browser: away.browser });
-    expect(back.settings).toMatchObject({ model: "deepseek-chat", apiKey: "sk-deep" });
+    expect(back.settings).toMatchObject({ model: "deepseek-flash", apiKey: "sk-deep" });
     expect(back.browser).toEqual({});
   });
 

@@ -9,7 +9,7 @@ describe("AI settings", () => {
     expect(DEFAULT_AI.baseUrl).toBe(GEMINI_BASE);
     expect(DEFAULT_AI.model).toBe("gemini-4-hydrogen");
     expect(DEFAULT_AI.apiKey).toBe("");
-    expect(AI_PRESETS.map((p) => p.id)).toEqual(["deepseek", "openai", "anthropic-opus", "anthropic-sonnet", "anthropic-haiku", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "gemma-4-26b", "gemma-4-31b", "openrouter", "ollama", "custom"]);
+    expect(AI_PRESETS.map((p) => p.id)).toEqual(["deepseek", "deepseek-pro", "openai", "anthropic-opus", "anthropic-sonnet", "anthropic-haiku", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "gemma-4-26b", "gemma-4-31b", "openrouter", "ollama", "custom"]);
     expect(AI_PRESETS.filter((p) => p.id.startsWith("anthropic")).map((p) => [p.baseUrl, p.model])).toEqual([
       ["https://api.anthropic.com/v1", "claude-opus-5-5"],
       ["https://api.anthropic.com/v1", "claude-sonnet-5-5"],
@@ -40,6 +40,17 @@ describe("AI settings", () => {
     expect(visionOf({ model: "gemma-4-26b-a4b-it" })).toBe(true);
     expect(visionOf({ model: "gemma4:26b-a4b-it-qat" })).toBe(true);
     expect(visionOf({ model: "google/gemma-4-26B-A4B-it" })).toBe(false); // vLLM's name: choose Images › Yes
+  });
+
+  it("enables native vision for DeepSeek V4.1 Flash everywhere and V4 models on api.deepseek.com", () => {
+    expect(visionOf({ baseUrl: "https://api.deepseek.com", model: "deepseek-flash" })).toBe(true);
+    expect(visionOf({ baseUrl: "https://api.deepseek.com", model: "deepseek-chat" })).toBe(true);
+    expect(visionOf({ baseUrl: "https://api.deepseek.com", model: "deepseek-v4-pro" })).toBe(true);
+    expect(visionOf({ baseUrl: OPENROUTER_BASE, model: "deepseek/deepseek-flash" })).toBe(true);
+    expect(visionOf({ baseUrl: OPENROUTER_BASE, model: "deepseek/deepseek-v4-flash" })).toBe(true);
+    // Conservative on OpenRouter for v4-pro (text-only on some gateways unless user sets vision: "yes").
+    expect(visionOf({ baseUrl: OPENROUTER_BASE, model: "deepseek/deepseek-v4-pro" })).toBe(false);
+    expect(visionOf({ baseUrl: "https://api.deepseek.com", model: "deepseek-flash", vision: "no" })).toBe(false);
   });
 
   it("needs a key for hosted providers and not for loopback", () => {

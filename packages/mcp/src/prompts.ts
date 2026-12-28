@@ -37,6 +37,16 @@ export const MCP_PROMPTS: readonly Prompt[] = [
       { name: "document_id", description: "Target document id", required: false },
     ],
   },
+  {
+    name: "engineering_drawing_to_cad",
+    description:
+      "Convert a dimensioned multi-view engineering drawing (image or PDF) into an exact parametric B-Rep solid using a 2-stage cross-view JSON specification extraction and deterministic B-Rep volume/bbox verification loop.",
+    arguments: [
+      { name: "part_name", description: "Name of the part on the drawing (e.g. 'stepped mounting bracket')", required: true },
+      { name: "units", description: "Drawing units (default: mm)", required: false },
+      { name: "document_id", description: "Existing document id (optional; omit to create one)", required: false },
+    ],
+  },
 ];
 
 const str = (args: Record<string, string> | undefined, key: string, fallback: string) =>
@@ -119,6 +129,38 @@ export function getPrompt(name: string, args?: Record<string, string>): GetPromp
                 "2. Define master dimensions (`set_variables`), build station planes (`add_plane`) and 2D/3D guide curves (`create_sketch`, `add_sketch3d`, `add_composite_curve`) for half the body (+X).",
                 "3. Build clean four-sided primary patches (`add_boundary_surface`, `add_surface_loft`, `add_surface_extrude`), join transitions smoothly (`add_blend_surface`, `add_match_surface`, `add_fair_surface`, `add_surface_fillet`), trim intersections (`add_trim`), close openings (`add_fill` with tangent/curvature continuity), and sew into a watertight solid (`add_knit` with `solid: true`, or `add_thicken`).",
                 "4. Mirror across the symmetry plane (`add_mirror`), refine subtle crown with `deform` if needed, and verify continuity with `curvature_analysis` and `capture_view` (`zebra: true`).",
+              ].join("\n"),
+            },
+          },
+        ],
+      };
+    }
+    case "engineering_drawing_to_cad": {
+      const partName = str(args, "part_name", "the engineering drawing part");
+      const units = str(args, "units", "mm");
+      const docNote = args?.document_id ? ` Work in document ${args.document_id}.` : " Start with create_document.";
+      return {
+        description: `2-stage drawing-to-CAD workflow for ${partName}`,
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: [
+                `Reconstruct "${partName}" from the attached dimensioned engineering drawing in ${units}.${docNote}`,
+                "",
+                "Follow this 2-stage deterministic CAD workflow (do NOT guess coordinates or rely only on visual renders):",
+                "1. **Stage 1 — Cross-View Geometric Spec Extraction (before calling CAD tools):**",
+                "   - Establish one explicit world coordinate frame (`plane:top` = XY/+Z, `plane:front` = XZ/-Y, `plane:right` = YZ/+X) and datum origin (typically base bottom at Z = 0, footprint centred in XY).",
+                "   - Cross-check Top, Front, and Right/Section views for 100% agreement (overall X/Y/Z extents, step/boss datum heights, hidden lines for blind vs through bores, hole pitch circles, symmetry, and selective fillets/chamfers).",
+                "   - Compute the closed-form target bounding box `[dX, dY, dZ]` and expected solid volume (`mm³`) from elementary volumes.",
+                "2. **Stage 2 — Parametric Build with Deterministic B-Rep Verification:**",
+                "   - Define key driven dimensions upfront with `set_variables` when the part is parametric.",
+                "   - Build base solid → secondary bosses/shells → cuts/holes (`flip: true` for blind cuts down into a `+Z` face) → targeted fillets/chamfers LAST.",
+                "   - After every mutating call, inspect `delta` (`bodies_before/after`, `volume_delta_mm3`, `warnings`) and `kernel_feedback`. If a cut reports 0 volume delta, flip direction or fix the sketch plane immediately.",
+                "3. **Mandatory Verify-Before-Finish Gate:**",
+                "   - Call `list_bodies` (and `verify_geometry` for complex/shelled solids) to confirm: single solid (`parts.length === 1`), exact `size_mm` matching your target OBB, and `volume_mm3` matching your closed-form volume within 0.5%.",
+                "   - If measured geometry disagrees with your closed-form check, diagnose and fix with `edit_sketch`/`edit_feature` (never rebuild from scratch) and re-verify before finishing.",
               ].join("\n"),
             },
           },

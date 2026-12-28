@@ -47,10 +47,10 @@ export interface FunctionTool {
  * tools, ~48 KB) declares everything.
  */
 export const ASSISTANT_CORE: ReadonlySet<string> = new Set([
-  // reading the model
-  "get_feature_catalog", "list_features", "get_feature", "list_bodies", "find_faces", "find_edges", "measure", "list_variables",
+  // reading and verifying the model
+  "get_feature_catalog", "list_features", "get_feature", "list_bodies", "find_faces", "find_edges", "measure", "list_variables", "verify_geometry",
   // changing features and variables
-  "add_feature", "edit_feature", "delete_feature", "move_feature", "set_variable",
+  "add_feature", "edit_feature", "delete_feature", "move_feature", "set_variable", "set_variables",
   // sketches
   "create_sketch", "edit_sketch", "sketch_vocabulary",
   // the everyday features
