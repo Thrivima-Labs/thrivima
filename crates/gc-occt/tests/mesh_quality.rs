@@ -181,3 +181,31 @@ fn aspect_of_known_triangles() {
         gc_occt::mesh::triangle_aspect([0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]).is_infinite()
     );
 }
+
+/// A speck cut from an analytic surface far larger than itself (an
+/// exporter's 0.03 mm patch of a 323 m torus) kept BRepMesh busy for 15+
+/// minutes on one face. Such a speck is left out of the display mesh (here a
+/// 0.1 mm patch of a 5 m sphere); the rest of the part still meshes.
+#[test]
+fn a_speck_of_a_huge_surface_does_not_stall_the_mesher() {
+    let r = 5000.0;
+    let ball = Shape::sphere([0.0, 0.0, 0.0], r).unwrap();
+    let corner = Shape::cuboid([r - 0.05, -0.05, -0.05], [0.1, 0.1, 0.1]).unwrap();
+    let speck = ball.common(&[corner]).unwrap().shape;
+    let t0 = std::time::Instant::now();
+    let m = speck.mesh(0.03, 0.25).unwrap();
+    assert!(t0.elapsed().as_secs() < 20, "meshing took {:?}", t0.elapsed());
+    let faces = speck.faces().unwrap();
+    let mut sphere_tris = 0;
+    let mut plane_tris = 0;
+    for (fi, _, count) in &m.face_ranges {
+        let f = faces.iter().find(|f| f.index == *fi).unwrap();
+        match f.surface {
+            gc_occt::SurfaceType::Sphere => sphere_tris += count / 3,
+            gc_occt::SurfaceType::Plane => plane_tris += count / 3,
+            _ => {}
+        }
+    }
+    assert_eq!(sphere_tris, 0, "the speck of the sphere is left out");
+    assert!(plane_tris >= 8, "the flat sides still mesh: {plane_tris}");
+}

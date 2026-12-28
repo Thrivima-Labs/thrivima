@@ -16,6 +16,13 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepBndLib.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopExp_Explorer.hxx>
+#include <gp_Torus.hxx>
+#include <gp_Sphere.hxx>
+#include <gp_Cylinder.hxx>
+#include <gp_Cone.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepLProp_SLProps.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
@@ -463,6 +470,53 @@ struct Refiner {
 
 } // namespace
 
+// A face cut from an analytic surface far larger than itself: a 0.03 mm patch
+// of a torus whose radii are 322 864 mm (an Onshape → HOOPS Exchange STEP
+// export). BRepMesh sizes a torus's grid from the surface, not the patch, and
+// spent 15+ minutes on that one face. Such a face is a speck: it is left out
+// of the mesh (its edges are still meshed with its neighbours, and the exact
+// face stays in the B-rep for measuring, mating and export).
+static bool runaway_face(const TopoDS_Face &f) {
+  try {
+    BRepAdaptor_Surface a(f, Standard_False);
+    double r = 0;
+    switch (a.GetType()) {
+      case GeomAbs_Torus: r = std::max(a.Torus().MajorRadius(), a.Torus().MinorRadius()); break;
+      case GeomAbs_Sphere: r = a.Sphere().Radius(); break;
+      case GeomAbs_Cylinder: r = a.Cylinder().Radius(); break;
+      case GeomAbs_Cone: r = a.Cone().RefRadius(); break;
+      default: return false;
+    }
+    if (!(r > 1000.0)) return false;
+    Bnd_Box b;
+    BRepBndLib::Add(f, b, Standard_False);
+    if (b.IsVoid()) return false;
+    double x0, y0, z0, x1, y1, z1;
+    b.Get(x0, y0, z0, x1, y1, z1);
+    const double d = std::sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) + (z1 - z0) * (z1 - z0));
+    // Under a millimetre: a larger near-flat face (a 50 mm patch of a 1 km
+    // radius) is visible, and a hole there would show.
+    return d < 1.0 && r > 1e4 * std::max(d, 1e-3);
+  } catch (const Standard_Failure &) {
+    return false;
+  }
+}
+
+// The shape BRepMesh is given: `s`, or (only when it has a runaway face) a
+// compound of its other faces. They share their TShapes with `s`, so the
+// triangulations land on `s`'s faces as before.
+static TopoDS_Shape meshable(const TopoDS_Shape &s) {
+  bool any = false;
+  for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More() && !any; ex.Next()) any = runaway_face(TopoDS::Face(ex.Current()));
+  if (!any) return s;
+  BRep_Builder bb;
+  TopoDS_Compound c;
+  bb.MakeCompound(c);
+  for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next())
+    if (!runaway_face(TopoDS::Face(ex.Current()))) bb.Add(c, ex.Current());
+  return c;
+}
+
 static MeshOut mesh_impl(const TopoDS_Shape &s, const MeshParams &mp) {
   require(s, "shape");
   const double linear = mp.linear, angular = mp.angular;
@@ -473,7 +527,7 @@ static MeshOut mesh_impl(const TopoDS_Shape &s, const MeshParams &mp) {
   prm.InParallel = mp.parallel;
   prm.Relative = Standard_False;
   if (mp.min_size > 0) prm.MinSize = mp.min_size;
-  BRepMesh_IncrementalMesh mesher(s, prm);
+  BRepMesh_IncrementalMesh mesher(meshable(s), prm);
   MeshOut out{};
 
   auto faces = map_of(s, TopAbs_FACE);
