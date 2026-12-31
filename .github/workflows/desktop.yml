@@ -48,11 +48,11 @@ jobs:
           # Intel macOS (`macos-15-intel`, GitHub-hosted) is opt-in via platforms=macos-x64 so it
           # never blocks publishing Apple Silicon builds.
           ALL='[
-            {"label":"macos-arm64","family":"macos","os":"blacksmith-6vcpu-macos-15","artifacts":"desktop/dist/*.dmg\ndesktop/dist/*.zip"},
-            {"label":"windows-x64","family":"windows","os":"windows-2022","artifacts":"desktop/dist/*.exe\ndesktop/dist/*.zip"}
+            {"label":"macos-arm64","family":"macos","os":"blacksmith-6vcpu-macos-15","artifacts":"desktop/dist/*.dmg"},
+            {"label":"windows-x64","family":"windows","os":"windows-2022","artifacts":"desktop/dist/*.exe"}
           ]'
           INTEL='[
-            {"label":"macos-x64","family":"macos-x64","os":"macos-15-intel","artifacts":"desktop/dist/*.dmg\ndesktop/dist/*.zip"}
+            {"label":"macos-x64","family":"macos-x64","os":"macos-15-intel","artifacts":"desktop/dist/*.dmg"}
           ]'
           if [ "$WANT" = all ]; then SEL="$ALL"; elif [ "$WANT" = macos-x64 ]; then SEL="$INTEL"; else SEL=$(echo "$ALL" | jq -c --arg f "$WANT" '[.[] | select(.family == $f)]'); fi
           echo "matrix=$(echo "$SEL" | jq -c '{include: .}')" >> "$GITHUB_OUTPUT"

@@ -69,7 +69,7 @@
     ]
   },
   "win": {
-    "target": ["nsis", "zip"],
+    "target": ["nsis"],
     "icon": "build/icon.ico",
     "artifactName": "${productName}-Setup-win-${arch}.${ext}"
   },
@@ -80,7 +80,7 @@
     "createStartMenuShortcut": true
   },
   "mac": {
-    "target": ["dmg", "zip"],
+    "target": ["dmg"],
     "category": "public.app-category.graphics-design",
     "icon": "build/icon.png",
     "hardenedRuntime": true,
