@@ -10,7 +10,7 @@ on:
         description: "Which installers to build"
         type: choice
         default: all
-        options: [all, linux, macos, windows]
+        options: [all, linux, macos, macos-x64, windows]
       release_tag:
         description: "Attach the installers to this release tag (e.g. desktop-v0.1.4); empty = build only"
         type: string
@@ -43,14 +43,18 @@ jobs:
           WANT: ${{ github.event.inputs.platforms || 'all' }}
         run: |
           set -euo pipefail
-          # macos-26 (Apple Silicon) is the current macos-latest image; the macos-15 arm64 pool
-          # reported "capacity constraints" and never acquired a runner for desktop-v0.1.1..0.1.3.
+          # macOS Apple Silicon runs on Blacksmith (`blacksmith-6vcpu-macos-15`, Apple M4) because
+          # GitHub's hosted macOS pools reported capacity constraints and timed out in the queue.
+          # Intel macOS (`macos-15-intel`, GitHub-hosted) is opt-in via platforms=macos-x64 so it
+          # never blocks publishing Apple Silicon builds.
           ALL='[
-            {"label":"macos-arm64","family":"macos","os":"macos-26","artifacts":"desktop/dist/*.dmg\ndesktop/dist/*.zip"},
-            {"label":"macos-x64","family":"macos","os":"macos-15-intel","artifacts":"desktop/dist/*.dmg\ndesktop/dist/*.zip"},
+            {"label":"macos-arm64","family":"macos","os":"blacksmith-6vcpu-macos-15","artifacts":"desktop/dist/*.dmg\ndesktop/dist/*.zip"},
             {"label":"windows-x64","family":"windows","os":"windows-2022","artifacts":"desktop/dist/*.exe\ndesktop/dist/*.zip"}
           ]'
-          if [ "$WANT" = all ]; then SEL="$ALL"; else SEL=$(echo "$ALL" | jq -c --arg f "$WANT" '[.[] | select(.family == $f)]'); fi
+          INTEL='[
+            {"label":"macos-x64","family":"macos-x64","os":"macos-15-intel","artifacts":"desktop/dist/*.dmg\ndesktop/dist/*.zip"}
+          ]'
+          if [ "$WANT" = all ]; then SEL="$ALL"; elif [ "$WANT" = macos-x64 ]; then SEL="$INTEL"; else SEL=$(echo "$ALL" | jq -c --arg f "$WANT" '[.[] | select(.family == $f)]'); fi
           echo "matrix=$(echo "$SEL" | jq -c '{include: .}')" >> "$GITHUB_OUTPUT"
           if [ "$WANT" = all ] || [ "$WANT" = linux ]; then echo "linux=true" >> "$GITHUB_OUTPUT"; else echo "linux=false" >> "$GITHUB_OUTPUT"; fi
           echo "Building: $WANT"; echo "$SEL" | jq -r '.[].label'
