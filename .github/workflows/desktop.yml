@@ -47,9 +47,9 @@ jobs:
           # x86_64-apple-darwin Rust target) run on Blacksmith (`blacksmith-6vcpu-macos-15`),
           # avoiding GitHub's starved macOS runner pools.
           ALL='[
-            {"label":"macos-arm64","family":"macos","os":"blacksmith-6vcpu-macos-15","arch":"arm64","rust_target":"","conda_platform":"","artifacts":"desktop/dist/*.dmg"},
+            {"label":"macos-arm64","family":"macos","os":"blacksmith-6vcpu-macos-15","arch":"arm64","rust_target":"","conda_platform":"osx-arm64","artifacts":"desktop/dist/*.dmg"},
             {"label":"macos-x64","family":"macos","os":"blacksmith-6vcpu-macos-15","arch":"x64","rust_target":"x86_64-apple-darwin","conda_platform":"osx-64","artifacts":"desktop/dist/*.dmg"},
-            {"label":"windows-x64","family":"windows","os":"windows-2022","arch":"x64","rust_target":"","conda_platform":"","artifacts":"desktop/dist/*.exe"}
+            {"label":"windows-x64","family":"windows","os":"windows-2022","arch":"x64","rust_target":"","conda_platform":"win-64","artifacts":"desktop/dist/*.exe"}
           ]'
           if [ "$WANT" = all ]; then SEL="$ALL"; elif [ "$WANT" = macos-x64 ]; then SEL=$(echo "$ALL" | jq -c '[.[] | select(.label == "macos-x64")]'); else SEL=$(echo "$ALL" | jq -c --arg f "$WANT" '[.[] | select(.family == $f)]'); fi
           echo "matrix=$(echo "$SEL" | jq -c '{include: .}')" >> "$GITHUB_OUTPUT"
