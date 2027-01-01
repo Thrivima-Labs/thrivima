@@ -43,18 +43,15 @@ jobs:
           WANT: ${{ github.event.inputs.platforms || 'all' }}
         run: |
           set -euo pipefail
-          # macOS Apple Silicon runs on Blacksmith (`blacksmith-6vcpu-macos-15`, Apple M4) because
-          # GitHub's hosted macOS pools reported capacity constraints and timed out in the queue.
-          # Intel macOS (`macos-15-intel`, GitHub-hosted) is opt-in via platforms=macos-x64 so it
-          # never blocks publishing Apple Silicon builds.
+          # Both macOS Apple Silicon (native) and Intel x64 (cross-compiled with osx-64 OCCT +
+          # x86_64-apple-darwin Rust target) run on Blacksmith (`blacksmith-6vcpu-macos-15`),
+          # avoiding GitHub's starved macOS runner pools.
           ALL='[
-            {"label":"macos-arm64","family":"macos","os":"blacksmith-6vcpu-macos-15","artifacts":"desktop/dist/*.dmg"},
-            {"label":"windows-x64","family":"windows","os":"windows-2022","artifacts":"desktop/dist/*.exe"}
+            {"label":"macos-arm64","family":"macos","os":"blacksmith-6vcpu-macos-15","arch":"arm64","rust_target":"","conda_platform":"","artifacts":"desktop/dist/*.dmg"},
+            {"label":"macos-x64","family":"macos","os":"blacksmith-6vcpu-macos-15","arch":"x64","rust_target":"x86_64-apple-darwin","conda_platform":"osx-64","artifacts":"desktop/dist/*.dmg"},
+            {"label":"windows-x64","family":"windows","os":"windows-2022","arch":"x64","rust_target":"","conda_platform":"","artifacts":"desktop/dist/*.exe"}
           ]'
-          INTEL='[
-            {"label":"macos-x64","family":"macos-x64","os":"macos-15-intel","artifacts":"desktop/dist/*.dmg"}
-          ]'
-          if [ "$WANT" = all ]; then SEL="$ALL"; elif [ "$WANT" = macos-x64 ]; then SEL="$INTEL"; else SEL=$(echo "$ALL" | jq -c --arg f "$WANT" '[.[] | select(.family == $f)]'); fi
+          if [ "$WANT" = all ]; then SEL="$ALL"; elif [ "$WANT" = macos-x64 ]; then SEL=$(echo "$ALL" | jq -c '[.[] | select(.label == "macos-x64")]'); else SEL=$(echo "$ALL" | jq -c --arg f "$WANT" '[.[] | select(.family == $f)]'); fi
           echo "matrix=$(echo "$SEL" | jq -c '{include: .}')" >> "$GITHUB_OUTPUT"
           if [ "$WANT" = all ] || [ "$WANT" = linux ]; then echo "linux=true" >> "$GITHUB_OUTPUT"; else echo "linux=false" >> "$GITHUB_OUTPUT"; fi
           echo "Building: $WANT"; echo "$SEL" | jq -r '.[].label'
@@ -212,11 +209,15 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_BUILD_TARGET: ${{ matrix.rust_target }}
+      THRIVIMA_DESKTOP_ARCH: ${{ matrix.arch }}
 
     steps:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
 
       - uses: actions/setup-node@v4
         with:
@@ -231,11 +232,14 @@ jobs:
       - name: Install prebuilt OCCT 7.9.3 (conda-forge)
         id: occt-mamba
         uses: mamba-org/setup-micromamba@v2
+        env:
+          CONDA_SUBDIR: ${{ matrix.conda_platform }}
         with:
-          environment-name: occt
+          environment-name: occt-${{ matrix.label }}
           init-shell: none
           cache-environment: true
           create-args: >-
+            ${{ matrix.conda_platform && format('--platform {0}', matrix.conda_platform) || '' }}
             -c conda-forge --override-channels
             occt=7.9.3=novtk_*
 
@@ -247,6 +251,7 @@ jobs:
           echo "OCCT_INCLUDE_DIR=${OCCT_PREFIX}/include/opencascade" >> "$GITHUB_ENV"
           echo "OCCT_LIB_DIR=${OCCT_PREFIX}/lib" >> "$GITHUB_ENV"
           ls -la "${OCCT_PREFIX}/include/opencascade/Standard_Version.hxx" "${OCCT_PREFIX}/lib/libTKernel.dylib"
+          file -L "${OCCT_PREFIX}/lib/libTKernel.dylib"
 
       - name: Export OCCT paths (Windows MSVC)
         if: runner.os == 'Windows'

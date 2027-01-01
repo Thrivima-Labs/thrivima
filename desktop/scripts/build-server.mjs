@@ -106,10 +106,17 @@ const targetDir = resolveTargetDir();
 env.CARGO_TARGET_DIR = targetDir;
 env.CARGO_PROFILE_RELEASE_LTO ??= "off";
 
-const builtPath = join(targetDir, "release", binName);
+const buildTarget = (env.CARGO_BUILD_TARGET || "").trim();
+const builtPath = buildTarget
+  ? join(targetDir, buildTarget, "release", binName)
+  : join(targetDir, "release", binName);
 if (!existsSync(builtPath) || process.argv.includes("--force")) {
-  console.log(`[thrivima-desktop] Building gc-server (${process.platform}/${process.arch}, target: ${targetDir})...`);
-  execFileSync("cargo", ["build", "--release", "-p", "gc-server"], {
+  const cargoArgs = ["build", "--release", "-p", "gc-server"];
+  if (buildTarget) cargoArgs.push("--target", buildTarget);
+  console.log(
+    `[thrivima-desktop] Building gc-server (${process.platform}/${process.arch}${buildTarget ? ` -> ${buildTarget}` : ""}, target: ${targetDir})...`,
+  );
+  execFileSync("cargo", cargoArgs, {
     cwd: repoRoot,
     stdio: "inherit",
     env,

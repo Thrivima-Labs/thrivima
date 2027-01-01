@@ -163,9 +163,11 @@ function bundleMacos() {
   rmSync(libDir, { recursive: true, force: true });
   mkdirSync(libDir, { recursive: true });
 
+  const crossX64OnArm64 =
+    process.arch === "arm64" && (process.env.CARGO_BUILD_TARGET || "").startsWith("x86_64-");
   const searchDirs = [
     process.env.OCCT_LIB_DIR,
-    "/opt/homebrew/lib",
+    ...(crossX64OnArm64 ? [] : ["/opt/homebrew/lib"]),
     "/usr/local/lib",
     "/opt/occt/lib",
   ].filter((d) => d && existsSync(d));

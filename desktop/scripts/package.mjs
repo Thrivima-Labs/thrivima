@@ -72,9 +72,25 @@ run(process.execPath, [join(scriptsDir, "build-server.mjs")]);
 // 3. Bundle & relink platform OCCT shared libraries + LGPL-2.1 notices.
 run(process.execPath, [join(scriptsDir, "bundle-native.mjs")]);
 
+const targetArch = (process.env.THRIVIMA_DESKTOP_ARCH || "").trim();
+const isCrossMacX64 = process.platform === "darwin" && process.arch === "arm64" && targetArch === "x64";
+
+function canRunRosetta() {
+  try {
+    execFileSync("arch", ["-x86_64", "/usr/bin/true"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // 4. Smoke-test the bundled local sidecar + gateway + bidirectional sync before packaging.
 if (!skipTests) {
-  run(process.execPath, ["--test", join(desktopDir, "test", "sync.test.mjs")]);
+  if (isCrossMacX64 && !canRunRosetta()) {
+    console.log("[thrivima-desktop] Skipping sidecar runtime sync test on arm64 host without Rosetta 2 (x64 cross-build).");
+  } else {
+    run(process.execPath, ["--test", join(desktopDir, "test", "sync.test.mjs")]);
+  }
 }
 
 // 5. Run electron-builder to produce distributable installer(s).
@@ -86,6 +102,8 @@ const ebBin = join(
 );
 
 const ebArgs = ["--config", "electron-builder.json", "--publish", "never"];
+if (targetArch === "x64") ebArgs.push("--x64");
+else if (targetArch === "arm64") ebArgs.push("--arm64");
 if (dirOnly) {
   ebArgs.push("--dir");
 } else if (explicitTarget) {
