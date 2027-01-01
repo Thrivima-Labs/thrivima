@@ -107,6 +107,7 @@ env.CARGO_TARGET_DIR = targetDir;
 env.CARGO_PROFILE_RELEASE_LTO ??= "off";
 
 const buildTarget = (env.CARGO_BUILD_TARGET || "").trim();
+if (!buildTarget) delete env.CARGO_BUILD_TARGET;
 const builtPath = buildTarget
   ? join(targetDir, buildTarget, "release", binName)
   : join(targetDir, "release", binName);
