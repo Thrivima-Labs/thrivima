@@ -319,7 +319,7 @@ jobs:
           cd release-assets
           test -n "$(ls -A .)" || { echo "No installers were produced in this run"; exit 1; }
           PRE=""
-          if [[ "$RELEASE_TAG" == *-* ]]; then PRE="--prerelease"; fi   # desktop-v0.2.0-rc.1
+          if [[ "${RELEASE_TAG#desktop-v}" == *-* ]]; then PRE="--prerelease"; fi   # desktop-v0.2.0-rc.1
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             # Keep the other platforms' installers already on the release, so SHA256SUMS covers all.
             gh release download "$RELEASE_TAG" --skip-existing --pattern '*' || true
