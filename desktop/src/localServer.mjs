@@ -46,6 +46,27 @@ export function findServerBinary() {
   );
 }
 
+export function findOcctShadowBinary() {
+  if (process.env.THRIVIMA_DISABLE_OCCT_RS === "1") return null;
+  if (process.env.THRIVIMA_OCCT_SHADOW && existsSync(process.env.THRIVIMA_OCCT_SHADOW)) {
+    return process.env.THRIVIMA_OCCT_SHADOW;
+  }
+  const binName = process.platform === "win32" ? "occt-shadow.exe" : "occt-shadow";
+  const candidates = [
+    join(desktopDir, "bin", binName),
+    process.resourcesPath ? join(process.resourcesPath, "bin", binName) : null,
+    join(desktopDir, "..", "..", "OCCT-Rust", "target", "release", binName),
+    join(desktopDir, "..", "..", "occt-rs-public", "target", "release", binName),
+    join(desktopDir, "..", "..", "occt-rs", "target", "release", binName),
+    join("/tmp", "occt-rs-desktop-target", "release", binName),
+  ].filter(Boolean);
+
+  for (const p of candidates) {
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
 function buildLibraryEnv(binPath) {
   const env = { ...process.env };
   const binDir = dirname(binPath);
@@ -75,6 +96,8 @@ export class LocalSidecar {
     this.configStore = configStore;
     this.port = 0;
     this.proc = null;
+    this.kernelPort = 0;
+    this.kernelProc = null;
     this.stopping = false;
     this.logs = [];
   }
@@ -83,8 +106,143 @@ export class LocalSidecar {
     return `http://127.0.0.1:${this.port}`;
   }
 
+  kernelOrigin() {
+    return this.kernelPort ? `http://127.0.0.1:${this.kernelPort}` : null;
+  }
+
   token() {
     return this.configStore.state.localAccount.token;
+  }
+
+  async _startKernel(jobs) {
+    if (this.kernelProc) return;
+    const kernelBin = findOcctShadowBinary();
+    if (!kernelBin) return;
+
+    const port = await getFreePort();
+    const env = {
+      ...process.env,
+      OCCT_THREADS: String(jobs),
+      OCCT_SHADOW_MAX_CONCURRENT: String(jobs),
+      OCCT_SHADOW_TIMEOUT_MS: "10000",
+      OCCT_WORKER_CACHE_MB: "256",
+      OCCT_WORKER_BODY_CACHE_MB: "256",
+    };
+
+    const proc = spawn(kernelBin, ["--serve", `127.0.0.1:${port}`], {
+      cwd: this.configStore.serverDataDir,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    this.kernelProc = proc;
+    this.kernelPort = port;
+
+    const record = (chunk) => {
+      const lines = chunk.toString("utf8").split("\n").filter(Boolean);
+      for (const l of lines) {
+        this.logs.push(`[occt-rs] ${l}`);
+        if (this.logs.length > 100) this.logs.shift();
+      }
+    };
+    proc.stdout?.on("data", record);
+    proc.stderr?.on("data", record);
+
+    proc.on("exit", (code, sig) => {
+      if (this.kernelProc === proc) {
+        this.kernelProc = null;
+        if (!this.stopping) {
+          console.warn(`[thrivima-desktop] Local occt-shadow exited (code=${code}, sig=${sig}); restarting...`);
+          setTimeout(() => {
+            if (!this.stopping) {
+              this._restartKernelOnPort(kernelBin, port, jobs).catch((e) =>
+                console.error("Failed to restart occt-shadow:", e),
+              );
+            }
+          }, 1000);
+        }
+      }
+    });
+
+    const ok = await this._waitForKernelHealth(port, 10_000);
+    if (!ok) {
+      console.warn("[thrivima-desktop] Local occt-shadow did not become healthy; falling back to OCCT 7.9.3.");
+      await this._stopKernel();
+    }
+  }
+
+  async _restartKernelOnPort(kernelBin, port, jobs) {
+    if (this.stopping || this.kernelProc) return;
+    const env = {
+      ...process.env,
+      OCCT_THREADS: String(jobs),
+      OCCT_SHADOW_MAX_CONCURRENT: String(jobs),
+      OCCT_SHADOW_TIMEOUT_MS: "10000",
+      OCCT_WORKER_CACHE_MB: "256",
+      OCCT_WORKER_BODY_CACHE_MB: "256",
+    };
+    const proc = spawn(kernelBin, ["--serve", `127.0.0.1:${port}`], {
+      cwd: this.configStore.serverDataDir,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    this.kernelProc = proc;
+    proc.on("exit", (code, sig) => {
+      if (this.kernelProc === proc) {
+        this.kernelProc = null;
+        if (!this.stopping) {
+          console.warn(`[thrivima-desktop] Local occt-shadow exited (code=${code}, sig=${sig}); restarting...`);
+          setTimeout(() => {
+            if (!this.stopping) {
+              this._restartKernelOnPort(kernelBin, port, jobs).catch(() => {});
+            }
+          }, 1500);
+        }
+      }
+    });
+  }
+
+  async _waitForKernelHealth(port, timeoutMs = 10_000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (!this.kernelProc) return false;
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/health`);
+        if (r.ok) return true;
+      } catch {
+        // retry until ready
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  }
+
+  async _stopKernel() {
+    const kp = this.kernelProc;
+    this.kernelProc = null;
+    this.kernelPort = 0;
+    if (!kp) return;
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        try {
+          kp.kill("SIGKILL");
+        } catch {
+          // Process already gone.
+        }
+        resolve();
+      }, 2000);
+      kp.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      try {
+        kp.kill(process.platform === "win32" ? undefined : "SIGINT");
+      } catch {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
   }
 
   async start() {
@@ -94,6 +252,8 @@ export class LocalSidecar {
     const bin = findServerBinary();
     const cores = typeof availableParallelism === "function" ? availableParallelism() : 4;
     const jobs = Math.max(2, Math.min(4, Math.floor(cores / 2) || 2));
+
+    await this._startKernel(jobs);
 
     const args = [
       "--bind",
@@ -122,6 +282,13 @@ export class LocalSidecar {
       GC_BILLING: "off",
       GC_GEOMETRY_JOBS: String(jobs),
       RUST_LOG: process.env.RUST_LOG || "gc_server=info",
+      ...(this.kernelPort
+        ? {
+            GC_KERNEL_CANARY_URL: `http://127.0.0.1:${this.kernelPort}`,
+            GC_KERNEL_CANARY_PERCENT: "100",
+            GC_KERNEL_CANARY_TIMEOUT_MS: "10000",
+          }
+        : {}),
     };
 
     this.proc = spawn(bin, args, {
@@ -256,26 +423,28 @@ export class LocalSidecar {
     this.stopping = true;
     const p = this.proc;
     this.proc = null;
-    if (!p) return;
-    await new Promise((resolve) => {
-      const timer = setTimeout(() => {
+    if (p) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          try {
+            p.kill("SIGKILL");
+          } catch {
+            // Process already gone.
+          }
+          resolve();
+        }, 3000);
+        p.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
         try {
-          p.kill("SIGKILL");
+          p.kill(process.platform === "win32" ? undefined : "SIGINT");
         } catch {
-          // Process already gone.
+          clearTimeout(timer);
+          resolve();
         }
-        resolve();
-      }, 3000);
-      p.once("exit", () => {
-        clearTimeout(timer);
-        resolve();
       });
-      try {
-        p.kill("SIGINT");
-      } catch {
-        clearTimeout(timer);
-        resolve();
-      }
-    });
+    }
+    await this._stopKernel();
   }
 }

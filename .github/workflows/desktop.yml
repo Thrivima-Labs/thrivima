@@ -119,7 +119,9 @@ jobs:
           g++ --version | head -n 1
 
       - uses: actions/checkout@v4
-      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Fetch pure-Rust OCCT-Rust (occt-shadow)
+        run: git clone --depth 1 https://github.com/Thrivima-Labs/OCCT-Rust.git _occt-rs
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE" && git config --global --add safe.directory "$GITHUB_WORKSPACE/_occt-rs"
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -176,8 +178,10 @@ jobs:
         working-directory: desktop
         run: npm install --no-audit --no-fund
 
-      - name: Build gc-server, bundle OCCT, run sync tests, build AppImage + .deb
+      - name: Build gc-server, occt-shadow (occt-rs), bundle OCCT, run sync tests, build AppImage + .deb
         working-directory: desktop
+        env:
+          THRIVIMA_OCCT_RS_DIR: ${{ github.workspace }}/_occt-rs
         run: node scripts/package.mjs
 
       - name: Verify the Ubuntu 22.04 ABI baseline (GLIBC <= 2.35, GLIBCXX <= 3.4.30)
@@ -214,6 +218,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Fetch pure-Rust OCCT-Rust (occt-shadow)
+        shell: bash
+        run: git clone --depth 1 https://github.com/Thrivima-Labs/OCCT-Rust.git _occt-rs
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -276,9 +284,10 @@ jobs:
         working-directory: desktop
         run: npm install --no-audit --no-fund
 
-      - name: Build gc-server, bundle OCCT shared libs, verify sync tests, and build installers
+      - name: Build gc-server, occt-shadow (occt-rs), bundle OCCT shared libs, verify sync tests, and build installers
         working-directory: desktop
         env:
+          THRIVIMA_OCCT_RS_DIR: ${{ github.workspace }}/_occt-rs
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}

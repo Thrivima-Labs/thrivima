@@ -66,8 +66,9 @@ if (!existsSync(webIndex) || args.includes("--rebuild-web")) {
   run("pnpm", ["--filter", "@graphicad/web", "build"], repoRoot);
 }
 
-// 2. Compile local `gc-server` sidecar binary.
+// 2. Compile local `gc-server` sidecar binary and the isolated LGPL-2.1 `occt-shadow` (`occt-rs`) kernel sidecar.
 run(process.execPath, [join(scriptsDir, "build-server.mjs")]);
+run(process.execPath, [join(scriptsDir, "build-occt-shadow.mjs")]);
 
 // 3. Bundle & relink platform OCCT shared libraries + LGPL-2.1 notices.
 run(process.execPath, [join(scriptsDir, "bundle-native.mjs")]);

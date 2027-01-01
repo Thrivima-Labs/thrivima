@@ -128,9 +128,15 @@ test("Thrivima Desktop local mode, cloud sign-in, bidirectional sync, and live W
   const html = await (await fetchGw(`${gw}/`)).text();
   assert.match(html, /\/__desktop\/overlay\.js/);
 
-  // Verify transparent Local Workspace auth & OCCT health.
+  // Verify transparent Local Workspace auth & kernel health (including occt-rs router when bundled).
   const meLocal = await (await fetchGw(`${gw}/api/auth/me`)).json();
   assert.equal(meLocal.user.name, "Local Workspace");
+  const health = await (await fetchGw(`${gw}/api/health`)).json();
+  assert.equal(health.status, "ok");
+  if (localSidecar.kernelOrigin()) {
+    assert.equal(health.kernel_router?.enabled, true);
+    assert.equal(health.kernel_router?.percent, 100);
+  }
 
   // Create a local document while not signed into Cloud.
   const localProjects = await (await fetchGw(`${gw}/api/projects`)).json();
